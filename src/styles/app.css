@@ -2221,6 +2221,16 @@ html::-webkit-scrollbar {
   background: var(--ring-soft);
 }
 
+/* 触摸设备（手机 / 平板）不画这条浮条：那边浏览器画的是合成层 overlay 滚动条，
+   `scrollbar-width` / `::-webkit-scrollbar` 都管不到，自绘条再叠上去就是右缘
+   并排两根（2026-11-30 用户报，滑电台 / 休眠页最明显 —— 全站只有这两页滚文档）。
+   <PageScrollbar> 对同一判据整块不挂载，这里再兜一层，防媒体查询在 JS 侧取不到。 */
+@media (hover: none), (pointer: coarse) {
+  .page-scrollbar {
+    display: none;
+  }
+}
+
 /* 歌词区不出现滚动条：紧凑版和完整页都不显示（手动滑动也不显示），
    播放列表 / 最近播放仍然保留「滚动时浮现」的行为 */
 .lyrics {

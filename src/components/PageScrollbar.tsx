@@ -11,9 +11,26 @@
  * 为什么用 DOM 而不是 CSS `::-webkit-scrollbar`：Chrome 121+ 的滚动条颜色由
  * `scrollbar-color` 接管后就忽略伪元素（Windows 上还会退回带箭头的原生条），
  * 各浏览器表现不一；一条自己画的浮条才能真正做到「细、圆、只在动的时候出现」。
+ *
+ * 触摸设备（手机 / 平板）整块不挂载：那边浏览器画的是合成层 overlay 滚动条，
+ * `scrollbar-width` / `::-webkit-scrollbar` 都管不到它，自绘条再叠上去就是右缘
+ * 并排**两根**（2026-11-30 用户报，手机浏览器滑电台 / 休眠页最明显 —— 全站只有
+ * 这两页滚的是文档本身）。触摸端只留系统那根随滚动浮现的，与 Flutter 安卓端
+ * `SingleChildScrollView`（不带 Scrollbar）观感一致。
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+/**
+ * 「没有精确指针」的判据：手机 / 平板命中，鼠标 / 触控板不命中
+ * （二合一笔电插着鼠标仍算桌面，浮条照旧）。
+ * 用媒体查询而不是 UA：UA 里塞满各种国产内核，指不准。
+ */
+const TOUCH_QUERY = '(hover: none), (pointer: coarse)';
+
+function isTouchPrimary(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia(TOUCH_QUERY).matches;
+}
 
 /** 停止滚动多久后收回（毫秒），与列表同值。 */
 const HIDE_DELAY = 900;
@@ -31,7 +48,28 @@ export function PageScrollbar() {
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
 
+  /**
+   * 触摸设备不挂这条浮条（原因见文件头）。挂载后再切成鼠标（例如二合一平板
+   * 接上鼠标 / 外接屏当副屏）也要跟着恢复，所以订阅一次媒体查询的 change。
+   */
+  const [touch, setTouch] = useState(isTouchPrimary);
   useEffect(() => {
+    const mq = window.matchMedia(TOUCH_QUERY);
+    const onChange = () => setTouch(mq.matches);
+    onChange();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    // Safari 13 及更早只有已废弃的 addListener
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+
+  useEffect(() => {
+    if (touch) {
+      return undefined;
+    }
     const root = document.documentElement;
     const track = trackRef.current;
     const thumb = thumbRef.current;
@@ -195,7 +233,11 @@ export function PageScrollbar() {
       track.removeEventListener('pointerup', onPointerUp);
       track.removeEventListener('pointercancel', onPointerUp);
     };
-  }, []);
+  }, [touch]);
+
+  if (touch) {
+    return null;
+  }
 
   return (
     <div className="page-scrollbar" ref={trackRef} aria-hidden="true">
