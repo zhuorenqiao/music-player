@@ -20,7 +20,7 @@ import { Player, DEFAULT_VOLUME } from '../lib/player.js';
 import { Playlist, PLAY_MODES, MODE_LABELS, normalizeTrack } from '../lib/playlist.js';
 import { Storage, readNumber, readBoolean } from '../lib/storage.js';
 import { loadRecent, recordPlay, removeRecent as removeRecentEntry } from '../lib/recent-store.js';
-import { loadAll as loadLocalRecords, recordToTrack, remove as removeLocalRecord, requestPersistentStorage } from '../lib/local-store.js';
+import { loadAll as loadLocalRecords, recordToTrack, remove as removeLocalRecord, patchTrack as patchLocalRecord, requestPersistentStorage } from '../lib/local-store.js';
 import { DEFAULT_COVER } from '../lib/demo-data.js';
 import { applyAudioTags } from './tagging';
 import { prefetchCovers } from './covers';
@@ -442,6 +442,30 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       player.on(type, handler);
     };
 
+    /**
+     * 播放器已经知道真实时长时，把它补回曲目上。
+     *
+     * 导入那张探针表只是「尽量早点知道」，3 秒预算没赶上（大文件、盘在寻道、
+     * 媒体线程排队）那一行就会停在 `--:--`，而且**一旦播过这首就不该再缺**：
+     * 解码器明明白白报了这个时长。这里只填空缺、只写一次（填上之后
+     * `Number.isFinite` 那道闸就把它挡回去了），本地曲目顺手落库，
+     * 免得重开又是一个洞。
+     */
+    const syncDurationFromPlayer = (total: number) => {
+      const track = playlist.current as Track | null;
+      if (!track || !Number.isFinite(total) || total <= 0) {
+        return;
+      }
+      if (Number.isFinite(track.duration) && track.duration > 0) {
+        return;
+      }
+      track.duration = total;
+      if (track.isLocal) {
+        void patchLocalRecord(track.id, { duration: total });
+      }
+      refresh();
+    };
+
     on('statechange', (detail: { playing?: boolean }) => {
       setPlaying(Boolean(detail?.playing));
       if (detail?.playing) {
@@ -454,24 +478,27 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       }
     });
-    on('canplay', () => {
+    on('canplay', (detail: { duration?: number }) => {
       // 真的能播了：此前因一次非致命错误（如外挂 .lrc 读取失败）打上的
       // 「损坏」角标要摘掉，否则歌在响、列表里还挂着一个假的坏档标记。
       // 真坏文件走不到这里（加载失败不会发 canplay）。
       const track = playlist.current as Track | null;
       if (!track) return;
       setFailedIds((current) => current.filter((item) => item !== track.id));
+      syncDurationFromPlayer(Number(detail?.duration));
     });
     on('timeupdate', (detail: { currentTime?: number; duration?: number }) => {
       timeStore.set(Number(detail?.currentTime) || 0);
       const total = Number(detail?.duration);
       if (Number.isFinite(total) && total > 0) {
         setDuration(total);
+        syncDurationFromPlayer(total);
       }
     });
     on('durationchange', (detail: { duration?: number }) => {
       const total = Number(detail?.duration);
       setDuration(Number.isFinite(total) ? total : Number.NaN);
+      syncDurationFromPlayer(total);
     });
     on('progress', (detail: { bufferedEnd?: number }) => {
       bufferedStore.set(Number(detail?.bufferedEnd) || 0);
@@ -522,7 +549,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       handlers.forEach(([type, handler]) => player.off(type, handler));
       window.clearTimeout(failureTimer.current);
     };
-  }, [hideNotice, playNext, player, playlist, show]);
+  }, [hideNotice, playNext, player, playlist, refresh, show]);
 
   // -- 启动还原 ------------------------------------------------------------
 

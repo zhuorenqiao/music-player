@@ -18,7 +18,7 @@ import { useToast } from './toast';
 import { applyAudioTags } from './tagging';
 import { prefetchCovers } from './covers';
 import { prefetchLyrics } from './lyrics-prefetch';
-import { probeTrackDuration } from './duration';
+import { probeTrackDuration, probeTrackDurationSlow } from './duration';
 import { matchLyricsTrack, readLyricsFile } from './lyrics-file';
 
 const getExtension = (name: string): string => {
@@ -65,7 +65,7 @@ export function useLibrary() {
   const { playlist, refresh, persist, player } = usePlayer();
   const { show } = useToast();
 
-  /** 探时长（公共实现，见 state/duration.ts：填上后会自己写回 IndexedDB）。 */
+  /** 探时长（公共实现，见 state/duration.ts：3 秒一趟，填上后写回 IndexedDB）。 */
   const probeDuration = probeTrackDuration;
 
   /**
@@ -194,13 +194,26 @@ export function useLibrary() {
     persist();
 
     const addedTracks = (playlist.tracks as Track[]).slice(firstIndex, firstIndex + added);
-    // 时长探针有 3 秒上限；把 Promise 留着，歌词预取要等它收敛，但不让导入返回等它。
-    // 闸门是模块级的：连续导入两批时，探针总数也不会叠加成 2× 并发。
-    const durationProbes = addedTracks.map((track) =>
-      durationProbeGate(() => probeDuration(track, scheduleDurationRefresh)),
-    );
-    void saveLocalTracks(
+    /**
+     * 先把记录落库，再开探针。
+     *
+     * 顺序不能反：探针一旦先完成，`patchTrack` 那一刻 record 可能还不存在
+     * （返回 false，时长只留在内存里，重开就丢），也可能被紧接着的
+     * `saveMany` 整条覆盖回 `duration: null` —— 两种都等价于「这一步没记上」。
+     * 落库是几十毫秒的写事务，晚这一点点开探，换来的是时长真的进了档案。
+     */
+    const recordsSaved = saveLocalTracks(
       addedTracks.map((track) => ({ track, file: blobById.get(track.id) as unknown as File })),
+    );
+    // 时长探针有 3 秒预算（失败还有一趟 10 秒的串行补探）；把 Promise 留着，
+    // 歌词预取要等它收敛，但不让导入返回等它。
+    // 闸门是模块级的：连续导入两批时，探针总数也不会叠加成 2× 并发。
+    const durationProbes = recordsSaved.then(() =>
+      Promise.all(
+        addedTracks.map((track) =>
+          durationProbeGate(() => probeDuration(track, scheduleDurationRefresh)),
+        ),
+      ),
     );
 
     if (loadedFirst) {
@@ -226,11 +239,29 @@ export function useLibrary() {
           await applyLyricsFiles(lyricsFiles);
         }
         // 探针失败（超时 / 坏文件）也照样查：宁可少一个时长参考，也别整批跳过。
-        await Promise.allSettled(durationProbes);
+        await durationProbes.catch(() => undefined);
         const lyricsDone = prefetchLyrics(addedTracks, (playlist.current as Track | null)?.id ?? null, {
           allowMissingDuration: true,
         });
-        await Promise.all([coversDone, lyricsDone]);
+        /**
+         * 补探一轮：3 秒预算没赶上的那几首再给一次 10 秒（`duration.ts`
+         * 的慢速探针，串行、不抢正在播的那首）。
+         *
+         * 只补一次、且封顶 30 首：这轮是背景活，诊断的是「这一趟没赶上」，
+         * 不是「这个文件没有时长」；真打不开的文件会立刻回 error（不占预算），
+         * 而慢盘上一次导入几十首都超时的话，再多也只是白等 —— 剩下的交给下次
+         * 启动的回填（`player.tsx` 里同一条 `probeDurations`）。
+         *
+         * 与歌词预取并行：歌词早就按 `allowMissingDuration` 放行，这里再把
+         * 时长补上也只会让下一次查询更准，没理由让歌词排队等它。
+         */
+        const stillUnknown = addedTracks.filter((track) => !Number.isFinite(track.duration));
+        const retryDone = (async () => {
+          for (const track of stillUnknown.slice(0, 30)) {
+            await probeTrackDurationSlow(track, scheduleDurationRefresh);
+          }
+        })();
+        await Promise.all([coversDone, lyricsDone, retryDone]);
         refresh();
       } catch (error) {
         console.error('[library] 标签解析出错，按文件名继续：', error);

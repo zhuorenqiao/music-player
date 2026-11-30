@@ -907,6 +907,54 @@ void main() {
     });
   });
 
+  group('时长未知的曲目播起来之后补上（2026-11-30 用户报「有的时候时间显示不出来」）', () {
+    test('内核报出真实时长 → 曲目补上 + 视图变化 + 只通知一次', () async {
+      final driver = FakeAudioDriver();
+      // 时长未知（探针 3 秒预算没赶上那一支）：列表里显示 --:--
+      final unknown = Track(id: 'u', src: '/u.flac', title: '歌u');
+      expect(unknown.hasDuration, isFalse);
+      final playlist = Playlist.fromTracks([unknown]);
+      final c = build(playlist: playlist, driver: driver);
+      final learned = <String>[];
+      c.onDurationLearned = (track) => learned.add(track.id);
+
+      await c.playTrack('u');
+      await settle();
+
+      // 打开成功时内核就报了时长（假驱动对未知时长给 100）
+      expect(unknown.hasDuration, isTrue);
+      expect(unknown.duration, 100);
+      expect(c.view.value.current!.duration, 100);
+      expect(learned, ['u'], reason: '落库 / 重绘只该被喊一次');
+
+      // 之后每秒的 timeupdate 不许再喊：已经有时长的那首直接返回
+      driver.emitPosition(3);
+      await settle();
+      driver.emitDuration(100);
+      await settle();
+      expect(learned, ['u']);
+      expect(unknown.duration, 100);
+
+      await c.dispose();
+    });
+
+    test('曲目本来就有时长：内核报别的值也不覆盖', () async {
+      final driver = FakeAudioDriver();
+      final known = t('k'); // duration = 100
+      final c = build(playlist: Playlist.fromTracks([known]), driver: driver);
+      final learned = <String>[];
+      c.onDurationLearned = (track) => learned.add(track.id);
+      known.duration = 123; // 故意与内核不一致
+
+      await c.playTrack('k');
+      await settle();
+      expect(known.duration, 123);
+      expect(learned, isEmpty);
+
+      await c.dispose();
+    });
+  });
+
   group('生命周期', () {
     test('dispose 取消待跳定时器并停掉播放器', () async {
       final clock = FakeClock();

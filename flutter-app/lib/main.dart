@@ -480,6 +480,11 @@ Future<AppBootstrap> buildBootstrap({
   // transport 建在 player 之前，所以这条线只能建好之后接。
   transport.onStopped = player.flushPersist;
 
+  // 播放中第一次拿到真实时长：补进曲目并落库（`TransportController` 那边只填
+  // 「探针没赶上」的空缺，见 `onDurationLearned`）。探针 3 秒预算没赶上时，
+  // 那一行原本会一直停在 `--:--`，播起来就该补上。
+  transport.onDurationLearned = library.noteDurationLearned;
+
   // 先把音量 / 静音 / 模式读回来，再还原曲库。**这三样的权威都是 prefs**
   // （终审 R6：`LibraryState._restoreMode` 里 prefs 写过就用 prefs，档案那份
   // 只是兜底；音量 / 静音本来就只有 prefs 一个来源，见 §6.3 / §8）——

@@ -175,6 +175,20 @@ class LibraryState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 播放器报回了真实时长（见 `TransportController.onDurationLearned`）：
+  /// 列表立刻重绘，并把新时长随档案落盘。
+  ///
+  /// 为什么不能只靠重绘：`--:--` 的一支成因是探针没赶上（3 秒预算、大文件首开、
+  /// 盘在寻道），这次是内核在播放中给出的真实值 —— 不落库的话，下次启动仍要
+  /// 重探一遍，探针再没赶上就又空回来（用户 2026-11-30 报的「有的时候时间
+  /// 显示不出来」）。
+  void noteDurationLearned(Track track) {
+    if (_disposed) return;
+    if (playlist.byId(track.id) == null) return;
+    notifyListeners();
+    unawaited(persist());
+  }
+
   /// 点了「最近播放」里已经不在列表中的条目：只提示，不假装播放。
   ///
   /// 同 key 的提示只留一条（连点不会叠一串），与原版 `show(..., 'info')` 一致。

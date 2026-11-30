@@ -55,6 +55,16 @@ export const VOLUME_STEP = 0.05;
 /** 预读本地文件时长的超时（毫秒）。 */
 export const DURATION_PROBE_TIMEOUT = 3000;
 
+/**
+ * 补探时长的超时（毫秒）。
+ *
+ * 第一趟 3 秒是「别让导入等」；可一批文件同时读、盘还在寻道、正在播的那首
+ * 占着媒体线程时，3 秒就是探不出来 —— 那一行会永久停在 `--:--`。补探串行、
+ * 预算放宽到 10 秒，把「这一趟没赶上」和「这个文件真没有时长」分开
+ * （`duration.ts` 的 probeTrackDurationWithRetry）。
+ */
+export const DURATION_PROBE_RETRY_TIMEOUT = 10000;
+
 /** 空态文案。 */
 export const IDLE_TITLE = '未选择曲目';
 export const IDLE_ARTIST = '从播放列表选一首开始';

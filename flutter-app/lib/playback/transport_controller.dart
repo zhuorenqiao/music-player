@@ -183,6 +183,14 @@ class TransportController {
     TransportView(),
   );
 
+  /// 播放器第一次报出真实时长时的回调（装配层接到 `LibraryState` 的落库 + 重绘）。
+  ///
+  /// 探针 3 秒预算没赶上（大文件首开、盘没挂稳、媒体线程排队）那一首会停在
+  /// `--:--`；可解码器明明知道它有多长 —— 播起来的那一刻这一格就该补上。
+  /// 每条曲目只会触发一次（[Track.hasDuration] 变真之后 [_adoptReportedDuration]
+  /// 立刻返回），所以列表不会跟着 4Hz 的进度刷新。
+  void Function(Track track)? onDurationLearned;
+
   int _consecutiveFailures = 0;
   bool _circuitOpen = false;
   bool _loading = false;
@@ -500,6 +508,29 @@ class TransportController {
     _duration.value = source.duration;
   }
 
+  /// 把内核报出来的真实时长补回当前曲目（只填空缺，每条曲目一次）。
+  ///
+  /// 为什么必须有这一手：`--:--` 的成因里有一支是「探针没赶上」而不是「这个文件
+  /// 没有时长」——3 秒预算、大文件首开、盘在寻道、媒体线程排队都算。歌一旦播起来，
+  /// 时长就是内核的既有事实，这一格不该再空着；而且不补的话，列表会一直停在
+  /// `--:--` 直到下次启动的重探（用户 2026-11-30 报的就是这条）。
+  ///
+  /// 只在这里改 `Track.duration` 并 `_publish()`：`TransportView` 的展示快照里
+  /// 带了时长，快照一变订阅者就会收到通知，舞台 / 控制条当场就能显示总时长。
+  /// 列表那一栏由装配层接的 [onDurationLearned] 负责落库 + 重绘。
+  void _adoptReportedDuration(double? reported) {
+    if (reported == null || !reported.isFinite || reported <= 0) return;
+    final track = playlist.current;
+    if (track == null || track.hasDuration) return;
+    track.duration = reported;
+    _publish();
+    try {
+      onDurationLearned?.call(track);
+    } catch (_) {
+      // 落库 / 重绘是增值项，不许把播放事件链路带崩。
+    }
+  }
+
   void _onPlayerEvent(PlayerEvent event) {
     if (_disposed) return;
     switch (event) {
@@ -508,6 +539,7 @@ class TransportController {
         _publish();
       case CanplayEvent(:final duration):
         if (duration != null) _duration.value = duration;
+        _adoptReportedDuration(duration);
         // 唯一清零点：真的能播了才算这一轮的失败结束。
         // 挪到 timeupdate / statechange 上，坏文件先出一声再崩就能把计数洗掉，
         // 熔断永远不会触发（原版靠这条保证「坏列表只走一圈」）。
@@ -526,6 +558,7 @@ class TransportController {
       case TimeUpdateEvent(:final position, :final duration):
         _position.value = position;
         if (duration != null) _duration.value = duration;
+        _adoptReportedDuration(duration);
         // 这里只动进度：绝不 _publish()，否则每帧都重建整棵界面。
         _recordIfAudible(position);
       case StateChangedEvent(:final playing):
