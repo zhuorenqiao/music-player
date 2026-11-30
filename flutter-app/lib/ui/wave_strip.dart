@@ -32,7 +32,7 @@ import 'package:provider/provider.dart';
 import '../playback/track.dart';
 import '../theme/app_tokens.dart';
 import '../theme/theme_state.dart';
-import '../wave/spectrum_pipeline.dart';
+import '../wave/spectrum.dart';
 import '../wave/wave_signal.dart';
 import '../wave/wave_styles.dart';
 
@@ -222,7 +222,16 @@ class _WaveStripState extends State<WaveStrip>
         old.track?.id != widget.track?.id) {
       // 帧表到货 / 换曲：取帧区间整体变了，视觉进度重新对齐，
       // 即使暂停（ticker 停着）也要重画。
-      _clock.reset();
+      //
+      // **分段追加不重置**：startMs 没变、只是 frameCount 变长（8s→28s→48s），
+      // 时间轴是同一条；每 20 秒把视觉时钟拨回上报值会让画面顿一下。
+      // 只有「换曲」或「新窗口换了起点（seek 到远处）」才需要重新对齐。
+      final oldStart = old.frameTable?.startMs;
+      final newStart = widget.frameTable?.startMs;
+      final rebased = oldStart != null && newStart != null && oldStart != newStart;
+      if (old.track?.id != widget.track?.id || rebased) {
+        _clock.reset();
+      }
       _pulse.tick();
     }
     _syncTicker();
@@ -253,6 +262,20 @@ class _WaveStripState extends State<WaveStrip>
     if (!_ticker.isActive) _pulse.tick();
   }
 
+  /// 当前画出来的位置是否真的被帧表覆盖（分段解析下，表可能只覆盖前半首）。
+  ///
+  /// 用**上报进度**而不是视觉时钟：这里只决定装饰相位跑多快，不需要
+  /// 60fps 的精度；真取帧在 painter 里由 [WaveClock] 的连续进度算。
+  bool get _hasCoverage {
+    final table = widget.frameTable;
+    if (table == null) return false;
+    final raw = widget.positionListenable?.value ?? widget.positionSeconds;
+    return table.covers(
+      raw,
+      toleranceSeconds: kWaveCoverageToleranceSeconds,
+    );
+  }
+
   void _onTick(Duration elapsed) {
     final now = elapsed.inMicroseconds / 1e6;
     // 帧率上限：120Hz 屏上每两帧画一次（见 kMinRepaintGapSeconds）。
@@ -263,9 +286,11 @@ class _WaveStripState extends State<WaveStrip>
     final dt = raw <= 0 ? 1 / 60 : math.min(0.1, raw);
     _lastTickAt = now;
     _dt = dt;
-    // 相位推进速度按「有没有真实帧表」分档（见 [kWaveFallbackPhaseScale]）。
+    // 相位推进速度按「当前位置有没有真实帧」分档（见
+    // [kWaveFallbackPhaseScale]）。只看 frameTable 是否为 null 不够：分段表
+    // 在未覆盖的区间里 WaveSource 一样走装饰，速度也必须压慢。
     _phase += dt * kWavePhaseSpeed *
-        (widget.frameTable == null ? kWaveFallbackPhaseScale : 1.0);
+        (_hasCoverage ? 1.0 : kWaveFallbackPhaseScale);
     _pulse.tick();
   }
 

@@ -361,16 +361,16 @@ class AppTokens {
     pastOpacity: 0.62, // app.css:1940 var(--past-opacity, 0.62)
     pastOpacityPage: 0.5, // app.css:3057 var(--past-opacity-page, 0.5)
     scrollThumb: Color(0x47FFFFFF), // --scroll-thumb: rgba(255, 255, 255, 0.28)
-    frostSheenA: Color(0x1AFFFFFF), // rgb(255 255 255 / 0.1)
-    frostSheenB: Color(0x08FFFFFF), // rgb(255 255 255 / 0.03)
-    frostBloom: Color(0x2EFFFFFF), // rgb(255 255 255 / 0.18)
-    frostTint: Color(0x1A2EE6A8), // rgb(46 230 168 / 0.1)
-    frostCoverOpacity: 0.5,
-    frostCoverBlur: 44, // blur(44px)
-    frostCoverSat: 1.6, // saturate(1.6)
-    frostCoverBrightness: 0.7, // brightness(0.7)
-    frostVeilA: Color(0x52080A0F), // rgb(8 10 15 / 0.32)
-    frostVeilB: Color(0x24080A0F), // rgb(8 10 15 / 0.14)
+    frostSheenA: Color(0x0FFFFFFF), // rgb(255 255 255 / 0.06)
+    frostSheenB: Color(0x04FFFFFF), // rgb(255 255 255 / 0.015)
+    frostBloom: Color(0x14FFFFFF), // rgb(255 255 255 / 0.08)
+    frostTint: Color(0x0A2EE6A8), // rgb(accent / 0.04)
+    frostCoverOpacity: 1.0,
+    frostCoverBlur: 64, // blur(64px)
+    frostCoverSat: 1.06, // saturate(1.06)
+    frostCoverBrightness: 0.68, // brightness(0.68)
+    frostVeilA: Color(0x57080A0F), // rgb(8 10 15 / 0.34)
+    frostVeilB: Color(0x29080A0F), // rgb(8 10 15 / 0.16)
     vinylLow: Color(0x0FFFFFFF), // rgba(255, 255, 255, 0.06)
     vinylMid: Color(0x17FFFFFF), // rgba(255, 255, 255, 0.09)
     vinylHi: Color(0x29FFFFFF), // rgba(255, 255, 255, 0.16)
@@ -451,16 +451,16 @@ class AppTokens {
     pastOpacity: 0.62,
     pastOpacityPage: 0.5,
     scrollThumb: Color(0x47FFFFFF), // --scroll-thumb 未覆写
-    frostSheenA: Color(0x1AFFFFFF), // 磨砂组未覆写，沿用深色默认
-    frostSheenB: Color(0x08FFFFFF),
-    frostBloom: Color(0x2EFFFFFF),
-    frostTint: Color(0x1AFF6AA8), // rgb(255 106 168 / 0.1)（accent-rgb 跟着翻）
-    frostCoverOpacity: 0.5,
-    frostCoverBlur: 44,
-    frostCoverSat: 1.6,
-    frostCoverBrightness: 0.7,
-    frostVeilA: Color(0x52080A0F),
-    frostVeilB: Color(0x24080A0F),
+    frostSheenA: Color(0x0FFFFFFF), // rgb(255 255 255 / 0.06)
+    frostSheenB: Color(0x04FFFFFF), // rgb(255 255 255 / 0.015)
+    frostBloom: Color(0x14FFFFFF), // rgb(255 255 255 / 0.08)
+    frostTint: Color(0x0AFF6AA8), // rgb(accent / 0.04)
+    frostCoverOpacity: 1.0,
+    frostCoverBlur: 64, // blur(64px)
+    frostCoverSat: 1.06, // saturate(1.06)
+    frostCoverBrightness: 0.68, // brightness(0.68)
+    frostVeilA: Color(0x57080A0F), // rgb(8 10 15 / 0.34)
+    frostVeilB: Color(0x29080A0F), // rgb(8 10 15 / 0.16)
     vinylLow: Color(0x0FFFFFFF),
     vinylMid: Color(0x17FFFFFF),
     vinylHi: Color(0x29FFFFFF),
@@ -541,16 +541,16 @@ class AppTokens {
     pastOpacity: 0.62,
     pastOpacityPage: 0.5,
     scrollThumb: Color(0x47FFFFFF),
-    frostSheenA: Color(0x1AFFFFFF),
-    frostSheenB: Color(0x08FFFFFF),
-    frostBloom: Color(0x2EFFFFFF),
-    frostTint: Color(0x1A4D8DFF), // rgb(77 141 255 / 0.1)
-    frostCoverOpacity: 0.5,
-    frostCoverBlur: 44,
-    frostCoverSat: 1.6,
-    frostCoverBrightness: 0.7,
-    frostVeilA: Color(0x52080A0F),
-    frostVeilB: Color(0x24080A0F),
+    frostSheenA: Color(0x0FFFFFFF), // rgb(255 255 255 / 0.06)
+    frostSheenB: Color(0x04FFFFFF), // rgb(255 255 255 / 0.015)
+    frostBloom: Color(0x14FFFFFF), // rgb(255 255 255 / 0.08)
+    frostTint: Color(0x0A4D8DFF), // rgb(accent / 0.04)
+    frostCoverOpacity: 1.0,
+    frostCoverBlur: 64, // blur(64px)
+    frostCoverSat: 1.06, // saturate(1.06)
+    frostCoverBrightness: 0.68, // brightness(0.68)
+    frostVeilA: Color(0x57080A0F), // rgb(8 10 15 / 0.34)
+    frostVeilB: Color(0x29080A0F), // rgb(8 10 15 / 0.16)
     vinylLow: Color(0x0FFFFFFF),
     vinylMid: Color(0x17FFFFFF),
     vinylHi: Color(0x29FFFFFF),
@@ -635,16 +635,16 @@ class AppTokens {
     pastOpacity: 0.82, // app.css:196
     pastOpacityPage: 0.8, // app.css:197
     scrollThumb: Color(0x4212263A), // rgba(18, 38, 58, 0.26)
-    frostSheenA: Color(0x8CFFFFFF), // rgb(255 255 255 / 0.55)
-    frostSheenB: Color(0x29FFFFFF), // rgb(255 255 255 / 0.16)
-    frostBloom: Color(0x99FFFFFF), // rgb(255 255 255 / 0.6)
-    frostTint: Color(0x1F12B98C), // rgb(18 185 140 / 0.12)
-    frostCoverOpacity: 0.45,
-    frostCoverBlur: 44, // blur(44px)；窄屏 30 由消费方换算（app.css:222-224）
-    frostCoverSat: 1.4, // saturate(1.4)
-    frostCoverBrightness: 1.35, // brightness(1.35)
-    frostVeilA: Color(0x33FFFFFF), // rgb(255 255 255 / 0.2)
-    frostVeilB: Color(0x0FFFFFFF), // rgb(255 255 255 / 0.06)：0.06×255=15.3 → 四舍五入 0x0F（M3 D.7 修正）
+    frostSheenA: Color(0x4DFFFFFF), // rgb(255 255 255 / 0.30)
+    frostSheenB: Color(0x12FFFFFF), // rgb(255 255 255 / 0.07)
+    frostBloom: Color(0x4DFFFFFF), // rgb(255 255 255 / 0.30)
+    frostTint: Color(0x0D12B98C), // rgb(accent / 0.05)
+    frostCoverOpacity: 0.9,
+    frostCoverBlur: 64, // blur(64px)；窄屏 40 由消费方换算
+    frostCoverSat: 1.12, // saturate(1.12)
+    frostCoverBrightness: 1.24, // brightness(1.24)
+    frostVeilA: Color(0x1AFFFFFF), // rgb(255 255 255 / 0.10)
+    frostVeilB: Color(0x08FFFFFF), // rgb(255 255 255 / 0.03)
     vinylLow: Color(0x0FFFFFFF), // 黑胶四色深浅同值（app.css:85-88）
     vinylMid: Color(0x17FFFFFF),
     vinylHi: Color(0x29FFFFFF),
@@ -725,16 +725,16 @@ class AppTokens {
     pastOpacity: 0.82,
     pastOpacityPage: 0.8,
     scrollThumb: Color(0x4212263A),
-    frostSheenA: Color(0x8CFFFFFF),
-    frostSheenB: Color(0x29FFFFFF),
-    frostBloom: Color(0x99FFFFFF),
-    frostTint: Color(0x1FEC4F92), // rgb(236 79 146 / 0.12)
-    frostCoverOpacity: 0.45,
-    frostCoverBlur: 44,
-    frostCoverSat: 1.4,
-    frostCoverBrightness: 1.35,
-    frostVeilA: Color(0x33FFFFFF),
-    frostVeilB: Color(0x0FFFFFFF),
+    frostSheenA: Color(0x4DFFFFFF), // rgb(255 255 255 / 0.30)
+    frostSheenB: Color(0x12FFFFFF), // rgb(255 255 255 / 0.07)
+    frostBloom: Color(0x4DFFFFFF), // rgb(255 255 255 / 0.30)
+    frostTint: Color(0x0DEC4F92), // rgb(accent / 0.05)
+    frostCoverOpacity: 0.9,
+    frostCoverBlur: 64, // blur(64px)；窄屏 40 由消费方换算
+    frostCoverSat: 1.12, // saturate(1.12)
+    frostCoverBrightness: 1.24, // brightness(1.24)
+    frostVeilA: Color(0x1AFFFFFF), // rgb(255 255 255 / 0.10)
+    frostVeilB: Color(0x08FFFFFF), // rgb(255 255 255 / 0.03)
     vinylLow: Color(0x0FFFFFFF),
     vinylMid: Color(0x17FFFFFF),
     vinylHi: Color(0x29FFFFFF),
@@ -814,16 +814,16 @@ class AppTokens {
     pastOpacity: 0.82,
     pastOpacityPage: 0.8,
     scrollThumb: Color(0x4212263A),
-    frostSheenA: Color(0x8CFFFFFF),
-    frostSheenB: Color(0x29FFFFFF),
-    frostBloom: Color(0x99FFFFFF),
-    frostTint: Color(0x1F3B7CF6), // rgb(59 124 246 / 0.12)
-    frostCoverOpacity: 0.45,
-    frostCoverBlur: 44,
-    frostCoverSat: 1.4,
-    frostCoverBrightness: 1.35,
-    frostVeilA: Color(0x33FFFFFF),
-    frostVeilB: Color(0x0FFFFFFF),
+    frostSheenA: Color(0x4DFFFFFF), // rgb(255 255 255 / 0.30)
+    frostSheenB: Color(0x12FFFFFF), // rgb(255 255 255 / 0.07)
+    frostBloom: Color(0x4DFFFFFF), // rgb(255 255 255 / 0.30)
+    frostTint: Color(0x0D3B7CF6), // rgb(accent / 0.05)
+    frostCoverOpacity: 0.9,
+    frostCoverBlur: 64, // blur(64px)；窄屏 40 由消费方换算
+    frostCoverSat: 1.12, // saturate(1.12)
+    frostCoverBrightness: 1.24, // brightness(1.24)
+    frostVeilA: Color(0x1AFFFFFF), // rgb(255 255 255 / 0.10)
+    frostVeilB: Color(0x08FFFFFF), // rgb(255 255 255 / 0.03)
     vinylLow: Color(0x0FFFFFFF),
     vinylMid: Color(0x17FFFFFF),
     vinylHi: Color(0x29FFFFFF),

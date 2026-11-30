@@ -162,19 +162,19 @@ void main() {
     expect(tokens.pastOpacityPage, 0.5);
     // 滚动条滑块（app.css:43）
     expect(tokens.scrollThumb, const Color(0x47FFFFFF)); // rgba(255,255,255,0.28)
-    // 磨砂膜四层（app.css:64-67）
-    expect(tokens.frostSheenA, const Color(0x1AFFFFFF)); // rgb(255 255 255/0.1)
-    expect(tokens.frostSheenB, const Color(0x08FFFFFF)); // rgb(255 255 255/0.03)
-    expect(tokens.frostBloom, const Color(0x2EFFFFFF)); // rgb(255 255 255/0.18)
-    expect(tokens.frostTint, const Color(0x1A2EE6A8)); // rgb(46 230 168/0.1)
-    // 玻璃后封面垫（app.css:69-70）；窄屏 blur 30 由消费方换算
-    expect(tokens.frostCoverOpacity, 0.5);
-    expect(tokens.frostCoverBlur, 44);
-    expect(tokens.frostCoverSat, 1.6);
-    expect(tokens.frostCoverBrightness, 0.7);
+    // 磨砂膜四层（app.css:66-70）
+    expect(tokens.frostSheenA, const Color(0x0FFFFFFF)); // rgb(255 255 255/0.06)
+    expect(tokens.frostSheenB, const Color(0x04FFFFFF)); // rgb(255 255 255/0.015)
+    expect(tokens.frostBloom, const Color(0x14FFFFFF)); // rgb(255 255 255/0.08)
+    expect(tokens.frostTint, const Color(0x0A2EE6A8)); // rgb(46 230 168/0.04)
+    // 玻璃后封面垫（app.css:72-74）；窄屏 blur 40 由消费方换算
+    expect(tokens.frostCoverOpacity, 1.0);
+    expect(tokens.frostCoverBlur, 64);
+    expect(tokens.frostCoverSat, 1.06);
+    expect(tokens.frostCoverBrightness, 0.68);
     // 薄纱渐变（app.css:71）
-    expect(tokens.frostVeilA, const Color(0x52080A0F)); // rgb(8 10 15/0.32)
-    expect(tokens.frostVeilB, const Color(0x24080A0F)); // rgb(8 10 15/0.14)
+    expect(tokens.frostVeilA, const Color(0x57080A0F)); // rgb(8 10 15/0.34)
+    expect(tokens.frostVeilB, const Color(0x29080A0F)); // rgb(8 10 15/0.16)
     // 黑胶四色，深浅同值（app.css:85-88）
     expect(tokens.vinylLow, const Color(0x0FFFFFFF)); // rgba(255,255,255,0.06)
     expect(tokens.vinylMid, const Color(0x17FFFFFF)); // rgba(255,255,255,0.09)

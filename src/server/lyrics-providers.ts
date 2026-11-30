@@ -11,7 +11,13 @@
  *     `lyrics.kugou.com` 下载 base64 LRC。全部走 HTTPS（Android 9+ 禁明文）。
  */
 
-import { looksSynced, pickNetEaseSong, stripLeadingCredits, type NetEaseSong } from '../lib/netease-match';
+import {
+  looksSynced,
+  lyricsCandidates,
+  pickNetEaseSong,
+  stripLeadingCredits,
+  type NetEaseSong,
+} from '../lib/netease-match';
 
 export interface ProviderLyrics {
   status: 'ok';
@@ -235,13 +241,17 @@ async function loadQishuiCandidate(id: string, songId: number, timeoutMs: number
 }
 
 export async function fetchQishuiLyrics(trackName: string, artistName: string, duration: number): Promise<ProviderLyrics | null> {
-  if (!trackName.trim()) return null;
+  if (!trackName.trim()) {
+    return null;
+  }
   // 整家 16s 预算：它只是链路上的一环，不能把整次匹配的等待吃光。
   const deadline = Date.now() + 16_000;
-  const keywords = [artistName ? `${trackName} ${artistName}` : '', trackName].filter(Boolean);
+  const searches = lyricsCandidates(trackName, artistName).slice(0, 3);
   const ids: string[] = [];
-  for (const keyword of keywords) {
+  for (const candidate of searches) {
     if (ids.length >= 3 || Date.now() >= deadline) break;
+    const keyword = [candidate.name, candidate.artist].filter(Boolean).join(' ');
+    if (!keyword) continue;
     const found = await searchQishuiIds(keyword);
     for (const id of found) {
       if (!ids.includes(id)) ids.push(id);
@@ -259,21 +269,40 @@ export async function fetchQishuiLyrics(trackName: string, artistName: string, d
   }
   if (candidates.length === 0) return null;
 
-  const picked = pickNetEaseSong(
-    candidates.map((candidate) => candidate.song),
-    { trackName, artistName, duration, strict: artistName.length > 0 },
-  );
-  if (!picked) return null;
-  const match = candidates.find((candidate) => candidate.song.id === picked.id);
-  if (!match) return null;
   /**
-   * 时长差太大的「同名 + 同歌手」基本是另一种版本（翻唱、DJ 版、剪辑版）：
-   * 汽水的建议结果里常有这种条目，strict 只校验歌手，拦不住。宁可让给酷狗，
-   * 也不把别人的词贴到当前曲目上。
+   * 候选顺序即优先级：汽水的建议词对「曲名 - 歌手」很敏感，整串往往一条都不给，
+   * 剥掉歌手后的曲名才是能搜到的那个；逐条试着认，第一条认到的就是答案。
    */
-  if (duration > 0 && match.duration > 0 && Math.abs(match.duration - duration) > 20) {
-    return null;
+  let match: QishuiCandidate | null = null;
+  for (const search of searches) {
+    const picked = pickNetEaseSong(
+      candidates.map((candidate) => candidate.song),
+      {
+        trackName: search.name,
+        artistName: search.artist,
+        duration,
+        /**
+         * 有歌手（原标签或候选里带的）就必须对得上；只有「原标签也没有歌手」的
+         * 裸曲名才允许纯时长兜底 —— 否则「十年」会把刘若英的翻唱贴上周杰伦的词。
+         */
+        strict: search.strict || search.artist.length > 0 || artistName.trim().length > 0,
+      },
+    );
+    if (!picked) continue;
+    const found = candidates.find((candidate) => candidate.song.id === picked.id);
+    if (!found) continue;
+    /**
+     * 时长差太大的「同名 + 同歌手」基本是另一种版本（翻唱、DJ 版、剪辑版）：
+     * 汽水的建议结果里常有这种条目，strict 只校验歌手，拦不住。宁可让给酷狗，
+     * 也不把别人的词贴到当前曲目上。
+     */
+    if (duration > 0 && found.duration > 0 && Math.abs(found.duration - duration) > 20) {
+      continue;
+    }
+    match = found;
+    break;
   }
+  if (!match) return null;
 
   return {
     status: 'ok',
@@ -447,51 +476,68 @@ async function downloadKugou(candidate: KugouCandidate): Promise<ProviderLyrics 
 }
 
 export async function fetchKugouLyrics(trackName: string, artistName: string, duration: number): Promise<ProviderLyrics | null> {
-  if (!trackName.trim()) return null;
+  if (!trackName.trim()) {
+    return null;
+  }
   // 整家 12s 预算（与 Flutter 侧一致），保证它不会把后面的网易云 / LRCLIB 堵死。
   const deadline = Date.now() + 12_000;
-  const keyword = [trackName, artistName].filter(Boolean).join(' ');
-  const songs = await searchKugou(keyword);
-  if (songs.length === 0) return null;
+  /**
+   * 搜索词按候选表逐条试（剥掉内嵌歌手的曲名优先）：
+   * 酷狗对整串「刀馬旦 - 李玟 周杰伦、方文山」照样能返回「刀马旦」，
+   * 但认歌时曲名全等不了；先用干净的曲名搜，命中率与准确率都更高。
+   */
+  const searches = lyricsCandidates(trackName, artistName).slice(0, 3);
+  for (const search of searches) {
+    if (Date.now() >= deadline) break;
+    const keyword = [search.name, search.artist].filter(Boolean).join(' ');
+    if (!keyword) continue;
+    const songs = await searchKugou(keyword);
+    if (songs.length === 0) continue;
 
-  const remaining = [...songs];
-  let attempts = 0;
-  while (remaining.length > 0 && attempts < 3 && Date.now() < deadline) {
-    const picked = pickNetEaseSong(remaining, {
-      trackName,
-      artistName,
-      duration,
-      strict: artistName.length > 0,
-    });
-    if (!picked) break;
-    const index = remaining.findIndex((song) => song.id === picked.id);
-    if (index < 0) break;
-    const song = remaining[index];
-    remaining.splice(index, 1);
-    attempts += 1;
+    const remaining = [...songs];
+    let attempts = 0;
+    while (remaining.length > 0 && attempts < 2 && Date.now() < deadline) {
+      const picked = pickNetEaseSong(remaining, {
+        trackName: search.name,
+        artistName: search.artist,
+        duration,
+        /**
+         * 有歌手（原标签或候选里带的）就必须对得上（派生候选里的歌手是猜的，
+         * 也要先有歌手证据）；只有「原标签也没有歌手」的裸曲名才允许纯时长兜底。
+         */
+        strict: search.strict || search.artist.length > 0 || artistName.trim().length > 0,
+      });
+      if (!picked) break;
+      const index = remaining.findIndex((song) => song.id === picked.id);
+      if (index < 0) break;
+      const song = remaining[index];
+      remaining.splice(index, 1);
+      attempts += 1;
 
-    const candidates = await kugouCandidates(song);
-    const pending = [...candidates];
-    let candidateAttempts = 0;
-    while (pending.length > 0 && candidateAttempts < 2 && Date.now() < deadline) {
-      const best = pickNetEaseSong(
-        pending.map((candidate) => candidate.song),
-        {
-          trackName: song.name,
-          artistName: song.artists[0] ?? '',
-          duration: Math.round(song.durationMs / 1000),
-          strict: song.artists.length > 0,
-        },
-      );
-      if (!best) break;
-      const candidateIndex = pending.findIndex((candidate) => candidate.song.id === best.id);
-      if (candidateIndex < 0) break;
-      const candidate = pending[candidateIndex];
-      pending.splice(candidateIndex, 1);
-      candidateAttempts += 1;
-      const record = await downloadKugou(candidate);
-      if (record) return record;
+      const candidates = await kugouCandidates(song);
+      const pending = [...candidates];
+      let candidateAttempts = 0;
+      while (pending.length > 0 && candidateAttempts < 2 && Date.now() < deadline) {
+        const best = pickNetEaseSong(
+          pending.map((candidate) => candidate.song),
+          {
+            trackName: song.name,
+            artistName: song.artists[0] ?? '',
+            duration: Math.round(song.durationMs / 1000),
+            strict: song.artists.length > 0,
+          },
+        );
+        if (!best) break;
+        const candidateIndex = pending.findIndex((candidate) => candidate.song.id === best.id);
+        if (candidateIndex < 0) break;
+        const candidate = pending[candidateIndex];
+        pending.splice(candidateIndex, 1);
+        candidateAttempts += 1;
+        const record = await downloadKugou(candidate);
+        if (record) return record;
+      }
     }
   }
   return null;
 }
+

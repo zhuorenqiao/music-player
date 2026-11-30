@@ -264,13 +264,14 @@ void main() {
     expect(buffer.width, lessThanOrEqualTo(600));
   });
 
-  testWidgets('时长未知显示 --:--，进度按 0 处理', (tester) async {
+  testWidgets('时长未知按 0 处理：两端 0:00、圆点停在 0 位（半透明）', (tester) async {
     await pump(
       tester,
       ProgressSlider(
         position: 0,
         buffered: null,
         duration: null,
+        enabled: false,
         onSeekStart: () {},
         onSeekUpdate: (_) {},
         onSeekEnd: (_) {},
@@ -278,7 +279,10 @@ void main() {
       width: 600,
       height: 120,
     );
-    expect(find.text('--:--'), findsWidgets);
+    // React 的右端直接 `formatTime(total)`，没有曲目时 total = 0 → `0:00`
+    // （不是 `--:--`）；thumb 也照画，靠 `:disabled { opacity: .5 }` 压暗。
+    expect(find.text('0:00'), findsWidgets);
+    expect(find.byKey(const Key('progress-thumb')), findsOneWidget);
     expect(tester.getRect(find.byKey(const Key('progress-fill'))).width, 0);
     expect(tester.getRect(find.byKey(const Key('progress-buffer'))).width, 0);
   });
@@ -593,6 +597,20 @@ void main() {
     expect(tools.left, closeTo(simpleTools.left, 0.5));
     expect(tools.size, simpleTools.size);
     expect(tools.bottom, lessThan(wave.top));
+    // 桌面同样把波形下拉排进工具行：与两颗按钮同一个中线、贴行右端、等高
+    // （26px）—— 行高不变，频谱条与进度条的 y 位置才不受影响。
+    final picker = tester.getRect(find.byType(WaveStylePicker));
+    expect(
+      picker.center.dy,
+      closeTo(tools.center.dy, 0.5),
+      reason: '下拉与 T / 水滴同一行',
+    );
+    expect(picker.right, greaterThan(tools.right), reason: '下拉贴行右端');
+    expect(
+      picker.height,
+      closeTo(tools.height, 0.5),
+      reason: '下拉与工具按钮等高，行高不变',
+    );
     expect(
       tester.getRect(find.byKey(const Key('progress-slider'))).top - wave.bottom,
       closeTo(2, 0.1),

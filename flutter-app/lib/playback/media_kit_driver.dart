@@ -21,6 +21,7 @@ import 'dart:async';
 // 这里隐藏掉，避免与本文件的 `Track` 产生歧义。
 import 'package:media_kit/media_kit.dart' hide Track;
 
+import '../core/platform_files.dart';
 import '../library/duration_probe.dart' show DurationProbeSkipped;
 import 'audio_driver.dart';
 import 'play_error.dart';
@@ -123,10 +124,7 @@ class MediaKitDriver implements AudioDriver {
       _emit(
         _errors,
         DriverError(
-          classifyFailure(
-            fileName: _currentFileName,
-            rawMessage: message,
-          ),
+          classifyFailure(fileName: _currentFileName, rawMessage: message),
           message,
         ),
       );
@@ -202,7 +200,22 @@ class MediaKitDriver implements AudioDriver {
     _pendingCompletedTimer?.cancel();
     _pendingCompletedTimer = null;
     _pendingCompletedFor = null;
-    final uri = track.handle.uri;
+    // Web 的 Blob URL 只活在当前页面里；刷新后由句柄从 IndexedDB 音频库
+    // 取回字节重建（桌面 / SAF 这一步同步返回，没有额外开销）。
+    final uri = await track.handle.resolveUri();
+    if (uri.isEmpty) {
+      // 句柄自己都拿不出可播地址：按「文件不存在 / 来源不可用」报错，
+      // 保持与内核打不开文件时同一类用户文案，别伪装成解码失败。
+      _emit(
+        _errors,
+        DriverError(
+          PlayErrorKind.unsupported,
+          'source unavailable: ${track.handle.pathish}',
+        ),
+      );
+      _emit(_loading, false);
+      return false;
+    }
     try {
       await _player.open(Media(uri), play: false);
     } catch (error) {
@@ -415,9 +428,16 @@ class MediaKitDurationOpener {
     // 开不了 —— 与其占着串行队列白等满 [timeoutMs] 再换一个 NaN，不如当场
     // 承认「这条我探不了」。调用方（`ImportService._enrich`）已经先按句柄
     // 类型挡了一道，这里是最后一道闸：探针还有别的入口时同样不许白等。
-    if (!FilePathHandle(source).canProbeDuration) {
+    // 桌面 / 移动的探测来源是真实路径，Web 是内存资源引用（Blob URL）。
+    final handle = platformIsWeb
+        ? WebFileHandle(source, displayNameForRef(source))
+        : FilePathHandle(source);
+    if (!handle.canProbeDuration) {
       throw const DurationProbeSkipped('source is not a readable file');
     }
+    // Web 刷新后内存里的 Blob URL 已经失效，这里同样要走音频库懒读重建。
+    final uri = await handle.resolveUri();
+    if (uri.isEmpty) return double.nan;
     final Player player;
     try {
       player = _player ??= Player();
@@ -436,11 +456,14 @@ class MediaKitDurationOpener {
           completer.complete(value.inMilliseconds / 1000.0);
         }
       });
-      await player.open(Media(FilePathHandle(source).uri), play: false);
+      await player.open(Media(uri), play: false);
       // open 已经把现值算好了的（常见）就不用再等一条流事件。
       final settled = player.state.duration;
       if (settled.inMilliseconds > 0) return settled.inMilliseconds / 1000.0;
-      return await completer.future.timeout(deadline, onTimeout: () => double.nan);
+      return await completer.future.timeout(
+        deadline,
+        onTimeout: () => double.nan,
+      );
     } catch (_) {
       return double.nan;
     } finally {

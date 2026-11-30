@@ -38,7 +38,7 @@ import 'package:light_music/state/toast_state.dart';
 import 'package:light_music/theme/theme_state.dart';
 import 'package:light_music/ui/panel.dart';
 
-/// 一曲 226 秒：两条 = 452 秒 = `07:32`，统计行用例按这个值断言。
+/// 一曲 226 秒：两条 = 452 秒 = `7:32`（m:ss，分钟不补零），统计行用例按这个值断言。
 const double kHarnessDuration = 226;
 
 class PanelHarness {

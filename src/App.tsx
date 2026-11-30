@@ -6,32 +6,36 @@
  *
  * 几个刻意保留的细节：
  * · 主封面 / 歌词页头部封面由 CSS 动画驱动，播放时 running、
- *   暂停时 paused —— 停在当前角度而不是跳回 0deg。
+ *   暂停时 paused —— 停在当前角度而不是跳回 0deg；**换曲目时归零**（等于
+ *   换一张唱片重新放上唱机，见 Stage 里那个拨回 currentTime 的 effect）。
  * · 黑胶整张一起转：封面（标签位）与外圈盘面（`.stage__vinyl-disc`）共用同一条
  *   cover-rotate 动画、同一个相位；斜向反光留在不转的外层（灯不随唱片转）。
  * · 点封面 = 放大看完整方图；点曲目区其它位置 = 进完整歌词页；点歌词行 = 定位播放。
  * · 进度值走 usePlaybackTime()（useSyncExternalStore），不会带着整棵树每帧重渲染。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { debounce } from 'lodash-es';
 import { ToastProvider, useToast } from './state/toast';
 import { PlayerProvider, usePlayer, usePlaybackTime, useBufferedEnd } from './state/player';
 import { CoverProvider, coverForDisplay, useCover } from './state/covers';
+import { COVER_SIZES } from './lib/cover-sizes';
+import { useCompactLayout } from './lib/compact-layout';
 import { LyricsProvider, useLyrics, findActiveCue, type Cue } from './state/lyrics';
 import { isMediaRefreshRunning, refreshAllMedia } from './state/media-refresh';
 import { SleepTimerProvider } from './state/sleep-timer';
 import { RadioProvider } from './state/radio';
 import { MediaSessionProvider } from './state/media-session';
 import { WaveStyleProvider } from './state/wave-style';
+import { PageAnimProvider, usePageAnim } from './state/page-anim';
 import { ThemeProvider } from './state/theme';
 import { GlassProvider } from './state/glass';
 import { useLibrary } from './state/library';
 import { useAutoHideScroll } from './state/useAutoHideScroll';
+import { PageScrollbar } from './components/PageScrollbar';
 import { WaveStrip } from './components/WaveStrip';
 import { BilingualToggle } from './components/BilingualToggle';
 import { LyricColorButton } from './components/LyricColorButton';
-import { SleepTimerButton } from './components/SleepTimerButton';
 import { GlassControl } from './components/GlassControl';
 import { LibraryMenu } from './components/LibraryMenu';
 import { BroadcastIcon, MoonIcon } from './components/PageIcons';
@@ -40,6 +44,7 @@ import { MiniRadio } from './components/MiniRadio';
 import { SleepPage } from './components/SleepPage';
 import { MiniSleep } from './components/MiniSleep';
 import { SleepProvider } from './state/sleep';
+import { PageSwap, usePageSwap, type PageId } from './state/page-swap';
 import { WaveStylePicker } from './components/WaveStylePicker';
 import { clearRecent as clearRecentStore, formatRelativeTime } from './lib/recent-store.js';
 import { isOnline } from './lib/lyrics-source.js';
@@ -182,23 +187,9 @@ const formatTime = (seconds: number): string => {
 };
 
 /**
- * 移动端断点，必须与 CSS 的 `max-width: 899px` 保持一致：
- * 这个宽度以下面板改为底部弹层，桌面右栏才常驻。
+ * 移动端断点（`useCompactLayout`）在 `lib/compact-layout.ts`：「更多」抽屉里那个
+ * 开关也要按同一份判断区分小屏 / 大屏档。
  */
-const COMPACT_LAYOUT_QUERY = '(max-width: 899px)';
-
-function useCompactLayout(): boolean {
-  const [compact, setCompact] = useState(() => window.matchMedia(COMPACT_LAYOUT_QUERY).matches);
-  useEffect(() => {
-    const query = window.matchMedia(COMPACT_LAYOUT_QUERY);
-    const onChange = (event: MediaQueryListEvent) => setCompact(event.matches);
-    // 首帧到 effect 之间可能已经转过一次屏，补读一次
-    setCompact(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return compact;
-}
 
 // ---------------------------------------------------------------------------
 // 顶部栏
@@ -243,8 +234,8 @@ function Header({ immersive, onSwitchView, onOpenRadio, onOpenSleep, onAdd, onCl
           <span className="btn__text">{immersive ? '简约模式' : '沉浸模式'}</span>
         </button>
         {/* 助眠入口：排在「电台」**左侧**、模式切换右侧。它是第二条「另一个页面」
-            的入口，与电台一样是顶栏里带色的两颗之一，但夜色卡那套金只留在页面里，
-            这里仍走 token —— 浅色 / 换肤时不会冒出一块读不清的暖黄。 */}
+            的入口，但顶栏**不靠底色区分身份**：这一排（模式切换 / 助眠 / 电台 /
+            更多）共用同一套素壳，换肤时整排一起翻。 */}
         <button
           className="btn app__sleep"
           type="button"
@@ -255,8 +246,9 @@ function Header({ immersive, onSwitchView, onOpenRadio, onOpenSleep, onAdd, onCl
           <MoonIcon />
           <span className="btn__text">助眠</span>
         </button>
-        {/* 电台入口：在「更多」**左侧**、模式切换右侧。描边与底色保留主题色，
-            图标在所有尺寸下都与「更多」同用中性 token。 */}
+        {/* 电台入口：在「更多」**左侧**、模式切换右侧。与旁边几颗同宽同高同色的
+            素壳胶囊 —— 从前它带 accent 描边 + 淡渐变底，在暗色顶栏里亮出一块，
+            看着像「被选中」，用户反馈与其它按钮不统一。 */}
         <button
           className="btn app__radio"
           type="button"
@@ -267,7 +259,7 @@ function Header({ immersive, onSwitchView, onOpenRadio, onOpenSleep, onAdd, onCl
           <BroadcastIcon />
           <span className="btn__text">电台</span>
         </button>
-        <LibraryMenu onAdd={onAdd} onClear={onClear} />
+        <LibraryMenu onAdd={onAdd} onClear={onClear} showSleepTimer />
       </div>
     </header>
   );
@@ -517,11 +509,15 @@ function useTrackSwipe() {
  * 一道很淡的弧形高光），外层 `.stage__vinyl` 只留反光与内阴影 —— 灯光固定
  * 不动，唱片转。反光留在外层才不会跟着盘面一起转。
  */
-function VinylPlatter({ spinning }: { spinning: boolean }) {
+function VinylPlatter({ spinning, platterRef }: {
+  spinning: boolean;
+  /** 盘面那层（跟着唱片转的那部分）：Stage 在换曲目时拿它把旋转相位拨回 0° */
+  platterRef?: React.RefObject<HTMLSpanElement>;
+}) {
   return (
     <>
       <span className="stage__vinyl" aria-hidden="true">
-        <span className={`stage__vinyl-disc${spinning ? ' is-spinning' : ''}`} />
+        <span ref={platterRef} className={`stage__vinyl-disc${spinning ? ' is-spinning' : ''}`} />
       </span>
       {/* 唱臂：播放时落到盘面，暂停时摆到右侧（由 .is-playing 驱动） */}
       <span className="stage__tonearm" aria-hidden="true">
@@ -567,6 +563,32 @@ function Stage({ onOpenLightbox, discRef }: { onOpenLightbox: (trigger?: HTMLEle
   const time = usePlaybackTime();
   const cover = useCover(current);
   const activeIndex = useMemo(() => findActiveCue(cues, time), [cues, time]);
+  /** 盘面那层（`.stage__vinyl-disc`）：与封面共用 cover-rotate，切歌时一起归零 */
+  const platterRef = useRef<HTMLSpanElement>(null);
+
+  /**
+   * 换曲目 = 换一张唱片：把两条 cover-rotate（盘面 + 标签封面）的时间轴拨回
+   * 0deg，新歌的第一圈从 12 点方向转起。
+   *
+   * 平时的语义是「暂停冻住当前角度、恢复接着转」（见 app.css 的 cover-rotate
+   * 那几段注释），相位会跨曲目一直累下去 —— 但换唱片时不该从上一张停下的角度接着
+   * 转。这里不摘动画、也不重挂 <img>（重挂会让封面重新下载、闪一帧白），只把两条
+   * 动画的 currentTime 归零：暂停态会停在 0°，按播放再从 0° 接着转。
+   *
+   * 用 layout effect 是为了赶在下一帧绘制之前归零，别让新封面先带着旧角度露一帧。
+   */
+  useLayoutEffect(() => {
+    for (const node of [platterRef.current, discRef.current]) {
+      if (!node) {
+        continue;
+      }
+      for (const animation of node.getAnimations()) {
+        if ((animation as CSSAnimation).animationName === 'cover-rotate') {
+          animation.currentTime = 0;
+        }
+      }
+    }
+  }, [current?.id, discRef]);
 
   // 首页紧凑歌词也做成可滚动列表：默认跟随当前行，手动滑动后 2.6s 再恢复跟随
   const compactScroll = useAutoHideScroll<HTMLUListElement>();
@@ -674,7 +696,7 @@ function Stage({ onOpenLightbox, discRef }: { onOpenLightbox: (trigger?: HTMLEle
           不动，唱片转。反光留在外层才不会跟着盘面一起转。
           与歌词页右栏的唱片外观共用同一个组件（见 VinylPlatter）。
         */}
-        <VinylPlatter spinning={playing} />
+        <VinylPlatter spinning={playing} platterRef={platterRef} />
         <img
           ref={discRef}
           className={`stage__cover${playing ? ' is-spinning' : ''}`}
@@ -1007,7 +1029,7 @@ function Panel({ onClose, onNavigate }: {
                     aria-current={isActive ? 'true' : undefined}
                     onClick={() => { playAt(index, { autoplay: true }); onNavigate?.(); }}
                   >
-                    <img className="track__cover" src={coverForDisplay(track)} alt="" width={44} height={44} loading="lazy" />
+                    <img className="track__cover" src={coverForDisplay(track, COVER_SIZES.card)} alt="" width={44} height={44} loading="lazy" />
                     <span className="track__info">
                       <span className="track__title">{track.title}</span>
                       <span className="track__sub">{[track.artist, track.album].filter(Boolean).join(' · ')}</span>
@@ -1074,7 +1096,7 @@ function Panel({ onClose, onNavigate }: {
                       show('这首歌已经不在播放列表里了', 'info');
                     }
                   }}>
-                    <img className="recent__cover" src={coverForDisplay(entry)} alt="" loading="lazy" />
+                    <img className="recent__cover" src={coverForDisplay(entry, COVER_SIZES.card)} alt="" loading="lazy" />
                     <span className="recent__info">
                       <span className="recent__title">{entry.title}</span>
                       <span className="recent__meta">{formatRelativeTime(entry.at)}</span>
@@ -1209,17 +1231,19 @@ function PlaylistSheet({ open, onClose, children }: {
 // ---------------------------------------------------------------------------
 
 /**
- * 三颗「设置类」小按钮：「T」（歌词高亮色）、水滴（卡面毛玻璃）、闹钟（睡眠定时器）。
+ * 两颗「设置类」小按钮：「T」（歌词高亮色）、水滴（卡面毛玻璃）。
  *
  * 两种模式都排在进度条上方：简约模式直接占该行，沉浸模式单独放在频谱条上方。
  * 面板统一向上弹（下面是音谱条与进度条）。
+ *
+ * 睡眠定时器原先也在这排第三颗，2026-11-29 起收进了顶栏「更多」菜单
+ * （`LibraryMenu` 的 `showSleepTimer`）—— 这排只留与「当前视图」直接相关的两颗。
  */
 function ToolButtons() {
   return (
     <div className="lyric-tools">
       <LyricColorButton />
       <GlassControl />
-      <SleepTimerButton />
     </div>
   );
 }
@@ -1279,7 +1303,8 @@ function Transport({ onOpenQueue, queueOpen, immersive }: {
   const { importFiles } = useLibrary();
   const time = usePlaybackTime();
   const buffered = useBufferedEnd();
-  // 窄屏歌词页的波形下拉与三颗按钮同排；桌面下拉仍留在页头右上角。
+  // 歌词页的波形下拉与两颗工具按钮同排（两档宽度一致）；`compact` 只决定
+  // 这一行多余的空白要不要接管成「点一下退回简约模式」。
   const compact = useCompactLayout();
   /**
    * 拖拽中：本地暂存目标位置，**不 seek**，也不让 timeupdate 把滑块拽回去。
@@ -1306,11 +1331,12 @@ function Transport({ onOpenQueue, queueOpen, immersive }: {
 
   return (
     <section className="transport" aria-label="播放控制">
-      {/* 沉浸模式的工具行紧贴频谱条上方；窄屏再把波形下拉放到同一行。 */}
+      {/* 沉浸模式的工具行紧贴频谱条上方：左端 T / 水滴，右端波形样式下拉，
+          两档宽度都排在同一行（下拉原先浮在页头右上角，2026-11-30 起归位）。 */}
       {immersive && (
         <div className="transport__lyric-row" onClick={compact ? closeImmersiveOnTap : undefined}>
           <ToolButtons />
-          {compact && <WaveStylePicker />}
+          <WaveStylePicker />
         </div>
       )}
       <div
@@ -1438,24 +1464,20 @@ function LyricsPage({ onOpenLightbox }: { onOpenLightbox: (trigger?: HTMLElement
   const cover = useCover(current);
   const swipe = useTrackSwipe();
   /**
-   * 右栏封面的两种外观：方图 ⇄ 唱片（把简约模式那套黑胶 + 唱臂直接搬过来）。
-   * 点歌词正文那块空白翻一面（再点翻回来），不退出歌词页 ——
-   * 桌面退出仍然靠左上角「返回」或 Esc（窄屏见下面的 onBlankClick）。
+   * 右栏封面：只是展示，点击打开灯箱（放大），不再兼「翻面成唱片」。
+   * 整页的空白点击让给「切回简约模式」，见下面的 onBlankClick。
    */
-  const [disc, setDisc] = useState(false);
-  /** 窄屏（<900）：同一块空白改成「切回简约模式」，见 onBlankClick */
+  /** 窄屏（<900）：页头那条带也算空白；桌面把页头排除，避免鼠标误触 */
   const compact = useCompactLayout();
 
   /**
-   * 点卡片上的非控件区域。窄屏 → 切回简约模式（封面页）；桌面 → 翻转右栏封面。
+   * 点卡片上的非控件区域 → 一律切回简约模式（封面页），桌面与小屏同一套。
    *
    * 窄屏为什么要整片热区：手机上没有 Esc / L，页头也不放「返回」（与原版一致），
    * 退出只剩顶栏那颗模式按钮 —— 手指要够到右上角，还是个小图标。
    * 于是**歌名那条带 + 正文 + 控制条上的工具行**（`.lyrics-page__head`、
    * `.lyrics-page__body`、`transport__lyric-row`）整片都算，点哪儿都能切回简约模式；
-   * 这一档右栏封面整块被 `@media (max-width: 899px)` 藏掉了，翻面对用户根本不可见，
-   * 把手势让给退出更划算（与 Flutter 版 `lyrics_page.dart` 的
-   * `_maybeTapToRestore` 同一套语义）。
+   * 桌面同样点正文留白退（页头那一带除外），退出更顺手。
    *
    * 有意不接管的几处（判据见 closeImmersiveOnTap）：
    *   · 歌词文字 / 译文（`.lyrics__text`）—— 点它是定位到那句；
@@ -1464,28 +1486,19 @@ function LyricsPage({ onOpenLightbox }: { onOpenLightbox: (trigger?: HTMLElement
    * 按钮、输入框、封面本身各有自己的交互，也不参与。
    */
   const onBlankClick = (event: React.MouseEvent<HTMLElement>) => {
-    if (compact) {
-      closeImmersiveOnTap(event);
-      return;
+    if (!compact) {
+      /**
+       * 桌面：顶部那条带（歌名 / 工具按钮 / 波形下拉）整片都不算空白 —— 那是最容易误触的一带。
+       * 用坐标判断而不是只靠 `.lyrics-page__head`：
+       * 头部行是 flex 布局且左右有页面内边距，点在这条带上但落在头部行的
+       * 左右 padding 里时，target 是 section 本身而非 head，只按 closest 会漏。
+       */
+      const head = event.currentTarget.querySelector<HTMLElement>('.lyrics-page__head');
+      if (head !== null && event.clientY <= head.getBoundingClientRect().bottom) {
+        return;
+      }
     }
-    const target = event.target as Element;
-    if (window.getSelection()?.toString()) {
-      return;
-    }
-    if (target.closest(IMMERSIVE_TAP_EXCLUDE)) {
-      return;
-    }
-    /**
-     * 桌面：顶部那条带（歌名 / 工具按钮 / 波形下拉）整片都不算空白 —— 那是最容易误触的一带。
-     * 用坐标判断而不是只靠 `.lyrics-page__head`：
-     * 头部行是 flex 布局且左右有页面内边距，点在这条带上但落在头部行的
-     * 左右 padding 里时，target 是 section 本身而非 head，只按 closest 会漏。
-     */
-    const head = event.currentTarget.querySelector<HTMLElement>('.lyrics-page__head');
-    if (head !== null && event.clientY <= head.getBoundingClientRect().bottom) {
-      return;
-    }
-    setDisc((value) => !value);
+    closeImmersiveOnTap(event);
   };
 
   return (
@@ -1499,12 +1512,14 @@ function LyricsPage({ onOpenLightbox }: { onOpenLightbox: (trigger?: HTMLElement
         <div className="lyrics-page__meta">
           {/* 歌名与「双语」并排：按钮小一号，跟在标题后面 */}
           <div className="lyrics-page__title-row">
-            <p className="lyrics-page__title">{current?.title ?? '—'}</p>
+            {/* 窄屏右上角浮着「助眠 / 电台 / 更多」三颗图标，页头的右内边距按这排的
+                实际宽度算（app.css 小屏媒体块），歌名占剩下的宽度并省略；
+                `title` 兜一份完整曲名，桌面被截断时悬停能看全。 */}
+            <p className="lyrics-page__title" title={current?.title ?? '—'}>{current?.title ?? '—'}</p>
             <BilingualToggle />
           </div>
           <p className="lyrics-page__artist">{[current?.artist, current?.album].filter(Boolean).join(' · ') || '未知歌手'}</p>
         </div>
-        {!compact && <WaveStylePicker />}
       </header>
       {/* 左歌词、右封面；封面在这页只是展示用，不参与旋转（没有 is-spinning） */}
       <div className="lyrics-page__body">
@@ -1520,9 +1535,7 @@ function LyricsPage({ onOpenLightbox }: { onOpenLightbox: (trigger?: HTMLElement
         ) : (
           <LyricsView variant="full" />
         )}
-        <aside
-          className={`lyrics-page__art${disc ? ' is-disc' : ''}${playing ? ' is-playing' : ''}`}
-        >
+        <aside className={`lyrics-page__art${playing ? ' is-playing' : ''}`}>
           <button
             className="lyrics-page__art-btn"
             type="button"
@@ -1530,46 +1543,20 @@ function LyricsPage({ onOpenLightbox }: { onOpenLightbox: (trigger?: HTMLElement
             title="点击放大封面"
             onClick={(event) => onOpenLightbox(event.currentTarget)}
           >
-            {/*
-              两种外观共用同一个按钮：
-              - 方图：直接显示 .lyrics-page__cover；
-              - 唱片：外面套一圈黑胶盘面 + 唱臂（VinylPlatter，与简约模式同一套），
-                封面缩成中央标签位跟着转。
-            */}
-            {disc ? (
-              <span className={`lyrics-page__disc${playing ? ' is-playing' : ''}`}>
-                <VinylPlatter spinning={playing} />
-                <img
-                  className="lyrics-page__disc-label"
-                  src={cover}
-                  alt=""
-                  width={600}
-                  height={600}
-                  decoding="async"
-                  onError={(event) => {
-                    const img = event.currentTarget;
-                    if (img.dataset.fallbackApplied === '1') return;
-                    img.dataset.fallbackApplied = '1';
-                    img.src = DEFAULT_COVER;
-                  }}
-                />
-              </span>
-            ) : (
-              <img
-                className="lyrics-page__cover"
-                src={cover}
-                alt=""
-                width={600}
-                height={600}
-                decoding="async"
-                onError={(event) => {
-                  const img = event.currentTarget;
-                  if (img.dataset.fallbackApplied === '1') return;
-                  img.dataset.fallbackApplied = '1';
-                  img.src = DEFAULT_COVER;
-                }}
-              />
-            )}
+            <img
+              className="lyrics-page__cover"
+              src={cover}
+              alt=""
+              width={600}
+              height={600}
+              decoding="async"
+              onError={(event) => {
+                const img = event.currentTarget;
+                if (img.dataset.fallbackApplied === '1') return;
+                img.dataset.fallbackApplied = '1';
+                img.src = DEFAULT_COVER;
+              }}
+            />
           </button>
           {/* 律动频谱已搬到进度条上方（Transport 的 transport__wave 行）；
               这里只留歌词来源：桌面放在封面下方，窄屏该栏隐藏也就不再显示 */}
@@ -1977,16 +1964,34 @@ function Shell() {
   const returnFocus = useRef<HTMLElement | null>(null);
   const stageDiscRef = useRef<HTMLImageElement>(null);
 
+  /** 「页面切换动画」开关（「更多」抽屉里的那一行）：切页时铺不铺那个圆。
+      小屏档缺省开、大屏档缺省关，取当前档的值（见 state/page-anim.tsx）。 */
+  const pageAnim = usePageAnim();
+
   /**
-   * 电台页：整页切过去，不是弹层。
+   * 音乐 / 电台 / 休眠：三张互斥的整页，切换状态交给 state/page-swap 那一层。
    *
-   * 它是同一棵树里的另一「页」（`.app--radio` 复用外壳的边距与最大宽度），
-   * 所以进页面前音乐页整块不渲染 —— 电台和音乐是两条独立音频链路，两边
-   * 界面同时在屏上只会让人分不清哪个播放键在控制哪条声音。
+   * 原来这里是 radioPage / sleepPage 两个布尔，切页就是整棵树直接换掉 —— 上
+   * 一帧旧页、下一帧新页。现在点右上角那几颗入口按钮，新页会以手指按下的那
+   * 一点为圆心铺开，返回时原路收回（见 state/page-swap.tsx）：过渡的那几百
+   * 毫秒里两页同时在屏上，旧页留在下面被一点点盖住。
+   *
+   * `page` 是**目标页**，点下去立刻就是它。body 上那套页面类（`is-radio-page`
+   * / `is-sleep-page`）交给 usePageSwap 同步挂 / 摘：过渡里先全摘掉，两页各按
+   * 自己的 `.app--radio` / `.app--sleep` 排版 —— 否则旧页的类会把同时挂着的
+   * 另一页也按长列表（`gap: 0` / `height: auto`）的量法排一遍。
+   *
+   * 播不播那圈圆交给「更多」抽屉里的开关，**按屏档分别记值**：小屏（<=899px）
+   * 缺省开 —— 手机上整页长在指尖底下这件事说得通；大屏缺省关 —— 桌面上页面本来
+   * 就是一整块，铺开要多等 0.8 秒却看不出从哪儿长出来。大屏也可以自己打开
+   * （取 `pageAnim.valueFor(compact)`，不是「只有窄屏才播」）。
    */
-  const [radioPage, setRadioPage] = useState(false);
-  /** 休眠页开关：提前声明，openRadio 要能顺手把休眠页收掉（两页右上角互跳）。 */
-  const [sleepPage, setSleepPage] = useState(false);
+  const swap = usePageSwap(
+    'music',
+    { radio: 'is-radio-page', sleep: 'is-sleep-page' },
+    pageAnim.valueFor(compact),
+  );
+  const page: PageId = swap.state.to;
 
   /**
    * 歌词页开 / 关。所有入口（Esc、快捷键 L、「模式」按钮、点空白手势、切去
@@ -2001,6 +2006,13 @@ function Shell() {
   }, []);
   const close = useCallback(() => {
     setLyricsPage(false);
+    /**
+     * 同步摘掉 body 上的沉浸页类，不等下面那个 effect。切去电台 / 休眠页时，
+     * 音乐页会留在屏上当下层 0.5 秒：类要是晚一帧才摘，第一帧里它还被
+     * `body.is-lyrics-page .app { height: 100vh; overflow: hidden }` 锁着一屏高，
+     * 下一帧再放开，底下那层就会跳一下。
+     */
+    document.body.classList.remove('is-lyrics-page');
     const back = returnFocus.current;
     returnFocus.current = null;
     window.requestAnimationFrame(() => {
@@ -2019,48 +2031,39 @@ function Shell() {
     // overflow: hidden }` 的优先级比 .app--radio 高），电台列表就滚不动了。
     // 走 close() 而不是 setLyricsPage(false)：要触发焦点归还
     close();
-    // 从休眠页点「电台」过来时，休眠页必须退场：两页的 body 类
-    // （is-radio-page / is-sleep-page）同时挂着会让两套布局互相打架
-    setSleepPage(false);
-    setRadioPage(true);
-  }, [close]);
+    // 从休眠页点「电台」过来时也走这条：画个圆把新页铺上来，休眠页跟着收走，
+    // 不会再出现两页的 body 类互相打架的情况（过渡里谁都不挂）
+    swap.go('radio');
+  }, [close, swap.go]);
   /**
    * 回音乐页：**不停台**。电台继续在后台放，`.player` 卡内那条 MiniRadio
    * 交代「还在响的是哪一台」；要停只有两条路 —— 条上的暂停 / 关闭，或者
    * 在音乐页按下播放（音乐一开声，电台自动让位，见 RadioProvider）。
    */
-  const closeRadio = useCallback(() => setRadioPage(false), []);
+  const closeRadio = useCallback(() => swap.go('music'), [swap.go]);
 
   /**
    * 休眠页：与电台页同级的一条「另一页」。同样整页切过去，但**离开页面不停止
    * 声景** —— 睡前放的声音要能一直响到睡着；音乐页底部的 MiniSleep 接着交代
-   * 状态，点它回页面，暂停 / 关闭在条上。开关状态声明在 radioPage 那片，
-   * 因为 openRadio 要先把它收掉。
+   * 状态，点它回页面，暂停 / 关闭在条上。
    */
   const openSleep = useCallback(() => {
     // 与进电台页同理：先退出沉浸歌词页，否则 body 上的高度锁会把休眠页的滚动锁死。
     // 走 close() 而不是 setLyricsPage(false)：要触发焦点归还
     close();
-    setRadioPage(false);
-    setSleepPage(true);
-  }, [close]);
-  const closeSleep = useCallback(() => setSleepPage(false), []);
+    swap.go('sleep');
+  }, [close, swap.go]);
+  const closeSleep = useCallback(() => swap.go('music'), [swap.go]);
 
-  // 视图切换：body 上的类决定布局（与 vanilla 同一套 CSS 开关）
+  // 视图切换：body 上的类决定布局（与 vanilla 同一套 CSS 开关）。
+  // `is-radio-page` / `is-sleep-page` 两个由 usePageSwap 自己同步挂 / 摘，
+  // 因为过渡期间「哪个类该挂」跟动画的时机绑在一起。
   useEffect(() => {
     document.body.classList.toggle('is-lyrics-page', lyricsPage);
   }, [lyricsPage]);
   useEffect(() => {
     document.body.classList.toggle('is-lightbox-open', lightbox);
   }, [lightbox]);
-  useEffect(() => {
-    document.body.classList.toggle('is-radio-page', radioPage);
-    return () => document.body.classList.remove('is-radio-page');
-  }, [radioPage]);
-  useEffect(() => {
-    document.body.classList.toggle('is-sleep-page', sleepPage);
-    return () => document.body.classList.remove('is-sleep-page');
-  }, [sleepPage]);
 
   // 跨组件入口（曲目区 / 控制条的点空白手势）从 window 事件进来
   useEffect(() => {
@@ -2105,7 +2108,7 @@ function Shell() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // 休眠页：只认 Esc（空格 / 方向键不该在背后改音乐播放状态）
-      if (sleepPage) {
+      if (page === 'sleep') {
         if (event.key === 'Escape') {
           event.preventDefault();
           closeSleep();
@@ -2113,7 +2116,7 @@ function Shell() {
         return;
       }
       // 电台页同理：只认 Esc（空格 / 方向键不该在背后改音乐播放状态）
-      if (radioPage) {
+      if (page === 'radio') {
         if (event.key === 'Escape') {
           event.preventDefault();
           closeRadio();
@@ -2193,7 +2196,7 @@ function Shell() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [close, closeLightbox, closeRadio, closeSleep, lightbox, lyricsPage, playNext, playPrev, queueOpen, radioPage, seekBy, setVolume, sleepPage, toggle, togglePlay, volume]);
+  }, [close, closeLightbox, closeRadio, closeSleep, lightbox, lyricsPage, page, playNext, playPrev, queueOpen, seekBy, setVolume, toggle, togglePlay, volume]);
 
   // 整页拖放导入
   useEffect(() => {
@@ -2234,62 +2237,80 @@ function Shell() {
     document.title = current ? `${current.title} · 流光音乐` : APP_TITLE;
   }, [current]);
 
-  return (
-    <>
-      {radioPage ? (
+  /**
+   * 三页各自的整棵树。切页时 [PageSwap] 会在两个槽位里各挂一棵（旧页 + 新页），
+   * 动画播完旧的那棵才卸载 —— 所以这里只负责「某页长什么样」，不关心谁在台上。
+   */
+  const renderPage = (id: PageId) => {
+    if (id === 'radio') {
+      return (
         <div className="app app--radio">
           <RadioPage onBack={closeRadio} onSleep={openSleep} />
         </div>
-      ) : sleepPage ? (
+      );
+    }
+    if (id === 'sleep') {
+      return (
         <div className="app app--sleep">
           <SleepPage onBack={closeSleep} onRadio={openRadio} />
         </div>
-      ) : (
-        <>
-          <a className="skip-link" href="#btnPlay">跳到播放控制</a>
-          <div className="app">
-            <Header
-              immersive={lyricsPage}
-              onSwitchView={toggle}
-              onOpenRadio={openRadio}
-              onOpenSleep={openSleep}
-              onAdd={onMenuAdd}
-              onClear={onMenuClear}
-            />
-            <main className="app__main">
-              <div className="player">
-                <div className="glass-frost" aria-hidden="true">
-                  <img src={playerCover} alt="" />
-                </div>
-                {lyricsPage
-                  ? <LyricsPage onOpenLightbox={openLightbox} />
-                  : <Stage onOpenLightbox={openLightbox} discRef={stageDiscRef} />}
-                {/* 迷你条：休眠声景在后台放时贴在最上面，电台条在其下 */}
-                <MiniSleep onOpen={openSleep} />
-                {/* 迷你电台条：电台在后台放时贴在控制条正上方（没有当前台时自己返回 null） */}
-                <MiniRadio onOpen={openRadio} />
-                <Transport
-                  onOpenQueue={() => setQueueOpen(true)}
-                  queueOpen={queueOpen}
-                  immersive={lyricsPage}
-                />
+      );
+    }
+    return (
+      <>
+        <a className="skip-link" href="#btnPlay">跳到播放控制</a>
+        <div className="app">
+          <Header
+            immersive={lyricsPage}
+            onSwitchView={toggle}
+            onOpenRadio={openRadio}
+            onOpenSleep={openSleep}
+            onAdd={onMenuAdd}
+            onClear={onMenuClear}
+          />
+          <main className="app__main">
+            <div className="player">
+              <div className="glass-frost" aria-hidden="true">
+                <img src={playerCover} alt="" />
               </div>
-              {!compact && <Panel />}
-            </main>
-          </div>
-        </>
-      )}
-      {!radioPage && !sleepPage && <Lightbox open={lightbox} onClose={closeLightbox} />}
+              {lyricsPage
+                ? <LyricsPage onOpenLightbox={openLightbox} />
+                : <Stage onOpenLightbox={openLightbox} discRef={stageDiscRef} />}
+              {/* 迷你条：休眠声景在后台放时贴在最上面，电台条在其下 */}
+              <MiniSleep onOpen={openSleep} />
+              {/* 迷你电台条：电台在后台放时贴在控制条正上方（没有当前台时自己返回 null） */}
+              <MiniRadio onOpen={openRadio} />
+              <Transport
+                onOpenQueue={() => setQueueOpen(true)}
+                queueOpen={queueOpen}
+                immersive={lyricsPage}
+              />
+            </div>
+            {!compact && <Panel />}
+          </main>
+        </div>
+      </>
+    );
+  };
+
+  return (
+    <>
+      {/* 整页层：圆形扩散的过渡全在这一层里（见 state/page-swap.tsx） */}
+      <PageSwap control={swap} renderPage={renderPage} />
+      {/* 下面这些浮层只属于音乐页：目标页一离开音乐就把它们收掉，免得压在扩散层上 */}
+      {page === 'music' && <Lightbox open={lightbox} onClose={closeLightbox} />}
       {/* 窄屏一直是弹层；桌面只在歌词页（右栏让位）由按钮唤起，所以不做 compact 门限 */}
-      {!radioPage && !sleepPage && (
+      {page === 'music' && (
         <PlaylistSheet open={queueOpen} onClose={() => setQueueOpen(false)}>
           <Panel onClose={() => setQueueOpen(false)} onNavigate={() => setQueueOpen(false)} />
         </PlaylistSheet>
       )}
-      {!radioPage && !sleepPage && <DropOverlay visible={dragging} />}
+      {page === 'music' && <DropOverlay visible={dragging} />}
       {/* 两页共用的文件选择器：抽屉从哪一页打开都落到同一份「添加音乐」 */}
       <input ref={menuInputRef} type="file" accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg,.opus,.lrc" multiple hidden onChange={onMenuFiles} />
       <Toasts />
+      {/* 页面级滚动条：右缘那条 4px 浮条，滚动时才浮现（系统条在 CSS 里藏掉了） */}
+      <PageScrollbar />
     </>
   );
 }
@@ -2310,11 +2331,14 @@ function WithLyrics() {
 export default function App() {
   return (
     <ThemeProvider>
-      <GlassProvider>
-        <ToastProvider>
-          <WaveStyleProvider>
-            <PlayerProvider>
-              <CoverProvider>
+      {/* 整页切换动画的开关：Shell 读它决定要不要铺那个圆，
+          「更多」抽屉里的那一行读 / 写它。放在最外层，谁都能取到 */}
+      <PageAnimProvider>
+        <GlassProvider>
+          <ToastProvider>
+            <WaveStyleProvider>
+              <PlayerProvider>
+                <CoverProvider>
                 {/* 电台要能暂停音乐（usePlayer），所以挂在 PlayerProvider 里面 */}
                 <RadioProvider>
                   {/* 休眠要暂停音乐 / 电台（usePlayer / useRadio），同时音乐、
@@ -2333,11 +2357,12 @@ export default function App() {
                     </MediaSessionProvider>
                   </SleepProvider>
                 </RadioProvider>
-              </CoverProvider>
-            </PlayerProvider>
-          </WaveStyleProvider>
-        </ToastProvider>
-      </GlassProvider>
+                </CoverProvider>
+              </PlayerProvider>
+            </WaveStyleProvider>
+          </ToastProvider>
+        </GlassProvider>
+      </PageAnimProvider>
     </ThemeProvider>
   );
 }

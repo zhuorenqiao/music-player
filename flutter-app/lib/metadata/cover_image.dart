@@ -1,7 +1,8 @@
 // lib/metadata/cover_image.dart
-import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+
+import '../core/platform_files.dart';
 
 /// 内嵌封面落盘：解出图像 → 缩到最长边不超过 [maxEdge] → 写成文件，返回绝对路径。
 ///
@@ -52,12 +53,12 @@ class CoverImageWriter {
       final size = _fitWithin(decoded.width, decoded.height);
       final png = await _renderPng(decoded, size);
       if (png == null) return null;
-      final file = File(
-        '$directory${Platform.pathSeparator}${_stemOf(id)}$fileExtension',
+      // 落盘 / 落 IndexedDB 都归平台层；返回的引用直接存回 `Track.cover`。
+      return await platformWriteBytes(
+        directory,
+        '${_stemOf(id)}$fileExtension',
+        png,
       );
-      await file.parent.create(recursive: true);
-      await file.writeAsBytes(png, flush: true);
-      return file.absolute.path;
     } catch (_) {
       // 解不出 / 写不进：当作没有内嵌封面，继续走后面的兜底级。
       return null;

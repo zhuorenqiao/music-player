@@ -1,19 +1,21 @@
 /**
  * lyrics-source.js —— 按曲目信息自动匹配歌词
  *
- * 2026-11-23 起是四源链路：**LRCLIB → 汽水 → 酷狗 → 网易云**。
- * LRCLIB 有 CORS，先由客户端直连；线上静态站再通过 CloudBase 中转
- * 访问汽水、酷狗（它们没有 CORS 头），中转没词时才继续直连网易云。
+ * 2026-11-26 起按语言分链：**中文歌 酷狗 → 汽水 → LRCLIB → 网易云**，
+ * 西文歌仍是 LRCLIB → 汽水 → 酷狗 → 网易云。
+ * 中文歌在线上先走 CloudBase 中转（酷狗排第一），中转没词才由客户端直连 LRCLIB；
+ * 西文歌 LRCLIB 有 CORS，仍先由客户端直连。
  *
  * 两级通道：
- * 1) 直连 LRCLIB：线上 / 静态部署的第一优先；本地开发由 Vite 中间件统一编排四源，
- *    因此相对代理模式下不重复预检；
- * 2) 代理 `api/lyrics`——线上指向 CloudBase 中转（只跑汽水、酷狗），本地开发
- *    由 Vite 中间件实现；代理没词时再直连网易云。
+ * 1) 直连 LRCLIB：西文歌的第一优先；中文歌排在中转之后。本地开发由 Vite 中间件
+ *    统一编排四源，因此相对代理模式下不重复预检；
+ * 2) 代理 `api/lyrics`——线上指向 CloudBase 中转（只跑酷狗、汽水），本地开发
+ *    由 Vite 中间件实现；代理没词时再直连网易云 / LRCLIB。
  *
- * 缓存换到 v4 纪元（`light-music.lyrics-cache.v4`）：旧 v3 / v2 / v1 表仍读，但只当兜底 ——
- * 命中后先问一遍新源，新源没词才拿旧结果。这样「LRCLIB 优先」对已经缓存过的歌也生效，
- * 离线时又不会因为换源丢掉手里的歌词；旧的「未找到」缓存不再挡路。
+ * 缓存换到 v6 纪元（`light-music.lyrics-cache.v6`）：来源顺序变了，旧表里按旧顺序
+ * 留下的「未找到」会挡住中文优先链路，必须作废。旧 v5 / v4 / v3 / v2 / v1 表仍读，
+ * 但只当兜底 —— 命中后先问一遍新源，新源没词才拿旧结果。
+ * 这样换源对已经缓存过的歌也生效，离线时又不会因为换源丢掉手里的歌词。
  *
  * 结果（含「没找到」）都会写进 localStorage 缓存，重复听同一首歌不再联网。
  * 本模块不碰 DOM，也不持有播放器，只做「查询 + 归一化」。
@@ -21,12 +23,17 @@
 
 import { toSimplified } from './chinese';
 import {
+  artistHitText,
   candidateKeyword,
+  isChineseTrack,
+  lyricsCandidates,
   looksSynced,
-  neteaseCandidates,
+  normText,
   parseNetEaseSongs,
   pickNetEaseSong,
+  stripEmbeddedArtist,
   stripLeadingCredits,
+  titleAliases,
 } from './netease-match';
 
 /** 直连地址。 */
@@ -57,12 +64,18 @@ const LOCAL_PROXY = (
 );
 
 /** localStorage 缓存键与容量。 */
-const CACHE_KEY = 'light-music.lyrics-cache.v4';
+const CACHE_KEY = 'light-music.lyrics-cache.v6';
 /**
- * 换源前的老表：只读，只作兜底。v3 是四源时代（汽水 → 酷狗 → 网易云 → LRCLIB），
- * v2 是网易云时代，v1 是 LRCLIB 时代，各留一份当作离线时的最后一手（v3 优先）。
+ * 换源前的老表：只读，只作兜底。v5 是「曲名内嵌歌手 + LRCLIB 优先」时代，v3 是四源时代
+ * （汽水 → 酷狗 → 网易云 → LRCLIB），v2 是网易云时代，v1 是 LRCLIB 时代，
+ * 各留一份当作离线时的最后一手（v5 优先）。
+ *
+ * v6 换代的唯一原因是「中文歌先问酷狗 / 汽水」：旧表里按旧顺序留下的「未找到」
+ * 会挡住新的中文优先链路。
  */
 const LEGACY_CACHE_KEYS = [
+  'light-music.lyrics-cache.v5',
+  'light-music.lyrics-cache.v4',
   'light-music.lyrics-cache.v3',
   'light-music.lyrics-cache.v2',
   'light-music.lyrics-cache.v1',
@@ -227,6 +240,16 @@ export function normalizeQuery(track) {
       trackName = cleanTitle(split.title);
     } else {
       artist = '';
+    }
+  } else {
+    /**
+     * 曲名里写着歌手的（`刀馬旦 - 李玟`）先把歌手剥掉。
+     * 以前直接拿整串去搜，LRCLIB 的 `track_name` 逐字匹配一条都对不上；
+     * 剥完仍是原名（歌手不在曲名里）就原样返回，不影响正常标签。
+     */
+    const stripped = stripEmbeddedArtist(trackName, artist);
+    if (stripped && stripped !== trackName) {
+      trackName = cleanTitle(stripped);
     }
   }
 
@@ -538,7 +561,11 @@ function toResult(record) {
 }
 
 /**
- * 从搜索结果里挑最合适的一条：优先有时间轴，其次时长接近、标题/歌手完全一致。
+ * 从搜索结果里挑最合适的一条：优先有时间轴，其次时长接近、标题/歌手一致。
+ *
+ * 标题除整串全等，还认「曲名内嵌歌手」拆出来的片段（`刀馬旦 - 李玟` → `刀馬旦`）：
+ * LRCLIB 只会把歌名存成 `刀馬旦`，不会把歌手写进 trackName。片段命中 24 分，
+ * 低于整串 30 分，且仍由时长 / 歌手兜底。
  * @param {object[]} list 搜索结果
  * @param {{trackName: string, artistName: string, duration: number}} query 查询
  * @returns {object|null}
@@ -547,24 +574,33 @@ function pickBest(list, query) {
   if (!Array.isArray(list) || list.length === 0) {
     return null;
   }
-  const wantTitle = toSimplified(query.trackName).toLowerCase();
-  const wantArtist = toSimplified(query.artistName).toLowerCase();
+  const aliases = titleAliases(query.trackName).map((alias) => normText(alias));
+  const wantTitle = aliases[0] ?? '';
+  const parts = aliases.slice(1).filter((alias) => alias.length >= 2);
+  const wantArtist = normText(query.artistName);
 
   const scored = list.map((item) => {
     let score = 0;
     if (typeof item.syncedLyrics === 'string' && item.syncedLyrics.trim()) {
       score += 50;
     }
-    const name = toSimplified(String(item.trackName ?? item.name ?? '')).toLowerCase();
+    const name = normText(item.trackName ?? item.name ?? '');
+    if (!name) {
+      return { item, score: Number.NEGATIVE_INFINITY };
+    }
     if (name === wantTitle) {
       score += 30;
-    } else if (name.includes(wantTitle) || wantTitle.includes(name)) {
+    } else if (parts.some((part) => name === part)) {
+      score += 24;
+    } else if (wantTitle && (name.includes(wantTitle) || wantTitle.includes(name))) {
       score += 12;
     }
-    const artist = toSimplified(String(item.artistName ?? '')).toLowerCase();
+    const artist = normText(item.artistName ?? '');
     if (wantArtist && artist === wantArtist) {
       score += 25;
-    } else if (wantArtist && artist.includes(wantArtist)) {
+    } else if (wantArtist && artistHitText(item.artistName, wantArtist)) {
+      score += 18;
+    } else if (wantArtist && artist && artist.includes(wantArtist)) {
       score += 10;
     }
     if (query.duration > 0 && Number.isFinite(item.duration)) {
@@ -595,10 +631,8 @@ function pickBest(list, query) {
  * @returns {Promise<{status: string, syncedLyrics: string, plainLyrics: string, source: string}|null>}
  */
 async function requestNetEaseLyrics(query, signal) {
-  const candidates = neteaseCandidates(query.trackName, query.artistName);
-  if (query.artistName) {
-    candidates.push({ name: query.trackName, artist: '', strict: false });
-  }
+  // 候选表含「剥掉内嵌歌手」「对调」「歌名拆段」与「只搜曲名」四条来源。
+  const candidates = lyricsCandidates(query.trackName, query.artistName);
   const tried = new Set();
   for (const candidate of candidates) {
     const keyword = candidateKeyword(candidate);
@@ -664,21 +698,23 @@ async function requestNetEaseLyrics(query, signal) {
 }
 
 /**
- * 直连 LRCLIB：带时长的精确 get、不带时长的 get、search 三路并行，全部等完再裁决。
+ * 直连 LRCLIB：按候选表逐条 get（带时长 / 不带时长），外加两条 search，全部并行等完再裁决。
  *
  * 线上 / 静态部署的第一优先就是它；本地相对代理模式下由服务端统一跑四源，
- * 客户端不再重复预检。三路并行是为了不让「LRCLIB 优先」变成串行等待：
- * 最坏情况只等最慢的一路，而不是三路超时相加。首次预检不重试（attempts: 1），
+ * 客户端不再重复预检。并行是为了不让「LRCLIB 优先」变成串行等待：
+ * 最坏情况只等最慢的一路，而不是每路超时相加。首次预检不重试（attempts: 1），
  * 一次网络抖动就交给汽水 / 酷狗补位，别把整次匹配拖到几十秒。
+ *
+ * 候选不再只有「原方向 + 对调」：`刀馬旦 - 李玟` 这种曲名必须拆出 `刀馬旦` 才查得到，
+ * 候选表与四源共用（netease-match.ts 的 lyricsCandidates），只取前 4 条。
+ *
  * 裁决与 music-api.ts 一致：synced get → synced search → 任意 get → get 失败
  * → 任意 search → 其它失败 → not-found。
- * @param {{trackName: string, artistName: string, duration: number}} query 查询
- * @param {URLSearchParams} params 带时长的查询参数
- * @param {URLSearchParams} baseParams 不带时长的查询参数
+ * @param {{trackName: string, artistName: string, duration: number}} query 查询（已折简体）
  * @param {AbortSignal} [signal] 取消信号
  * @returns {Promise<{status: string, syncedLyrics?: string, plainLyrics?: string, source?: string, message?: string}>}
  */
-async function requestLrclibDirect(query, params, baseParams, signal) {
+async function requestLrclibDirect(query, signal) {
   const jobs = [];
   const runGet = async (url) => {
     const response = await requestJsonRetry(url, {
@@ -699,28 +735,52 @@ async function requestLrclibDirect(query, params, baseParams, signal) {
     throw new Error(describeFailure(response));
   };
 
-  if (query.duration > 0) {
-    jobs.push({ kind: 'get', run: () => runGet(`${DIRECT_BASE}/get?${params.toString()}`) });
+  /**
+   * 去掉「只搜曲名」那条：LRCLIB 的 `get` 逐字匹配，缺 artist_name 时会返回
+   * 同名但别的歌手的条目，而 get 是并行发出的、没有「先看结果再决定」的机会。
+   * 有歌手标签时宁可不查它；歌手标签为空或候选自带歌手时照常。
+   */
+  const candidates = lyricsCandidates(query.trackName, query.artistName)
+    .filter((candidate) => candidate.artist.length > 0 || !query.artistName)
+    .slice(0, 4);
+  for (const candidate of candidates) {
+    const base = new URLSearchParams({ track_name: candidate.name });
+    if (candidate.artist) {
+      base.set('artist_name', candidate.artist);
+    }
+    if (query.duration > 0) {
+      const withDuration = new URLSearchParams(base);
+      withDuration.set('duration', String(query.duration));
+      jobs.push({ kind: 'get', run: () => runGet(`${DIRECT_BASE}/get?${withDuration.toString()}`) });
+    }
+    jobs.push({ kind: 'get', run: () => runGet(`${DIRECT_BASE}/get?${base.toString()}`) });
   }
-  jobs.push({ kind: 'get', run: () => runGet(`${DIRECT_BASE}/get?${baseParams.toString()}`) });
-  jobs.push({
-    kind: 'search',
-    run: async () => {
-      const response = await requestJsonRetry(`${DIRECT_BASE}/search?${baseParams.toString()}`, {
-        timeout: TIMEOUT_DIRECT,
-        signal,
-        attempts: 1,
-      });
-      if (!response.ok) {
-        if (response.status === 404) {
-          return { status: 'not-found' };
+
+  // search 只补两条（原候选 + 剥掉歌手的候选）：再多会把请求数放大一倍。
+  for (const candidate of candidates.slice(0, 2)) {
+    const loose = [candidate.name, candidate.artist].filter(Boolean).join(' ');
+    if (!loose) {
+      continue;
+    }
+    jobs.push({
+      kind: 'search',
+      run: async () => {
+        const response = await requestJsonRetry(`${DIRECT_BASE}/search?${new URLSearchParams({ q: loose })}`, {
+          timeout: TIMEOUT_DIRECT,
+          signal,
+          attempts: 1,
+        });
+        if (!response.ok) {
+          if (response.status === 404) {
+            return { status: 'not-found' };
+          }
+          throw new Error(describeFailure(response));
         }
-        throw new Error(describeFailure(response));
-      }
-      const best = pickBest(response.data, query);
-      return best ? toResult(best) : { status: 'not-found' };
-    },
-  });
+        const best = pickBest(response.data, query);
+        return best ? toResult(best) : { status: 'not-found' };
+      },
+    });
+  }
 
   const settled = await Promise.allSettled(jobs.map((job) => job.run()));
   const getHits = [];
@@ -779,7 +839,11 @@ async function requestLrclibDirect(query, params, baseParams, signal) {
 }
 
 /**
- * 先走 LRCLIB（仅线上 / 静态代理），再走同源代理，再走直连网易云。
+ * 按语言编排四源。
+ *
+ * - 西文歌：LRCLIB（线上直连）→ 代理（汽水 / 酷狗）→ 网易云；
+ * - 中文歌：代理（酷狗 / 汽水，中转内核狗优先）→ LRCLIB → 网易云。
+ *
  * query 必须已折到简体（matchLyrics 用 foldQuery 折过）。
  * @param {{trackName: string, artistName: string, duration: number}} query 查询
  * @param {AbortSignal} [signal] 取消信号
@@ -801,21 +865,16 @@ async function requestFoldedNetwork(query, signal, { refresh = false } = {}) {
     proxyParams.set('refresh', '1');
   }
 
-  const baseParams = new URLSearchParams();
-  baseParams.set('track_name', query.trackName);
-  if (query.artistName) {
-    baseParams.set('artist_name', query.artistName);
-  }
-
   /**
-   * 绝对地址 = 线上 / 静态部署：中转只跑汽水、酷狗，LRCLIB 必须由客户端先直连。
-   * 相对地址 = 本地 Vite 中间件，服务端已经按「LRCLIB → 汽水 → 酷狗 → 网易云」
-   * 完整编排过四源，客户端不再重复预检。
+   * 绝对地址 = 线上 / 静态部署：中转只跑酷狗、汽水（中文歌酷狗优先）。
+   * 西文歌的 LRCLIB 必须由客户端先直连；中文歌则先问中转，LRCLIB 退到中转之后。
+   * 相对地址 = 本地 Vite 中间件，服务端已经按语言完整编排过四源，客户端不再重复预检。
    */
   const hasRemoteProxy = /^https?:\/\//i.test(LOCAL_PROXY);
+  const chinese = isChineseTrack(query.trackName, query.artistName);
   let lrclibFirst = null;
-  if (hasRemoteProxy) {
-    lrclibFirst = await requestLrclibDirect(query, params, baseParams, signal);
+  if (hasRemoteProxy && !chinese) {
+    lrclibFirst = await requestLrclibDirect(query, signal);
     if (lrclibFirst.status === 'ok') {
       clearRateLimit();
       return lrclibFirst;
@@ -835,8 +894,8 @@ async function requestFoldedNetwork(query, signal, { refresh = false } = {}) {
         return { ...toResult(payload), source: payload.source || 'LRCLIB' };
       }
       if (payload.status === 'not-found') {
-        // 线上中转只负责汽水、酷狗两家（它们没有 CORS 头）。这两家没词时
-        // 会带 fallback 标记，客户端继续直连网易云；不能在这里截断。
+        // 线上中转只负责酷狗、汽水两家（它们没有 CORS 头）。这两家没词时
+        // 会带 fallback 标记，客户端继续自己的链路；不能在这里截断。
         if (payload.fallback !== true) {
           return { status: 'not-found' };
         }
@@ -864,7 +923,16 @@ async function requestFoldedNetwork(query, signal, { refresh = false } = {}) {
     // 代理不可用，静默降级到直连
   }
 
-  // 2) 直连网易云（代理未命中 / 不可用时才走到这里；CORS 不通时快速失败）
+  // 2) 中文歌中转没词：LRCLIB 接棒（西文歌已在函数开头试过，这里不再重复）。
+  if (hasRemoteProxy && chinese) {
+    lrclibFirst = await requestLrclibDirect(query, signal);
+    if (lrclibFirst.status === 'ok') {
+      clearRateLimit();
+      return lrclibFirst;
+    }
+  }
+
+  // 3) 直连网易云（代理未命中 / 不可用时才走到这里；CORS 不通时快速失败）
   const netEase = await requestNetEaseLyrics(query, signal);
   if (netEase) {
     clearRateLimit();
@@ -872,7 +940,7 @@ async function requestFoldedNetwork(query, signal, { refresh = false } = {}) {
   }
 
   /**
-   * 线上 / 静态部署：LRCLIB 已经在本函数最前面直连过，这里不再重复请求；
+   * 线上 / 静态部署：LRCLIB 已经直连过（西文在开头、中文在中转之后），这里不再重复请求；
    * 若它当时是明确失败（限流 / 超时），把那条原因带回去，别改写成「未找到」。
    */
   if (hasRemoteProxy) {
@@ -882,8 +950,8 @@ async function requestFoldedNetwork(query, signal, { refresh = false } = {}) {
     return { status: 'not-found' };
   }
 
-  // 3) 本地相对代理：服务端没词 / 代理不可用时，再由客户端直连 LRCLIB
-  return requestLrclibDirect(query, params, baseParams, signal);
+  // 4) 本地相对代理：服务端没词 / 代理不可用时，再由客户端直连 LRCLIB
+  return requestLrclibDirect(query, signal);
 }
 
 /**

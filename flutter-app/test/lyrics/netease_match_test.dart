@@ -545,15 +545,35 @@ void main() {
       ]);
     });
 
-    test('拆出来的 pair 里 artist 排在 name 前面时也不重复', () {
-      // artist 恰好等于拆出的尾段：第 2 条与第 4 条同名不同侧，都保留
+    test('歌手就在曲名里时先剥掉再搜，且与拆段候选去重', () {
+      // artist 恰好等于拆出的尾段：先剥成「甲乙」，拆段那条同名同歌手被去重
       final pairs = translatePairs('甲乙 - 丙丁', '丙丁');
       expect(pairs.map((p) => (p.name, p.artist, p.strict)), [
+        ('甲乙', '丙丁', false),
         ('甲乙 - 丙丁', '丙丁', false),
         ('丙丁', '甲乙 - 丙丁', true),
-        ('甲乙', '丙丁', true),
         ('丙丁', '甲乙', true),
       ]);
+    });
+
+    test('「刀馬旦 - 李玟」：曲名内嵌歌手，歌手标签对不上也能拆出正确候选', () {
+      // 本地标签常是专辑级（周杰伦、方文山），真正演唱者只写在曲名里
+      final pairs = translatePairs('刀馬旦 - 李玟', '周杰伦、方文山');
+      expect(pairs.first.name, '刀馬旦 - 李玟');
+      expect(
+        pairs.any(
+          (pair) =>
+              pair.name == '刀馬旦' && pair.artist == '李玟' && pair.strict,
+        ),
+        isTrue,
+      );
+    });
+
+    test('lyricsCandidates 在候选表尾部补一条「只搜曲名」', () {
+      final candidates = lyricsCandidates('刀馬旦 - 李玟', '李玟');
+      expect(candidates.first.name, '刀馬旦');
+      expect(candidates.last.name, '刀馬旦 - 李玟');
+      expect(candidates.last.artist, isEmpty);
     });
 
     test('歌手为空或等于曲名时不加对调', () {
@@ -776,6 +796,20 @@ void main() {
         duration: 300,
       );
       expect(picked!.id, 9);
+    });
+  });
+
+  group('isChineseTrack', () {
+    test('曲名或歌手带汉字即按中文歌处理', () {
+      expect(isChineseTrack('刀馬旦 - 李玟', '李玟'), isTrue);
+      expect(isChineseTrack('十年', ''), isTrue);
+      expect(isChineseTrack('Yellow', '陈奕迅'), isTrue);
+    });
+
+    test('纯拉丁 / 日文假名 / 韩文不抢中文优先', () {
+      expect(isChineseTrack('Yellow', 'Coldplay'), isFalse);
+      expect(isChineseTrack('ありがとう', 'いきものがかり'), isFalse);
+      expect(isChineseTrack('Dynamite', '방탄소년단'), isFalse);
     });
   });
 }

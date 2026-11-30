@@ -26,7 +26,8 @@ Object.defineProperty(globalThis, 'navigator', {
   configurable: true,
 });
 
-const V4 = 'light-music.lyrics-cache.v4';
+const V6 = 'light-music.lyrics-cache.v6';
+const V5 = 'light-music.lyrics-cache.v5';
 const V3 = 'light-music.lyrics-cache.v3';
 const V2 = 'light-music.lyrics-cache.v2';
 const V1 = 'light-music.lyrics-cache.v1';
@@ -136,12 +137,12 @@ check('source 是网易云音乐', first.source === '网易云音乐');
 check('开头署名已剥掉', first.syncedLyrics.startsWith('[00:15.54]如果那两个字没有颤抖'), first.syncedLyrics?.slice(0, 40));
 check('LRCLIB 未被请求', !calls.some((href) => href.includes('lrclib.net')));
 check('先搜歌再取词', calls.filter((href) => href.includes('music.163.com')).length === 2);
-const v4 = JSON.parse(store.get(V4));
-check('v4 缓存记下来源', v4['十年|陈奕迅|300']?.src === '网易云音乐', JSON.stringify(v4));
+const v6 = JSON.parse(store.get(V6));
+check('v6 缓存记下来源', v6['十年|陈奕迅|300']?.src === '网易云音乐', JSON.stringify(v6));
 
 const cachedCalls = calls.length;
 const second = await matchLyrics(track);
-check('二次匹配走 v4 缓存', second.status === 'ok' && second.syncedLyrics === first.syncedLyrics);
+check('二次匹配走 v6 缓存', second.status === 'ok' && second.syncedLyrics === first.syncedLyrics);
 check('二次匹配不再联网', calls.length === cachedCalls);
 check('来源 id 归一', lyricsOriginOf(second.source) === 'netease');
 check('来源文案', lyricsOriginLabel('netease') === '网易云音乐' && lyricsOriginLabel('lrclib') === 'LRCLIB线上库');
@@ -181,7 +182,7 @@ check('来源是 LRCLIB', fallback.source === 'LRCLIB');
 check('相对代理下先问网易云再问 LRCLIB', calls.findIndex((h) => h.includes('music.163.com')) < calls.findIndex((h) => h.includes('lrclib.net')));
 check('静态部署不直连汽水 / 酷狗', !calls.some((h) => h.includes('qishui') || h.includes('kugou')));
 
-// 4) 旧纪元 v3 → v2 → v1：新源都没词才拿出来，并转正到 v4
+// 4) 旧纪元 v3 → v2 → v1：新源都没词才拿出来，并转正到 v6
 reset();
 store.set(V3, JSON.stringify({
   'zzz 不存在的歌|nobody|222': { s: '[00:03]四源时代的词', p: '', src: '酷狗音乐', at: Date.now() },
@@ -195,8 +196,8 @@ store.set(V1, JSON.stringify({
 const legacy = await matchLyrics({ ...track, id: 't4', title: 'Zzz 不存在的歌', artist: 'Nobody', duration: 222 });
 check('旧词兜底 → ok', legacy.status === 'ok' && legacy.syncedLyrics === '[00:03]四源时代的词', JSON.stringify(legacy));
 check('v3 优先于 v2 / v1', legacy.source === '酷狗音乐');
-const v4AfterLegacy = JSON.parse(store.get(V4));
-check('旧词转正到 v4', v4AfterLegacy['zzz 不存在的歌|nobody|222']?.src === '酷狗音乐');
+const v6AfterLegacy = JSON.parse(store.get(V6));
+check('旧词转正到 v6', v6AfterLegacy['zzz 不存在的歌|nobody|222']?.src === '酷狗音乐');
 const againCalls = calls.length;
 const legacyAgain = await matchLyrics({ ...track, id: 't4', title: 'Zzz 不存在的歌', artist: 'Nobody', duration: 222 });
 check('转正后不再联网', legacyAgain.status === 'ok' && calls.length === againCalls);
@@ -219,10 +220,11 @@ check('旧 miss 不挡路 → 网易云命中', reprieved.status === 'ok' && rep
 
 // 6) 清缓存四代一起清
 clearLyricsCache();
-check('clearLyricsCache 清 v1 + v2 + v3 + v4', !store.has(V1) && !store.has(V2) && !store.has(V3) && !store.has(V4));
+check('clearLyricsCache 清 v1 + v2 + v3 + v5 + v6', !store.has(V1) && !store.has(V2) && !store.has(V3) && !store.has(V5) && !store.has(V6));
 
 if (failed > 0) {
   console.error(`\n${failed} 条失败`);
   process.exit(1);
 }
 console.log('\n全部通过');
+

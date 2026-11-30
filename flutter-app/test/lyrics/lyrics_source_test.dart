@@ -41,23 +41,43 @@ final query = normalizeQuery(
   duration: 300,
 );
 
-/// 与 LyricsSource 的缓存纪元一致：v4 起主源链是 LRCLIB → 汽水 → 酷狗 → 网易云，
-/// 新结果都写在 `v4|` 前缀下。这里只用来「验尸」缓存有没有落盘，不参与生产逻辑。
-String epochIndexKey(String key) => 'v4|$key';
+/// 西文查询：LRCLIB 仍是第一优先（与中文歌的酷狗 / 汽水优先分开钉）。
+final westernQuery = normalizeQuery(
+  title: 'Yellow',
+  artist: 'Coldplay',
+  duration: 266,
+);
 
-/// 上一纪元（v3 四源时代）的索引键，只读兜底。
-String legacyIndexKey(String key) => 'v3|$key';
+/// 与 LyricsSource 的缓存纪元一致：v6 起中文歌先问酷狗 / 汽水，西文歌仍 LRCLIB 优先，
+/// 新结果都写在 `v6|` 前缀下。
+/// 这里只用来「验尸」缓存有没有落盘，不参与生产逻辑。
+String epochIndexKey(String key) => 'v6|$key';
 
-/// 更早纪元（v2 网易云时代）的索引键，只读兜底。
-String legacy2IndexKey(String key) => 'v2|$key';
+/// 上一纪元（v5 曲名内嵌歌手 + LRCLIB 优先时代）的索引键，只读兜底。
+String legacyIndexKey(String key) => 'v5|$key';
+
+/// 更早纪元（v4）的索引键，只读兜底。
+String legacy2IndexKey(String key) => 'v4|$key';
+
+/// 再早一个纪元（v3 四源时代）的索引键，只读兜底。
+String legacy3IndexKey(String key) => 'v3|$key';
+
+/// 再早一个纪元（v2 网易云时代）的索引键，只读兜底。
+String legacy4IndexKey(String key) => 'v2|$key';
 
 String epochDiskKey(String track, String artist, String duration) =>
-    LyricsDiskCache.keyFor('v4|$track', artist, duration);
+    LyricsDiskCache.keyFor('v6|$track', artist, duration);
 
 String legacyDiskKey(String track, String artist, String duration) =>
-    LyricsDiskCache.keyFor('v3|$track', artist, duration);
+    LyricsDiskCache.keyFor('v5|$track', artist, duration);
 
 String legacy2DiskKey(String track, String artist, String duration) =>
+    LyricsDiskCache.keyFor('v4|$track', artist, duration);
+
+String legacy3DiskKey(String track, String artist, String duration) =>
+    LyricsDiskCache.keyFor('v3|$track', artist, duration);
+
+String legacy4DiskKey(String track, String artist, String duration) =>
     LyricsDiskCache.keyFor('v2|$track', artist, duration);
 
 /// 固定返回一个结果的假歌词源；calls 用来钉「优先级高的命中后，低的绝不该被调用」。
@@ -114,9 +134,10 @@ void main() {
     sleep: (_) async {},
   );
 
-  /// 带三家补位的装配：LRCLIB → 汽水 → 酷狗 → 网易云。
+  /// 带三家补位的装配：LRCLIB → 汽水 → 酷狗 → 网易云（web 上换成 relay）。
   LyricsSource sourceWithProviders(
     HttpJsonClient client, {
+    LyricsProvider? relay,
     LyricsProvider? qishui,
     LyricsProvider? kugou,
     LyricsProvider? netease,
@@ -126,6 +147,7 @@ void main() {
     client: client,
     disk: disk,
     index: LyricsIndexCache(prefs),
+    relay: relay,
     qishui: qishui,
     kugou: kugou,
     netease: netease,
@@ -714,6 +736,110 @@ void main() {
     source: '网易云音乐',
   );
 
+  test('中文歌：酷狗先于汽水，命中后 LRCLIB / 网易云都不碰', () async {
+    final client = RoutingClient([]);
+    final qishui = FakeProvider(qishuiRecord);
+    final kugou = FakeProvider(kugouRecord);
+    final netease = FakeProvider(neteaseRecord);
+    final result = await sourceWithProviders(
+      client,
+      qishui: qishui,
+      kugou: kugou,
+      netease: netease,
+    ).match(query);
+    expect(result.status, 'ok');
+    expect(result.source, '酷狗音乐');
+    expect(client.calls, isEmpty);
+    expect(kugou.calls, 1);
+    expect(qishui.calls, 0);
+    expect(netease.calls, 0);
+  });
+
+  test('中文歌：酷狗没词 → 汽水，LRCLIB 仍不碰', () async {
+    final client = RoutingClient([]);
+    final qishui = FakeProvider(qishuiRecord);
+    final kugou = FakeProvider(null);
+    final netease = FakeProvider(neteaseRecord);
+    final result = await sourceWithProviders(
+      client,
+      qishui: qishui,
+      kugou: kugou,
+      netease: netease,
+    ).match(query);
+    expect(result.status, 'ok');
+    expect(result.source, '汽水音乐');
+    expect(client.calls, isEmpty);
+    expect(kugou.calls, 1);
+    expect(qishui.calls, 1);
+    expect(netease.calls, 0);
+  });
+
+  test('中文歌：酷狗 / 汽水都没词 → LRCLIB 接棒', () async {
+    final client = RoutingClient([
+      (
+        match: (uri) => uri.host == 'lrclib.net' && uri.path.contains('get'),
+        reply: (Uri _) async => const JsonOk({
+          'syncedLyrics': '[00:01]LRCLIB 中文词',
+          'plainLyrics': '',
+        }),
+      ),
+    ]);
+    final qishui = FakeProvider(null);
+    final kugou = FakeProvider(null);
+    final netease = FakeProvider(neteaseRecord);
+    final result = await sourceWithProviders(
+      client,
+      qishui: qishui,
+      kugou: kugou,
+      netease: netease,
+    ).match(query);
+    expect(result.status, 'ok');
+    expect(result.source, 'LRCLIB');
+    expect(kugou.calls, 1);
+    expect(qishui.calls, 1);
+    expect(client.calls.first.host, 'lrclib.net');
+    expect(netease.calls, 0);
+  });
+
+  test('web：LRCLIB 没词 → 中转命中，直连三家都不碰', () async {
+    final client = RoutingClient([]);
+    final relay = FakeProvider(qishuiRecord);
+    final qishui = FakeProvider(null);
+    final kugou = FakeProvider(null);
+    final netease = FakeProvider(null);
+    final result = await sourceWithProviders(
+      client,
+      relay: relay,
+      qishui: qishui,
+      kugou: kugou,
+      netease: netease,
+    ).match(westernQuery);
+    expect(result.status, 'ok');
+    expect(result.source, '汽水音乐');
+    expect(relay.calls, 1);
+    expect(qishui.calls, 0);
+    expect(kugou.calls, 0);
+    // LRCLIB 仍然先说话（web 上有 CORS 头，直连是权威那一路）。
+    expect(client.calls.first.host, 'lrclib.net');
+  });
+
+  test('web：LRCLIB 命中时中转一次都不该被调用', () async {
+    final client = RoutingClient([
+      (
+        match: (uri) => uri.host == 'lrclib.net' && uri.path.contains('get'),
+        reply: (Uri _) async => const JsonOk({
+          'syncedLyrics': '[00:01]LRCLIB 的词',
+          'plainLyrics': '',
+        }),
+      ),
+    ]);
+    final relay = FakeProvider(qishuiRecord);
+    final result = await sourceWithProviders(client, relay: relay).match(westernQuery);
+    expect(result.status, 'ok');
+    expect(result.source, 'LRCLIB');
+    expect(relay.calls, 0);
+  });
+
   test('LRCLIB 没词 → 汽水命中，酷狗 / 网易云不碰', () async {
     final client = RoutingClient([]);
     final qishui = FakeProvider(qishuiRecord);
@@ -724,7 +850,7 @@ void main() {
       qishui: qishui,
       kugou: kugou,
       netease: netease,
-    ).match(query);
+    ).match(westernQuery);
     expect(result.status, 'ok');
     expect(result.source, '汽水音乐');
     expect(client.calls.first.host, 'lrclib.net');
@@ -743,7 +869,7 @@ void main() {
       qishui: qishui,
       kugou: kugou,
       netease: netease,
-    ).match(query);
+    ).match(westernQuery);
     expect(result.status, 'ok');
     expect(result.source, '酷狗音乐');
     expect(client.calls.first.host, 'lrclib.net');
@@ -762,7 +888,7 @@ void main() {
       qishui: qishui,
       kugou: kugou,
       netease: netease,
-    ).match(query);
+    ).match(westernQuery);
     expect(result.status, 'ok');
     expect(result.source, '网易云音乐');
     expect(client.calls.first.host, 'lrclib.net');
@@ -787,7 +913,7 @@ void main() {
       qishui: qishui,
       kugou: kugou,
       netease: netease,
-    ).match(query);
+    ).match(westernQuery);
     expect(result.status, 'ok');
     expect(result.source, 'LRCLIB');
     expect(result.synced, '[00:01]LRCLIB 的词');
@@ -807,7 +933,7 @@ void main() {
       qishui: qishui,
       kugou: kugou,
       netease: netease,
-    ).match(query);
+    ).match(westernQuery);
     expect(result.status, 'not-found');
     expect(client.calls.first.host, 'lrclib.net');
     expect(qishui.calls, 1);
@@ -827,7 +953,7 @@ void main() {
       qishui: qishui,
       kugou: kugou,
       netease: netease,
-    ).match(query);
+    ).match(westernQuery);
     expect(result.status, 'ok');
     expect(result.source, '汽水音乐');
     expect(qishui.calls, 1);
@@ -847,7 +973,7 @@ void main() {
       qishui: qishui,
       kugou: kugou,
       netease: netease,
-    ).match(query);
+    ).match(westernQuery);
     expect(result.status, 'error');
     expect(result.message, isNotEmpty);
     expect(qishui.calls, 1);

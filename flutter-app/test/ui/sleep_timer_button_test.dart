@@ -25,24 +25,32 @@ import 'package:light_music/state/sleep_timer_state.dart';
 import 'package:light_music/state/toast_state.dart';
 import 'package:light_music/theme/app_theme.dart';
 import 'package:light_music/theme/app_tokens.dart';
+import 'package:light_music/theme/theme_state.dart';
+import 'package:light_music/ui/drawer_menu.dart';
 import 'package:light_music/ui/radio_page.dart';
 import 'package:light_music/ui/sleep_timer_button.dart';
 import 'package:provider/provider.dart';
+
+/// 推一帧 + 拨过抽屉的 240ms 动画 + 再推一帧。
+/// 计时跑着的时候不能 `pumpAndSettle`（1s 一次的 tick 会让它追帧到超时）。
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 260));
+  await tester.pump();
+}
 
 class _NoRecent implements RecentRecorder {
   @override
   void record(Track track, {DateTime? at}) {}
 }
 
-Track _track() =>
-    Track(id: 't1', src: '/t1.flac', title: '歌', duration: 100);
+Track _track() => Track(id: 't1', src: '/t1.flac', title: '歌', duration: 100);
 
 /// 一套可观测的装配：内核、播放器、提示、prefs 与定时器。
 class _Harness {
-  _Harness({
-    AppPrefs? prefs,
-  })  : prefs = prefs ?? AppPrefs.inMemory(),
-        toasts = ToastState() {
+  _Harness({AppPrefs? prefs})
+    : prefs = prefs ?? AppPrefs.inMemory(),
+      toasts = ToastState() {
     driver = FakeAudioDriver();
     transport = TransportController(
       player: AudioPlayer(driver, scheduler: (_, _) {}),
@@ -101,9 +109,8 @@ Widget _wrap(_Harness harness, Widget child) =>
     );
 
 /// 面板里那行读数当前显示什么。
-String _readout(WidgetTester tester) => tester
-    .widget<Text>(find.byKey(const Key('sleep-timer-readout')))
-    .data!;
+String _readout(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const Key('sleep-timer-readout'))).data!;
 
 void main() {
   group('滑杆映射与读数', () {
@@ -248,9 +255,7 @@ void main() {
       await harness.cleanup();
     });
 
-    testWidgets('自定义 15 分钟再点开始：定时器跑起来，按钮显示剩余时间', (
-      tester,
-    ) async {
+    testWidgets('自定义 15 分钟再点开始：定时器跑起来，按钮显示剩余时间', (tester) async {
       final harness = _Harness();
       addTearDown(harness.dispose);
 
@@ -259,10 +264,7 @@ void main() {
       await tester.tap(find.byKey(const Key('sleep-timer-trigger')));
       await tester.pump();
 
-      await tester.enterText(
-        find.byKey(const Key('sleep-timer-custom')),
-        '15',
-      );
+      await tester.enterText(find.byKey(const Key('sleep-timer-custom')), '15');
       await tester.pump();
       expect(_readout(tester), '15 分钟');
 
@@ -356,7 +358,7 @@ void main() {
   });
 
   group('电台页', () {
-    testWidgets('闹钟排在「音乐」左边；到点把电台也暂停（当前台保留）', (tester) async {
+    testWidgets('页头不挂闹钟；定时器在「更多」里，到点把电台也暂停（当前台保留）', (tester) async {
       addTearDown(tester.view.reset);
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1200, 900);
@@ -366,14 +368,15 @@ void main() {
       final engine = FakeRadioEngine();
       final radio = RadioState(engine: engine);
       addTearDown(radio.dispose);
+      final theme = await ThemeState.load(harness.prefs);
+      addTearDown(theme.dispose);
 
       await tester.pumpWidget(
         MultiProvider(
           providers: [
-            ChangeNotifierProvider<SleepTimerState>.value(
-              value: harness.timer,
-            ),
+            ChangeNotifierProvider<SleepTimerState>.value(value: harness.timer),
             ChangeNotifierProvider<RadioState>.value(value: radio),
+            ChangeNotifierProvider<ThemeState>.value(value: theme),
           ],
           child: MaterialApp(
             theme: buildTheme().copyWith(
@@ -389,18 +392,32 @@ void main() {
       await radio.tune(station);
       await tester.pump();
 
-      final trigger = find.byKey(const Key('sleep-timer-trigger'));
-      final music = find.byKey(const Key('radio-back-button'));
-      expect(trigger, findsOneWidget, reason: '电台页要复用同一颗睡眠定时器');
-      expect(tester.getCenter(trigger).dx, lessThan(tester.getCenter(music).dx));
+      // 2026-11-29 起页头撤掉那颗闹钟：这一页的定时器入口只在「更多」里
+      expect(find.byKey(const Key('sleep-timer-trigger')), findsNothing);
+      expect(find.byKey(const Key('radio-head-actions')), findsOneWidget);
 
-      // 交互与音乐页一致：点开是同一块面板（滑杆 + 自定义 + 开始）
-      await tester.tap(trigger, warnIfMissed: false);
-      await tester.pump();
+      // 点「更多」：一级抽屉里有这一行（曲库两条不放）。
+      // 电台在响，卡片上的同心环是循环动画 —— 这里不能 pumpAndSettle。
+      await tester.tap(find.byKey(const Key('menu-button')));
+      await _settle(tester);
+      await _settle(tester);
+      expect(find.text('睡眠定时器'), findsOneWidget);
+      expect(find.text('换肤'), findsOneWidget);
+      expect(find.text('添加音乐'), findsNothing);
+      expect(find.text('清空播放列表'), findsNothing);
+
+      // 点这一行：先收一级、再弹二级（与换肤同序）
+      await tester.tap(find.byKey(const Key('menu-sleep-timer')));
+      await _settle(tester);
+      await _settle(tester);
+      expect(find.byType(DrawerMenu), findsNothing, reason: '一级抽屉已收起');
       expect(find.byKey(const Key('sleep-timer-slider')), findsOneWidget);
       expect(find.byKey(const Key('sleep-timer-custom')), findsOneWidget);
-      await tester.tap(trigger, warnIfMissed: false);
-      await tester.pump();
+
+      // 点「开始」：10 分钟跑起来、抽屉收起（此后计时中，不能 pumpAndSettle）
+      await tester.tap(find.text('开始'));
+      await _settle(tester);
+      expect(harness.timer.running, isTrue);
       expect(find.byKey(const Key('sleep-timer-slider')), findsNothing);
 
       // 装配层接的是 app.dart 那条线：到点除了暂停音乐，也暂停电台
@@ -417,18 +434,13 @@ void main() {
       expect(engine.calls, contains('pause'));
       expect(harness.timer.running, isFalse);
 
-      // 窄屏落位与 React 端对齐：右内缩 10、三颗各占 32/32/26、间隔 8，
-      // 26 高的闹钟由 Row 居中 → y = 12 + (32-26)/2 = 15
+      // 窄屏落位与 React 端对齐：右内缩 10、三颗各占 32、间隔 8。
+      // 撤掉 26 高的闹钟后「音乐 / 更多」仍在原位（308 / 348），上缘仍是 12
       //（三页统一口径：按钮上缘 12、图标中心 28）。
       tester.view.physicalSize = const Size(390, 844);
       await tester.pump();
       expect(
-        tester.getRect(trigger),
-        const Rect.fromLTWH(274, 15, 26, 26),
-        reason: '闹钟落在「音乐」左边',
-      );
-      expect(
-        tester.getRect(music),
+        tester.getRect(find.byKey(const Key('radio-back-button'))),
         const Rect.fromLTWH(308, 12, 32, 32),
       );
       expect(

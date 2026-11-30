@@ -38,6 +38,7 @@ import 'netease_match.dart';
 import 'query.dart';
 import 'script_fold.dart';
 import 'translate_cache.dart';
+import 'translate_machine.dart';
 import 'upstream.dart';
 
 /// 网易云搜索 / 取译文端点（music-api.ts:41-42）。
@@ -59,6 +60,9 @@ const String _sourceLabel = '译文库';
 
 /// 成功的 source（music-api.ts:618）。
 const String _okSource = '网易云译文库（人工翻译）';
+
+/// 机翻兜底的来源标注（React 同字面量，界面一眼能看出不是人工译文）。
+const String _machineSource = '机器翻译 · MyMemory';
 
 /// 过期磁盘缓存命中时追加的后缀（music-api.ts:860）。
 const String _staleSuffix = '（离线缓存）';
@@ -91,6 +95,10 @@ abstract class TranslationFetcher {
     required String title,
     required String artist,
     required double duration,
+
+    /// 当前歌词原文。仅 [TranslateSource.machineFallback]（web）用到：
+    /// 人工译文取不到时按行机翻，再按原时间轴回填。安卓 / 桌面传空串即可。
+    String lyricsText = '',
     CancelToken? cancel,
     bool useCache = true,
   });
@@ -98,13 +106,23 @@ abstract class TranslationFetcher {
 
 /// 译文源：候选认歌 + 取 tlyric + 两层缓存 + 过期回退。
 class TranslateSource implements TranslationFetcher {
-  TranslateSource({required this.client, required this.disk, this.index});
+  TranslateSource({
+    required this.client,
+    required this.disk,
+    this.index,
+    this.machineFallback = false,
+  });
 
   final HttpJsonClient client;
   final TranslationDiskCache disk;
 
   /// 索引层可空：只为「没有 prefs」的场景留门，生产装配总会给。
   final TranslationIndexCache? index;
+
+  /// 人工译文失败后是否退机器翻译（MyMemory）。只在 web 装配启用：
+  /// 浏览器直连网易云会被 CORS 拦掉，需要一条 CORS 开放的兜底
+  /// （见 translate_machine.dart）。安卓 / 桌面保持原样，不多一次请求。
+  final bool machineFallback;
 
   /// 本地文件没标签时的占位歌手，拿去当搜索词只会污染结果（music-api.ts:532）。
   ///
@@ -123,6 +141,7 @@ class TranslateSource implements TranslationFetcher {
     required String title,
     required String artist,
     required double duration,
+    String lyricsText = '',
     CancelToken? cancel,
     bool useCache = true,
   }) async {
@@ -166,6 +185,32 @@ class TranslateSource implements TranslationFetcher {
       // 取消是静默的：不写缓存、不给用户看错误，原样冒到 fetch 外。
       rethrow;
     } on UpstreamFailure catch (failure) {
+      // web（machineFallback）：人工译文这条路必然失败 —— 网易云没有 CORS 头，
+      // 浏览器根本读不到响应。先按行机翻，成功就当正常结果写缓存（来源标「机翻」）。
+      MachineTranslation? machine;
+      if (machineFallback && lyricsText.trim().isNotEmpty) {
+        machine = await fetchMachineTranslation(
+          client,
+          lyricsText: lyricsText,
+          cancel: cancel,
+        );
+        if (machine.isOk) {
+          final record = TranslationRecord(
+            status: 'ok',
+            translated: machine.translatedLrc,
+            original: machine.originalLrc,
+            source: _machineSource,
+          );
+          await _writeCaches(query, record);
+          return TranslationResult(
+            status: 'ok',
+            translatedLyrics: record.translated,
+            originalLyrics: record.original,
+            source: record.source,
+          );
+        }
+      }
+
       // 上游抛错才试过期磁盘缓存；not-found 是正常结果，走不到这里。
       final stale = await disk.read(_diskKey(query), allowStale: true);
       if (stale != null) {
@@ -185,8 +230,14 @@ class TranslateSource implements TranslationFetcher {
       }
       return TranslationResult(
         status: 'error',
-        reason: reasonId(failure.reason),
-        message: failure.message,
+        // web 上把机翻的失败原因摆出来：网易云那句「连不上译文库」在浏览器里是
+        // 必然结果，对用户没有信息量；额度用尽 / 行数对不上才说明发生了什么。
+        reason: machine != null && machine.reason.isNotEmpty
+            ? machine.reason
+            : reasonId(failure.reason),
+        message: machine != null && machine.message.isNotEmpty
+            ? machine.message
+            : failure.message,
       );
     }
   }

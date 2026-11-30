@@ -1,21 +1,27 @@
 /**
  * cover-source.js —— 按歌手 + 歌名自动匹配专辑封面
  *
- * 数据源：iTunes Search API（免密钥、结果自带官方专辑图）
+ * 数据源两级：**iTunes → 网易云**（顺序与「可靠性」无关，与「先便宜后贵」有关：
+ * iTunes 一次两区搜索就出结果，网易云要串行试多个候选）。华语曲库里 iTunes
+ * 覆盖不到的那一大块（网络歌手、内地独立发行、数字专辑、OST）交给网易云 ——
+ * 它几乎每张专辑都有 CDN 原图，`?param=NyN` 就能派生任意尺寸（见 cover-sizes.js）。
  *
  * 两级通道：
- * 1) 同源代理 `api/cover`（tools/serve.py 提供）——服务端搜索 + 下载图片落盘，
- *    返回同源图片地址。封面直接用本地 URL，天然绕开图床防盗链、混合内容与
- *    系统代理三类问题，本地开发时首选；
+ * 1) 同源代理 `api/cover`（Vite 中间件 src/server/music-api.ts）——服务端做完
+ *    两级搜索 + 下载图片落盘，返回同源图片地址。封面直接用本地 URL，天然绕开
+ *    图床防盗链、混合内容与系统代理三类问题，本地开发时首选；
  * 2) JSONP 直连 iTunes Search——纯静态部署（没有本地服务）时使用。iTunes
  *    搜索接口不开放 CORS，但仍支持 `callback` 参数，可用 script 标签查询；
  *    拿到的图片是 mzstatic CDN 的远程地址，`<img>` 加载不受 CORS 限制。
+ *    **这条通道只有 iTunes 一级**：`music.163.com` 不带 CORS 头也不支持 JSONP，
+ *    纯静态部署拿不到网易云封面，未命中的歌会降级到歌手写真 / 生成卡。
  *
  * 结果（含「没找到」）写进 localStorage，重复播放同一首歌不再联网。
  * 本模块不碰 DOM（JSONP 的 script 标签除外），只做「查询 + 归一化」。
  */
 
 import { normalizeQuery } from './lyrics-source.js';
+import { COVER_SIZES, coverUrlAt } from './cover-sizes.js';
 
 /** 同源代理地址（由 tools/serve.py 实现，缺失时自动降级 JSONP）。 */
 const LOCAL_PROXY = 'api/cover';
@@ -23,6 +29,18 @@ const LOCAL_PROXY = 'api/cover';
 /** localStorage 缓存键与容量。 */
 const CACHE_KEY = 'light-music.cover-cache.v1';
 const MAX_CACHE_ENTRIES = 150;
+
+/**
+ * 缓存键规范（与 Flutter 侧 `CoverIndexCache` 逐字一致，别单独改一边）：
+ *
+ * - **键 = 曲目身份**：`曲名|歌手|时长` 归一后整串小写（由 normalizeQuery 产出），
+ *   与来源、与取图尺寸都无关。换源重刷覆盖同一条，磁盘上不会留下两份同曲不同的图；
+ * - **尺寸不进键**：落盘只存 full 一档，列表用 thumb 档靠浏览器解码缩放
+ *   （Flutter 侧对应 cacheWidth），所以 `coverUrlAt` 改的是 URL 不是键；
+ * - **来源只作为条目的附属字段**（`src`），用来展示与诊断，不参与查找；
+ * - 真要缓存多档时**新开一张表**（如 `.v2@thumb`），不要往现有键里拼尺寸 ——
+ *   那会让这张表里已经存在的条目全部失配，用户曲库的封面集体重下一遍。
+ */
 
 /** 缓存有效期：命中 30 天，未命中 3 天（新专辑可能上架，别让 miss 占太久）。 */
 const TTL_HIT = 30 * 24 * 60 * 60 * 1000;
@@ -132,12 +150,16 @@ function writeCached(key, result) {
 // ---------------------------------------------------------------------------
 
 /**
- * 把 iTunes 的 100x100 缩略图地址换成 600x600 大图。
+ * 把 iTunes 的 100x100 缩略图地址换成 full 档大图。
+ *
+ * 尺寸不再写死 600：走 cover-sizes.js 的统一口径，将来要换档只改一处。
+ * 显式声明 `'itunes'`：来源是确定的（iTunes Search 的 artworkUrl100），
+ * 不该靠域名反推 —— 那样会受 CDN 换域名、代理重写影响。
  * @param {string} artworkUrl 缩略图地址
  * @returns {string}
  */
 function artworkBig(artworkUrl) {
-  return String(artworkUrl ?? '').replace(/\/\d+x\d+bb\.(\w+)$/, '/600x600bb.$1');
+  return coverUrlAt(String(artworkUrl ?? ''), COVER_SIZES.full, 'itunes');
 }
 
 /**
@@ -315,7 +337,7 @@ async function requestJson(url, { timeout, signal }) {
  * @param {AbortSignal} [signal] 取消信号
  * @returns {Promise<{status: 'ok'|'not-found'|'error', url?: string, source?: string, message?: string}>}
  */
-async function requestFromNetwork(query, signal) {
+async function requestFromNetwork(query, signal, options = {}) {
   const params = new URLSearchParams();
   params.set('title', query.trackName);
   if (query.artistName) {
@@ -324,15 +346,25 @@ async function requestFromNetwork(query, signal) {
   if (query.duration > 0) {
     params.set('duration', String(query.duration));
   }
+  // 这两个只对同源代理有意义：refresh 让服务端连它自己的 meta 缓存也不信，
+  // source 指定只跑某一个源（换一张图时用）。
+  if (options.refresh) {
+    params.set('refresh', '1');
+  }
+  if (options.source) {
+    params.set('source', options.source);
+  }
 
-  // 1) 同源代理（tools/serve.py）：搜索、下载、落盘一条龙，结果最稳
+  // 1) 同源代理（src/server/music-api.ts）：搜索、下载、落盘一条龙，结果最稳
   try {
     const payload = await requestJson(`${LOCAL_PROXY}?${params.toString()}`, {
       timeout: TIMEOUT_PROXY,
       signal,
     });
     if (payload?.status === 'ok' && typeof payload.url === 'string' && payload.url) {
-      return { status: 'ok', url: payload.url, source: 'iTunes' };
+      // 服务端现在是「iTunes → 网易云」两级，source 由它给出。
+      // 老响应没有这个字段（部署升级窗口），按 iTunes 兜底。
+      return { status: 'ok', url: payload.url, source: payload.source || 'iTunes' };
     }
     if (payload?.status === 'not-found') {
       return { status: 'not-found' };
@@ -352,6 +384,11 @@ async function requestFromNetwork(query, signal) {
   if (!isOnline()) {
     return { status: 'error', message: '当前处于离线状态，无法匹配封面' };
   }
+  // 这条通道只有 iTunes 一级：指定网易云却走到这里，说明没有本地服务，
+  // 如实报 not-found —— 别拿 iTunes 的图冒充「换源成功」。
+  if (options.source === 'netease') {
+    return { status: 'not-found' };
+  }
   const found = await jsonpSearch(query, signal);
   if (found?.artworkUrl100) {
     return { status: 'ok', url: artworkBig(found.artworkUrl100), source: 'iTunes' };
@@ -361,17 +398,28 @@ async function requestFromNetwork(query, signal) {
 
 /**
  * 按曲目信息自动匹配封面。永不抛错（除主动取消），失败一律以 status 表达。
+ *
+ * 三种调用姿态：
+ * * 默认 —— 先看 localStorage，命中就直接用；
+ * * `useCache: false` —— 不信 localStorage，重新问一次（结果仍写回）；
+ * * `refresh: true` —— 连**服务端**的 meta 缓存也不信，强制重搜。
+ *   前端 `useCache:false` 只能绕过 localStorage，绕不过服务端那一层，
+ *   这个参数就是为「重新获取封面」补的。
+ *
+ * `source` 指定只跑某一个源（`'itunes'` / `'netease'`）。换一张图时用它：
+ * 回落到原来那家等于白点。没有同源代理时网易云取不到，会如实返回 not-found。
  * @param {object} track 曲目
- * @param {{signal?: AbortSignal, useCache?: boolean}} [options] 选项
+ * @param {{signal?: AbortSignal, useCache?: boolean, refresh?: boolean, source?: 'itunes'|'netease'}} [options] 选项
  * @returns {Promise<{status: 'ok'|'not-found'|'error'|'aborted'|'empty-query', url?: string, source?: string, message?: string}>}
  */
-export async function matchCover(track, { signal, useCache = true } = {}) {
+export async function matchCover(track, { signal, useCache = true, refresh = false, source } = {}) {
   const query = normalizeQuery(track);
   if (!query.trackName) {
     return { status: 'empty-query' };
   }
 
-  if (useCache) {
+  // refresh 必须连本地缓存一起绕过：否则刚点「重新获取」就又读到那条旧结果。
+  if (useCache && !refresh) {
     const cached = readCached(query.key);
     if (cached) {
       return cached;
@@ -383,7 +431,7 @@ export async function matchCover(track, { signal, useCache = true } = {}) {
   }
 
   try {
-    const result = await requestFromNetwork(query, signal);
+    const result = await requestFromNetwork(query, signal, { refresh, source });
     writeCached(query.key, result);
     return result;
   } catch (error) {

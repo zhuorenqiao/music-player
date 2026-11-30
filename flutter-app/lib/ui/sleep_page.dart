@@ -9,11 +9,13 @@
 // 与 React `src/components/SleepPage.tsx` 逐项对齐（尺寸 / 字号 / 圆角 / 间距），
 // 改一处必须改另一处。
 //
-// 页签不搞横滑：React 端这一版只做点击 + 键盘左右键，Flutter 就只做点击；
-// 多一种手势会让两端的行为悄悄分叉。
+// 页签与声景表和电台页同一个组件（`tab_slide.dart` / React `TabSlide`）：
+// 左右滑时整条行表跟着手指平移换一屏，点页签走同一段滑动 —— 两页的手势与
+// 观感必须一致，别再各写一套。
 //
-// 页头右侧四颗：睡眠定时器 → 「电台」互跳 → 「音乐」回退 → 「更多」。
-// 「电台」是这一页的邻居入口（另一枚在电台页，是「休眠」），三颗带壳的胶囊
+// 页头右侧三颗：睡眠定时器（在「更多」抽屉里，2026-11-29 起从页头撤下）
+// → 「电台」互跳 → 「音乐」回退 → 「更多」。
+// 「电台」是这一页的邻居入口（另一枚在电台页，是「休眠」），两颗带壳的胶囊
 // 共用 `page_link_chip.dart` 的 [PageLinkChip]。
 import 'dart:async';
 import 'dart:math' as math;
@@ -31,14 +33,13 @@ import 'more_menu.dart';
 import 'page_link_chip.dart';
 import 'scroll_physics.dart';
 import 'sleep_moon.dart';
-import 'sleep_timer_button.dart';
-import 'tool_panel.dart';
+import 'tab_slide.dart';
 
 /// 播放卡圆角：与音乐页 / 电台页同一档（`--radius-xl`）。
 const double _radius = 24;
 
-/// 桌面版心：与电台页同一条 760。
-const double _maxContent = 760;
+/// 桌面版心：与电台页同一条 —— 900~1279 走 760，≥1280 由 [longPageMaxWidth]
+/// 放开到整页内容宽（台表同时拆成两列）。
 
 /// 桌面版心的左右内边距（React `.app--sleep` 的 28px）。
 const double _desktopInset = 28;
@@ -91,11 +92,16 @@ class _SleepPageState extends State<SleepPage> {
         context.read<SleepState>().current?.category ?? SleepCategory.scape;
   }
 
+  /// 换页签：页号交给 [TabSlide] 起一段滑动，这里只管当前是哪一类。
+  void _selectTab(SleepCategory next) {
+    if (next == _active) return;
+    setState(() => _active = next);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final sleep = context.watch<SleepState>();
-    final tracks = sleepTracksOf(_active);
     return Scaffold(
       backgroundColor: tokens.bg,
       body: DecoratedBox(
@@ -112,12 +118,20 @@ class _SleepPageState extends State<SleepPage> {
             builder: (context, constraints) {
               final width = constraints.maxWidth;
               final desktop = isDesktop(width);
+              final wide = isWide(width);
+              // 满宽档（≥1680）页头这一排要和音乐页顶栏同一条线：那一档的外边距
+              // 是 32/28/32/32（`kUltraPadding`），不是 28/24（2026-11-30 报的
+              // 「大屏切页右上角按钮抖」就是这 4px）。
+              final ultra = isUltraWide(width);
+              final inset = ultra ? 32.0 : _desktopInset;
+              final insetTop = ultra ? 28.0 : 24.0;
               // 760 是**版心内容**宽（卡与行表 760，与 React `.sleep-page`
-              // max-width 一致）；左右 28 的内边距在版心之外，所以约束要加回来。
+              // max-width 一致）；≥1280 放开到整页内容宽（1360 / 1680 - 56），
+              // 左右的内边距仍在版心之外，所以约束要把两侧加回来。
               final maxWidth = desktop
                   ? math.min(
-                      _maxContent + _desktopInset * 2,
-                      contentMaxWidth(MediaQuery.sizeOf(context).width),
+                      longPageMaxWidth(width) + inset * 2,
+                      contentMaxWidth(width),
                     )
                   : width;
               // 内容短于视口时也必须贴顶：`Center` 会把整页垂直居中，
@@ -130,12 +144,7 @@ class _SleepPageState extends State<SleepPage> {
                     key: const Key('sleep-scroll'),
                     physics: const SoftBouncingScrollPhysics(),
                     padding: desktop
-                        ? const EdgeInsets.fromLTRB(
-                            _desktopInset,
-                            24,
-                            _desktopInset,
-                            32,
-                          )
+                        ? EdgeInsets.fromLTRB(inset, insetTop, inset, 32)
                         : EdgeInsets.fromLTRB(
                             16,
                             // 页头内容顶部内缩 18（与 Web 侧 `.app--sleep` 的
@@ -152,24 +161,26 @@ class _SleepPageState extends State<SleepPage> {
                           onBack: widget.onBack,
                           onOpenRadio: widget.onOpenRadio,
                         ),
-                        _Greeting(desktop: desktop),
-                        SizedBox(height: desktop ? 24 : 20),
-                        _HeroCard(sleep: sleep, desktop: desktop),
+                        _Greeting(desktop: desktop, wide: wide),
+                        SizedBox(height: wide ? 26 : (desktop ? 24 : 20)),
+                        _HeroCard(sleep: sleep, desktop: desktop, wide: wide),
                         const SizedBox(height: 14),
                         _StatusLine(sleep: sleep),
                         SizedBox(height: desktop ? 22 : 18),
-                        _TabBar(
-                          active: _active,
-                          onChange: (next) {
-                            if (next == _active) return;
-                            setState(() => _active = next);
-                          },
-                        ),
-                        const SizedBox(height: 4),
-                        _SleepList(
-                          tracks: tracks,
-                          sleep: sleep,
-                          desktop: desktop,
+                        TabSlide(
+                          index: kSleepTabs.indexWhere(
+                            (tab) => tab.id == _active,
+                          ),
+                          count: kSleepTabs.length,
+                          onChanged: (next) => _selectTab(kSleepTabs[next].id),
+                          tabs: _TabBar(active: _active, onChange: _selectTab),
+                          builder: (next) => _SleepList(
+                            tracks: sleepTracksOf(kSleepTabs[next].id),
+                            sleep: sleep,
+                            desktop: desktop,
+                            wide: wide,
+                            gap: isUltraWide(width) ? 72 : 56,
+                          ),
                         ),
                         const SizedBox(height: 26),
                         const _FootLine(text: '晚安，好梦。'),
@@ -250,11 +261,7 @@ class _Header extends StatelessWidget {
           ],
         ),
         const Spacer(),
-        _HeadActions(
-          onBack: onBack,
-          onOpenRadio: onOpenRadio,
-          narrow: narrow,
-        ),
+        _HeadActions(onBack: onBack, onOpenRadio: onOpenRadio, narrow: narrow),
       ],
     );
   }
@@ -281,14 +288,11 @@ class _HeadActions extends StatelessWidget {
       key: const Key('sleep-head-actions'),
       mainAxisSize: MainAxisSize.min,
       children: [
-        SleepTimerButton(side: ToolPanelSide.below),
-        SizedBox(width: gap),
         if (openRadio != null) ...[
           PageLinkChip(
             chipKey: const Key('sleep-radio-button'),
             semanticLabel: '打开电台页',
             label: '电台',
-            tone: PageLinkTone.accent,
             onTap: openRadio,
             iconBuilder: (size, color) => CustomPaint(
               size: Size.square(size),
@@ -301,9 +305,8 @@ class _HeadActions extends StatelessWidget {
           chipKey: const Key('sleep-back-button'),
           semanticLabel: '返回音乐播放器',
           label: '音乐',
-          // 壳素、音符 accent：与「电台」旁边那颗「休眠」写月亮同一条规矩 ——
-          // 另一页 / 另一位置的入口，颜色是它的身份标记。
-          tone: PageLinkTone.accentIcon,
+          // 壳与「电台」同一套素壳：这一排入口不靠底色区分身份（见
+          // page_link_chip.dart 顶部那条），颜色只在图标与文案上。
           narrowIconSize: 16,
           onTap: onBack,
           iconBuilder: (size, color) => CustomPaint(
@@ -312,12 +315,18 @@ class _HeadActions extends StatelessWidget {
           ),
         ),
         SizedBox(width: gap),
-        MoreMenu(showLibraryActions: false, iconOnly: narrow),
+        // 睡眠定时器 2026-11-29 起收进这里：一级菜单多一行「睡眠定时器」
+        // （跑着时行尾写剩余 mm:ss），点开是与音乐页 / 电台页同一个二级抽屉。
+        MoreMenu(
+          showLibraryActions: false,
+          showSleepTimer: true,
+          iconOnly: narrow,
+        ),
       ],
     );
     if (!narrow) return row;
-    // 窄屏：页头左右各内缩 16，而 Web 这四颗贴视口右侧 10 —— 差的 6px 只挪绘制、
-    // 不占排版，与音乐页顶栏同一落位（三颗图标 32×32、彼此 8px、定时器 26）。
+    // 窄屏：页头左右各内缩 16，而 Web 这三颗贴视口右侧 10 —— 差的 6px 只挪绘制、
+    // 不占排版，与音乐页顶栏同一落位（三颗图标 32×32、彼此 8px）。
     // 纵向同理只挪绘制：整组原本跟着 40px 品牌块居中（内容上内缩 18 → 中心 38），
     //  统一口径是**按钮上缘 12、图标中心 28**，所以整组上提 10px（38 - 28），
     //  三页切来切去不上下跳。
@@ -327,15 +336,16 @@ class _HeadActions extends StatelessWidget {
 
 /// 问候语 + 大标题（与 React 的 `.sleep-greet` 同尺寸）。
 class _Greeting extends StatelessWidget {
-  const _Greeting({required this.desktop});
+  const _Greeting({required this.desktop, required this.wide});
 
   final bool desktop;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return Padding(
-      padding: EdgeInsets.only(top: desktop ? 30 : 26),
+      padding: EdgeInsets.only(top: wide ? 34 : (desktop ? 30 : 26)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -353,10 +363,10 @@ class _Greeting extends StatelessWidget {
           Text(
             '把今天，轻轻放下',
             style: TextStyle(
-              fontSize: desktop ? 34 : 30,
+              fontSize: wide ? 38 : (desktop ? 34 : 30),
               height: 1.24,
               fontWeight: FontWeight.w500,
-              letterSpacing: 1.2,
+              letterSpacing: wide ? 1.6 : 1.2,
               color: tokens.text,
             ),
           ),
@@ -368,10 +378,15 @@ class _Greeting extends StatelessWidget {
 
 /// 大播放卡：没选过曲目时先拿目录第一首当门面，点一下就从它开始。
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.sleep, required this.desktop});
+  const _HeroCard({
+    required this.sleep,
+    required this.desktop,
+    required this.wide,
+  });
 
   final SleepState sleep;
   final bool desktop;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
@@ -379,10 +394,13 @@ class _HeroCard extends StatelessWidget {
     final tab = sleepTabOf(track.category);
     final playing = sleep.playing;
     final loading = sleep.loading;
-    final height = desktop ? 248.0 : 226.0;
-    final inset = desktop ? 22.0 : 18.0;
-    final playSize = desktop ? 58.0 : 52.0;
-    final stemTop = desktop ? 52.0 : 46.0;
+    // 大屏卡面高度随视口抬一档（与 CSS `clamp(280px, 22vw, 420px)` 同值）
+    final height = wide
+        ? (MediaQuery.sizeOf(context).width * 0.22).clamp(280.0, 420.0)
+        : (desktop ? 248.0 : 226.0);
+    final inset = wide ? 30.0 : (desktop ? 22.0 : 18.0);
+    final playSize = wide ? 66.0 : (desktop ? 58.0 : 52.0);
+    final stemTop = wide ? 66.0 : (desktop ? 52.0 : 46.0);
 
     return Semantics(
       container: true,
@@ -403,14 +421,18 @@ class _HeroCard extends StatelessWidget {
               children: [
                 Positioned.fill(
                   child: _SleepArt(
-                    track: track,
                     playing: playing,
                     desktop: desktop,
+                    wide: wide,
                   ),
                 ),
                 // 流星：只在正在播放时每 5 秒划一道，独立一层重绘
                 Positioned.fill(
-                  child: _Meteor(playing: playing, desktop: desktop),
+                  child: _Meteor(
+                    playing: playing,
+                    desktop: desktop,
+                    wide: wide,
+                  ),
                 ),
                 // 压一层底：文字落在这一层上，浅色模式也不会糊在月亮的亮部上。
                 Positioned.fill(
@@ -432,7 +454,7 @@ class _HeroCard extends StatelessWidget {
                 ),
                 // 顶部两行小字：左「此刻声景」，右英文角标
                 Positioned(
-                  top: desktop ? 20 : 16,
+                  top: wide ? 24 : (desktop ? 20 : 16),
                   left: inset,
                   right: inset,
                   child: Row(
@@ -443,9 +465,9 @@ class _HeroCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: wide ? 11 : 10,
                             height: 1.1,
-                            letterSpacing: 2.4,
+                            letterSpacing: wide ? 2.8 : 2.4,
                             color: SleepPalette.cardLabel,
                           ),
                         ),
@@ -453,10 +475,10 @@ class _HeroCard extends StatelessWidget {
                       const SizedBox(width: 12),
                       Text(
                         tab.en,
-                        style: const TextStyle(
-                          fontSize: 10,
+                        style: TextStyle(
+                          fontSize: wide ? 11 : 10,
                           height: 1.1,
-                          letterSpacing: 2.4,
+                          letterSpacing: wide ? 2.8 : 2.4,
                           color: SleepPalette.cardLabelDim,
                         ),
                       ),
@@ -478,7 +500,7 @@ class _HeroCard extends StatelessWidget {
                 Positioned(
                   left: inset,
                   right: inset + playSize + 8,
-                  bottom: inset,
+                  bottom: wide ? 26 : inset,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -488,10 +510,10 @@ class _HeroCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: desktop ? 30 : 26,
+                          fontSize: wide ? 36 : (desktop ? 30 : 26),
                           height: 1.16,
                           fontWeight: FontWeight.w500,
-                          letterSpacing: desktop ? 2.4 : 2.0,
+                          letterSpacing: wide ? 2.8 : (desktop ? 2.4 : 2.0),
                           color: SleepPalette.cardText,
                         ),
                       ),
@@ -525,7 +547,7 @@ class _HeroCard extends StatelessWidget {
                 ),
                 Positioned(
                   right: inset,
-                  bottom: inset,
+                  bottom: wide ? 26 : inset,
                   child: _SleepPlayButton(
                     playing: playing,
                     loading: loading,
@@ -744,47 +766,83 @@ class _SleepTabButton extends StatelessWidget {
   }
 }
 
-/// 单列声景表：缩略 + 曲名 / 质地 + 右侧「循环」或均衡柱，发丝线分隔。
+/// 声景表：一列（窄屏 / 900~1279）或两列（≥1280，逐行先左后右）。
 class _SleepList extends StatelessWidget {
   const _SleepList({
     required this.tracks,
     required this.sleep,
     required this.desktop,
+    required this.wide,
+    this.gap = 56,
   });
 
   final List<SleepTrack> tracks;
   final SleepState sleep;
   final bool desktop;
+  final bool wide;
+
+  /// 两列时的列距：1280 档 56、1680 档 72（与 CSS 同值）。
+  final double gap;
+
+  Widget _row(int index, {required bool firstRow}) {
+    final track = tracks[index];
+    return _SleepRow(
+      key: Key('sleep-row-${track.id}'),
+      track: track,
+      selected: sleep.current?.id == track.id,
+      live: sleep.current?.id == track.id && sleep.playing,
+      desktop: desktop,
+      wide: wide,
+      topLine: !firstRow,
+      onTap: () {
+        if (sleep.current?.id == track.id) {
+          unawaited(sleep.toggle());
+        } else {
+          unawaited(sleep.tune(track));
+        }
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    if (!wide) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < tracks.length; i++) ...[
+            if (i > 0)
+              Divider(height: 1, thickness: 1, color: context.tokens.border),
+            _row(i, firstRow: i == 0),
+          ],
+        ],
+      );
+    }
+    // 两列：按行成对排。IntrinsicHeight 让同行的两格等高，上沿线才对得齐。
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (var i = 0; i < tracks.length; i++) ...[
-          if (i > 0) Divider(height: 1, thickness: 1, color: tokens.border),
-          _SleepRow(
-            key: Key('sleep-row-${tracks[i].id}'),
-            track: tracks[i],
-            selected: sleep.current?.id == tracks[i].id,
-            live: sleep.current?.id == tracks[i].id && sleep.playing,
-            desktop: desktop,
-            onTap: () {
-              if (sleep.current?.id == tracks[i].id) {
-                unawaited(sleep.toggle());
-              } else {
-                unawaited(sleep.tune(tracks[i]));
-              }
-            },
+        for (var i = 0; i < tracks.length; i += 2)
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _row(i, firstRow: i == 0)),
+                SizedBox(width: gap),
+                Expanded(
+                  child: i + 1 < tracks.length
+                      ? _row(i + 1, firstRow: i == 0)
+                      : const SizedBox(),
+                ),
+              ],
+            ),
           ),
-        ],
       ],
     );
   }
 }
 
-/// 一行声景：48（窄屏 44）缩略方块 + 曲名 / 质地 + 右侧角标（在播时换成静息柱）。
+/// 一行声景：52（大屏）/ 48（桌面）/ 44（窄屏）缩略方块 + 曲名 / 质地 + 右侧角标。
 class _SleepRow extends StatelessWidget {
   const _SleepRow({
     required this.track,
@@ -792,6 +850,8 @@ class _SleepRow extends StatelessWidget {
     required this.live,
     required this.desktop,
     required this.onTap,
+    this.wide = false,
+    this.topLine = false,
     super.key,
   });
 
@@ -799,13 +859,15 @@ class _SleepRow extends StatelessWidget {
   final bool selected;
   final bool live;
   final bool desktop;
+  final bool wide;
+  final bool topLine;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final thumb = desktop ? 48.0 : 44.0;
-    return Semantics(
+    final thumb = wide ? 52.0 : (desktop ? 48.0 : 44.0);
+    final content = Semantics(
       button: true,
       selected: selected,
       label: '${track.name} ${track.detail}',
@@ -823,12 +885,14 @@ class _SleepRow extends StatelessWidget {
                 height: thumb,
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(desktop ? 13 : 12),
+                  borderRadius: BorderRadius.circular(
+                    wide ? 14 : (desktop ? 13 : 12),
+                  ),
                   border: Border.all(color: tokens.borderStrong),
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [track.artFrom, track.artTo],
+                    colors: [SleepPalette.cardArtFrom, SleepPalette.cardArtTo],
                   ),
                 ),
                 child: Stack(
@@ -865,7 +929,7 @@ class _SleepRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: wide ? 16 : 15,
                         height: 1.15,
                         fontWeight: FontWeight.w500,
                         letterSpacing: 0.6,
@@ -878,7 +942,7 @@ class _SleepRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: wide ? 11.5 : 11,
                         height: 1.15,
                         letterSpacing: 0.2,
                         color: tokens.textDim,
@@ -904,6 +968,13 @@ class _SleepRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (!topLine) return content;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: tokens.border)),
+      ),
+      child: content,
     );
   }
 }
@@ -1014,14 +1085,14 @@ class _FootLine extends StatelessWidget {
 /// 夜空卡：固定的深蓝渐变 + 右上光晕 + 月亮 + 三圈呼吸环 + 星点 + 流星。
 class _SleepArt extends StatefulWidget {
   const _SleepArt({
-    required this.track,
     required this.playing,
     required this.desktop,
+    required this.wide,
   });
 
-  final SleepTrack track;
   final bool playing;
   final bool desktop;
+  final bool wide;
 
   @override
   State<_SleepArt> createState() => _SleepArtState();
@@ -1074,8 +1145,8 @@ class _SleepArtState extends State<_SleepArt>
   Widget build(BuildContext context) {
     return CustomPaint(
       painter: _SleepArtPainter(
-        track: widget.track,
         desktop: widget.desktop,
+        wide: widget.wide,
         breathe: _breathe,
       ),
     );
@@ -1084,13 +1155,13 @@ class _SleepArtState extends State<_SleepArt>
 
 class _SleepArtPainter extends CustomPainter {
   _SleepArtPainter({
-    required this.track,
     required this.desktop,
+    required this.wide,
     required this.breathe,
   }) : super(repaint: breathe);
 
-  final SleepTrack track;
   final bool desktop;
+  final bool wide;
   final Animation<double> breathe;
 
   @override
@@ -1109,7 +1180,8 @@ class _SleepArtPainter extends CustomPainter {
     );
     canvas.drawRect(rect, Paint()..shader = base.createShader(rect));
 
-    // 当前曲目的一团微光：右上角，随曲目换色。
+    // 右上那团微光：全目录固定同一档蓝（与 React `SLEEP_CARD_ART.glowRgb` 同值），
+    // 不随曲目换色 —— 播篝火时月亮旁不会再透出一团暖棕灰。
     final glowCenter = Offset(size.width * 0.80, size.height * 0.18);
     final glowRadius = size.shortestSide * 0.62;
     canvas.drawCircle(
@@ -1118,8 +1190,8 @@ class _SleepArtPainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: [
-            track.glow.withValues(alpha: 0.20),
-            track.glow.withValues(alpha: 0.0),
+            SleepPalette.cardGlow.withValues(alpha: 0.20),
+            SleepPalette.cardGlow.withValues(alpha: 0.0),
           ],
         ).createShader(Rect.fromCircle(center: glowCenter, radius: glowRadius)),
     );
@@ -1133,9 +1205,9 @@ class _SleepArtPainter extends CustomPainter {
       );
     }
 
-    final moonSize = desktop ? 96.0 : 88.0;
-    final moonRight = desktop ? 40.0 : 34.0;
-    final moonTop = desktop ? 62.0 : 56.0;
+    final moonSize = wide ? 132.0 : (desktop ? 96.0 : 88.0);
+    final moonRight = wide ? 56.0 : (desktop ? 40.0 : 34.0);
+    final moonTop = wide ? 68.0 : (desktop ? 62.0 : 56.0);
     final moonCenter = Offset(
       size.width - moonRight - moonSize / 2,
       moonTop + moonSize / 2,
@@ -1236,8 +1308,8 @@ class _SleepArtPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SleepArtPainter oldDelegate) =>
-      oldDelegate.track.id != track.id ||
       oldDelegate.desktop != desktop ||
+      oldDelegate.wide != wide ||
       oldDelegate.breathe != breathe;
 }
 
@@ -1247,10 +1319,15 @@ class _SleepArtPainter extends CustomPainter {
 /// 走位与收尾节奏取自 React `.sleep-art__meteor` / `sleep-meteor-arc`
 /// （同一组关键帧，改一处必须改另一处）。
 class _Meteor extends StatefulWidget {
-  const _Meteor({required this.playing, required this.desktop});
+  const _Meteor({
+    required this.playing,
+    required this.desktop,
+    required this.wide,
+  });
 
   final bool playing;
   final bool desktop;
+  final bool wide;
 
   @override
   State<_Meteor> createState() => _MeteorState();
@@ -1300,18 +1377,23 @@ class _MeteorState extends State<_Meteor> with SingleTickerProviderStateMixin {
     // 单独一层：飞的那 1.25 秒每帧只重画这道光，不带着整张夜空一起刷。
     return RepaintBoundary(
       child: CustomPaint(
-        painter: _MeteorPainter(arc: _arc, desktop: widget.desktop),
+        painter: _MeteorPainter(
+          arc: _arc,
+          desktop: widget.desktop,
+          wide: widget.wide,
+        ),
       ),
     );
   }
 }
 
 class _MeteorPainter extends CustomPainter {
-  _MeteorPainter({required this.arc, required this.desktop})
+  _MeteorPainter({required this.arc, required this.desktop, required this.wide})
     : super(repaint: arc);
 
   final Animation<double> arc;
   final bool desktop;
+  final bool wide;
 
   /// 起点 / 终点（卡面比例）：右上 68% / 16% → 左下 16% / 58%。
   static const Offset _from = Offset(0.68, 0.16);
@@ -1386,7 +1468,7 @@ class _MeteorPainter extends CustomPainter {
 
     // 拖尾顺着来路往回长：长度按节奏表伸缩（桌面 176 / 窄屏 146），
     // 粗细跟着卡面收（桌面 2 / 窄屏 1.6）。
-    final maxTrail = desktop ? 176.0 : 146.0;
+    final maxTrail = wide ? 210.0 : (desktop ? 176.0 : 146.0);
     final thick = desktop ? 2.0 : 1.6;
     final tangent = _tangentAt(progress, size);
     final len = tangent.distance;
@@ -1457,7 +1539,9 @@ class _MeteorPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MeteorPainter oldDelegate) =>
-      oldDelegate.desktop != desktop || oldDelegate.arc != arc;
+      oldDelegate.desktop != desktop ||
+      oldDelegate.wide != wide ||
+      oldDelegate.arc != arc;
 }
 
 /// 主角播放圆钮：月金实底 + 墨色图标。加载时只转一圈细环。

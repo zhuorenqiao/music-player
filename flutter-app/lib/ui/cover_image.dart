@@ -12,10 +12,9 @@
 //（`existsSync` 让占位首帧就位、不闪加载态）在这里同样适用。
 //
 // 方图；圆裁由调用方决定（[CoverDisc] 内裁，行内缩略图自带 ClipOval）。
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
+import '../core/platform_files.dart';
 import '../cover/generated_cover.dart';
 import 'generated_cover_view.dart';
 
@@ -36,10 +35,14 @@ class CoverImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasFile = path.isNotEmpty && File(path).existsSync();
-    if (hasFile) {
-      return Image.file(
-        File(path),
+    // 封面源由平台层给：桌面是磁盘文件（FileImage），Web 是内存图片
+    // （MemoryImage）。拿不到图源（文件已被清 / Web 预热还没到）就退生成卡。
+    final provider = path.isNotEmpty && platformExistsSync(path)
+        ? platformImageProvider(path)
+        : null;
+    if (provider != null) {
+      return Image(
+        image: provider,
         width: size,
         height: size,
         fit: BoxFit.cover,

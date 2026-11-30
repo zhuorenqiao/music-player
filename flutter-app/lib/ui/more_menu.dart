@@ -1,8 +1,8 @@
 // lib/ui/more_menu.dart
 //
-// 「更多」按钮 + 从右侧滑出的一级抽屉。音乐页顶栏和电台页顶栏共用这一颗：
-// 电台页是独立路由，换肤入口不能只在音乐页找得到（React `LibraryMenu.tsx`
-// 在 `RadioPage.tsx` 里也是同一颗）。
+// 「更多」按钮 + 从右侧滑出的一级抽屉。音乐 / 电台 / 休眠三页顶栏共用这一颗：
+// 电台、休眠是独立路由，换肤与睡眠定时器的入口不能只在音乐页找得到
+// （React `LibraryMenu.tsx` 在 `RadioPage.tsx` / `SleepPage.tsx` 里也是同一颗）。
 //
 // 外观对译 React `src/components/LibraryMenu.tsx` + app.css：
 //   · 桌面：19px ⋯ + 「更多」文字的 36px 白底胶囊；
@@ -11,6 +11,7 @@
 //
 // 抽屉用 `showGeneralDialog` 从右边缘滑入（不是底部弹层），240ms；
 // 遮罩色取 `--scrim`（[scrimColor]），与 Web `.drawer__scrim` 同源。
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../core/breakpoints.dart';
@@ -19,14 +20,16 @@ import 'drawer_menu.dart';
 
 /// 顶栏 / 页头的「更多」入口。
 ///
-/// 音乐页传三个曲库动作（接 `core/file_picking.dart`）；电台页只传
-/// `showLibraryActions: false`，抽屉里只留「换肤」。
+/// 音乐页传三个曲库动作（接 `core/file_picking.dart`）；电台 / 休眠页只传
+/// `showLibraryActions: false`，抽屉里留「睡眠定时器 + 换肤」。
 class MoreMenu extends StatelessWidget {
   const MoreMenu({
     this.onAddFiles,
     this.onAddFolder,
     this.onClearPlaylist,
     this.showLibraryActions = true,
+    this.showSleepTimer = false,
+    this.showFolderImport = !kIsWeb,
     this.iconOnly,
     super.key,
   });
@@ -39,6 +42,12 @@ class MoreMenu extends StatelessWidget {
   /// 是否展示「添加音乐 / 清空播放列表」。
   /// 电台页传 false：那页只留「换肤」。
   final bool showLibraryActions;
+
+  /// 是否展示「睡眠定时器」入口（三页都传 true：定时器全站只从「更多」进）。
+  final bool showSleepTimer;
+
+  /// 是否提供「选择整个文件夹」入口（Web 恒为 false，见 `drawer_menu.dart`）。
+  final bool showFolderImport;
 
   /// 窄屏档：只留 ⋯（默认按窗口宽度自行判断，与 [isDesktop] 同档）。
   final bool? iconOnly;
@@ -80,6 +89,8 @@ class MoreMenu extends StatelessWidget {
             onAddFolder: onAddFolder ?? () async {},
             onClear: onClearPlaylist ?? () async {},
             showLibraryActions: showLibraryActions,
+            showSleepTimer: showSleepTimer,
+            showFolderImport: showFolderImport,
           ),
         ),
       ),
@@ -116,6 +127,10 @@ class _MenuChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    // 暗色主题「更多」的图标与文字统一纯白；浅色沿用主文本色。
+    final ink = tokens.brightness == Brightness.dark
+        ? Colors.white
+        : tokens.text;
     // 窄屏：底色 / 描边 / 圆角全去掉，看上去就是一枚浮在卡片角上的 ⋯
     // （对译 app.css 小屏媒体块里 `.app__actions .btn { border: 0;
     // background: none; box-shadow: none; color: var(--text-dim) }`）。
@@ -124,7 +139,7 @@ class _MenuChip extends StatelessWidget {
       return SizedBox(
         width: 32,
         height: 32,
-        child: Center(child: _MoreIcon(size: 19, color: tokens.textDim)),
+        child: Center(child: _MoreIcon(size: 19, color: ink)),
       );
     }
     return Container(
@@ -142,9 +157,9 @@ class _MenuChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _MoreIcon(size: 19),
+          _MoreIcon(size: 19, color: ink),
           const SizedBox(width: 6),
-          Text('更多', style: TextStyle(fontSize: 12.5, color: tokens.text)),
+          Text('更多', style: TextStyle(fontSize: 12.5, color: ink)),
         ],
       ),
     );

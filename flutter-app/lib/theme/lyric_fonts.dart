@@ -15,6 +15,10 @@
 // 主家族没有的字自动落到后面几个）；家族名带 Lyric 前缀同样是为了不和用户系统
 // 里装的同名开源字体打架。
 import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
+
+import '../core/platform_files.dart';
+import 'fallback_fonts.dart';
 
 /// 一款可选字体。
 class LyricFontOption {
@@ -140,6 +144,84 @@ TextStyle applyLyricFont(TextStyle style, LyricFontOption font) {
   if (font.isDefault) return style;
   return style.copyWith(
     fontFamily: font.family,
-    fontFamilyFallback: font.fallback.isEmpty ? null : font.fallback,
+    fontFamilyFallback: _fallbackWithLocalCjk(font.fallback),
   );
+}
+
+/// 降级链末尾补上随包中文子集（只在 Web）。
+///
+/// 选的是系统字体（思源宋 / 楷体 / 等宽码……）时，Web 上一款都装不到，
+/// 缺字会直接落到引擎的 `fonts.gstatic.com` 兜底 —— 断网环境下歌词迟迟不出来。
+/// 把 `LightSans`（GB2312 子集）排在最后，至少常用汉字能就地渲染。
+///
+/// 再往后排 `LightSansKR`（谚文子集，启动时并发注册）：中文那款没有韩文，
+/// 韩语歌词 / 歌名不把这一款垫在后面就还是一行方块（见 `fallback_fonts.dart`）。
+List<String>? _fallbackWithLocalCjk(List<String> fallback) {
+  final list = fallback.toList();
+  if (platformIsWeb) {
+    for (final family in <String>['LightSans', kKoreanFallbackFamily]) {
+      if (!list.contains(family)) list.add(family);
+    }
+  }
+  return list.isEmpty ? null : list;
+}
+
+// ---------------------------------------------------------------------------
+// 随包字体的按需注册
+// ---------------------------------------------------------------------------
+
+/// 随包字体的资源路径。
+///
+/// 这两款字体在 `pubspec.yaml` 里是**普通 asset**，不是 `fonts:` —— 写进
+/// `fonts:` 会被列进 `assets/FontManifest.json`，而 Flutter Web 引擎会在首帧
+/// 之前把清单里所有字体下载完（文楷 24.7MB），首屏就要白等十几秒。改成普通
+/// asset 后，只有真正选到这两款字时才走 [ensureLyricFontLoaded] 注册。
+const Map<String, String> kBundledLyricFontAssets = <String, String>{
+  'LyricSmiley': 'assets/fonts/LyricSmiley.ttf',
+  'LyricWenKai': 'assets/fonts/LyricWenKai.ttf',
+};
+
+/// 每个家族只跑一次加载；同一字体被并发请求时共用同一个 Future。
+final Map<String, Future<bool>> _bundledFontJobs = <String, Future<bool>>{};
+
+/// 已成功注册的家族。
+final Set<String> _bundledFontReady = <String>{};
+
+/// 这款家族名是不是随包内置字体（只有内置的才需要运行时注册）。
+bool isBundledLyricFont(String family) =>
+    kBundledLyricFontAssets.containsKey(family);
+
+/// 随包字体是否已注册进引擎（没注册时文字会落到 `fontFamilyFallback`）。
+bool isBundledLyricFontReady(String family) =>
+    _bundledFontReady.contains(family);
+
+/// 把随包字体注册进引擎，返回 true 表示字体已就绪。
+///
+/// 加载失败（缺资源、断网）不抛错也不阻断渲染：歌词继续沿 fallback 链降级，
+/// 下次调用会重试（失败的 Future 不会留在缓存里）。
+Future<bool> ensureLyricFontLoaded(LyricFontOption font) {
+  final asset = kBundledLyricFontAssets[font.family];
+  if (asset == null) return Future<bool>.value(false);
+  if (_bundledFontReady.contains(font.family)) return Future<bool>.value(true);
+
+  final running = _bundledFontJobs[font.family];
+  if (running != null) return running;
+
+  final job = _loadBundledFont(font.family, asset);
+  _bundledFontJobs[font.family] = job;
+  job.then((ready) {
+    if (!ready) _bundledFontJobs.remove(font.family);
+  });
+  return job;
+}
+
+Future<bool> _loadBundledFont(String family, String asset) async {
+  try {
+    final loader = FontLoader(family)..addFont(rootBundle.load(asset));
+    await loader.load();
+    _bundledFontReady.add(family);
+    return true;
+  } catch (_) {
+    return false;
+  }
 }

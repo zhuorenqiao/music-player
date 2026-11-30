@@ -1,10 +1,14 @@
 // lib/ui/wave_style_picker.dart
 //
-// 歌词页右上角的波形样式下拉（M3 D.4）：对译 React
+// 波形样式下拉（M3 D.4）：对译 React
 // `src/components/WaveStylePicker.tsx` 与 `app.css:2101-2317`。
 //
-// 两个落点：桌面留在歌词页页头（面板向下弹）；窄屏（<900）跟着「T/水滴/闹钟」
-// 一起下移到频谱条上方那一行（`side: ToolPanelSide.above`，面板向上弹）。
+// 落点：2026-11-30 起两档宽度都挂在控制条的工具行里（与「T / 水滴」同排、
+// 贴右端、面板向上弹，`side: ToolPanelSide.above`）。此前桌面版留在歌词页
+// 右上角、面板向下弹，页头那处入口已撤掉。
+//
+// 触发按钮高度：桌面 26（= 同一行两颗工具按钮的高度，行高若被 36 的胶囊撑起来，
+// 图标会被挤上去 5px、整条控制区也长高一截）；窄屏那行本来就是 36，保持原样。
 //
 // 结构逐块对齐：
 //   * 触发按钮：波形图标 + 当前样式名 + 下拉箭头，读屏名「波形样式：X」；
@@ -57,8 +61,8 @@ class WaveStylePicker extends StatefulWidget {
 
   /// 面板从触发按钮的哪一侧展开。
   ///
-  /// 页头那版向下（默认）；挪到频谱条上方那行后必须向上 —— 下面只剩进度条和
-  /// 屏幕底，向下弹会整块跑出可视区。
+  /// 现在唯一的落点是频谱条上方那一行，必须向上 —— 下面只剩进度条和
+  /// 屏幕底，向下弹会整块跑出可视区。默认值留给单独预览 / 测试用。
   final ToolPanelSide side;
 
   @override
@@ -100,7 +104,10 @@ class _WaveStylePickerState extends State<WaveStylePicker> {
     final screenH = MediaQuery.sizeOf(context).height;
     final left = math.max(
       8.0,
-      math.min(screenW - kWaveStylePanelWidth - 8, pos.dx + anchorSize.width - kWaveStylePanelWidth),
+      math.min(
+        screenW - kWaveStylePanelWidth - 8,
+        pos.dx + anchorSize.width - kWaveStylePanelWidth,
+      ),
     );
     // 页头那版向下弹（`top: calc(100% + 8px)`）；频谱条上方那版向上弹
     // （`.transport__lyric-row .wave-style__panel { bottom: calc(100% + 8px) }`）。
@@ -172,6 +179,10 @@ class _WaveStylePickerState extends State<WaveStylePicker> {
     final theme = context.watch<ThemeState?>();
     if (theme == null) return const SizedBox.shrink();
     final current = findWaveStyle(theme.waveStyleId);
+    // 暗色主题歌词页右上角的图标与样式名统一纯白；浅色沿用原来的次级灰。
+    final triggerInk = tokens.brightness == Brightness.dark
+        ? Colors.white
+        : tokens.textDim;
     // 与 React 侧 `@media (max-width: 899px)` 对齐：窄屏头部只剩图标位，
     // 样式名让给歌名；桌面（≥900）仍显示「图标 + 样式名 + 箭头」。
     final desktop = isDesktop(MediaQuery.sizeOf(context).width);
@@ -184,7 +195,10 @@ class _WaveStylePickerState extends State<WaveStylePicker> {
         onTap: _toggle,
         child: Container(
           key: const Key('wave-style-trigger'),
-          height: 36,
+          // 桌面 26：与同一行 T / 水滴的命中区等高（React `@media (min-width:
+          // 900px) { .transport__lyric-row .wave-style__trigger { min-height:
+          // 26px } }`）—— 行高与中线都不动。窄屏这一行本来就是 36，保持原样。
+          height: desktop ? 26 : 36,
           padding: desktop
               ? const EdgeInsets.only(left: 8, right: 10)
               : const EdgeInsets.symmetric(horizontal: 8),
@@ -198,7 +212,7 @@ class _WaveStylePickerState extends State<WaveStylePicker> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.graphic_eq, size: 16, color: tokens.textDim),
+              Icon(Icons.graphic_eq, size: 16, color: triggerInk),
               if (desktop) ...[
                 const SizedBox(width: 4),
                 ConstrainedBox(
@@ -207,7 +221,7 @@ class _WaveStylePickerState extends State<WaveStylePicker> {
                     current.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5, color: tokens.textDim),
+                    style: TextStyle(fontSize: 12.5, color: triggerInk),
                   ),
                 ),
               ],
@@ -215,7 +229,7 @@ class _WaveStylePickerState extends State<WaveStylePicker> {
               Icon(
                 _open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
                 size: 13,
-                color: tokens.textDim.withValues(alpha: 0.7),
+                color: triggerInk.withValues(alpha: 0.7),
               ),
             ],
           ),
@@ -351,8 +365,9 @@ class _Head extends StatelessWidget {
                     color: colored ? tokens.accentLine : tokens.borderStrong,
                   ),
                 ),
-                alignment:
-                    colored ? Alignment.centerRight : Alignment.centerLeft,
+                alignment: colored
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
                 child: Container(
                   width: 14,
                   height: 14,
@@ -423,9 +438,7 @@ class _StyleListState extends State<_StyleList> {
     final pos = _scroll.position;
     final itemCenter = _kListTopPad + index * _kRowExtent + _kRowExtent / 2;
     final target = itemCenter - pos.viewportDimension / 2;
-    _scroll.jumpTo(
-      target.clamp(pos.minScrollExtent, pos.maxScrollExtent),
-    );
+    _scroll.jumpTo(target.clamp(pos.minScrollExtent, pos.maxScrollExtent));
   }
 
   /// 键盘 / 悬停移动高亮时只做「最小滚动」（React `scrollIntoView({block:'nearest'})`）。
@@ -525,9 +538,7 @@ class _StyleListState extends State<_StyleList> {
                   border: Border.all(
                     color: selected
                         ? tokens.accentLine
-                        : (active
-                            ? tokens.borderStrong
-                            : Colors.transparent),
+                        : (active ? tokens.borderStrong : Colors.transparent),
                   ),
                   gradient: selected
                       ? LinearGradient(
@@ -609,10 +620,7 @@ class _ThumbPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = background,
-    );
+    canvas.drawRect(Offset.zero & size, Paint()..color = background);
     renderWaveThumb(
       canvas: canvas,
       size: size,

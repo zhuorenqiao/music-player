@@ -5,6 +5,9 @@
  * （右上角英文角标、左侧竖线 + 小点、底部大字曲名、右下角圆形播放键）
  * → 播放状线 → 分类页签（声景 / 摇篮 / 白噪）→ 单列行表 → 页脚一句话。
  *
+ * 页签与行表和电台页同一个组件（`TabSlide`）：左右滑时整条行表跟着手指平移
+ * 换一屏（微信那种手感），点页签 / 键盘 ←/→ 走同一段滑动。
+ *
  * 夜色卡不随主题翻：深蓝底 + 月亮 + 极轻的呼吸环，是休眠模块唯一的
  * 「另一个时空」；页面其余部分（问候、页签、状态、行表）仍走 token，
  * 换肤 / 明暗时照常跟着翻。
@@ -16,6 +19,7 @@
 
 import { useMemo, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
+  SLEEP_CARD_ART,
   SLEEP_FIRST_TRACK,
   SLEEP_TABS,
   sleepGreeting,
@@ -27,8 +31,8 @@ import {
 import { useSleep } from '../state/sleep';
 import { BroadcastIcon, MoonIcon, MusicNoteIcon } from './PageIcons';
 import { LibraryMenu } from './LibraryMenu';
-import { SleepTimerButton } from './SleepTimerButton';
 import { PlayGlyph } from './RadioPage';
+import { TabSlide } from './TabSlide';
 
 /**
  * 卡面上的星点：固定坐标（百分比 + px 直径 + 透明度），两端共用同一张表。
@@ -56,10 +60,11 @@ const STARS = [
   { x: 88, y: 44, size: 1.1, alpha: 0.35 },
 ];
 
-/** 星星层 + 流星 + 月亮 + 呼吸环：全部是装饰，不许吃鼠标。 */
-function SleepSky({ track, playing }: { track: SleepTrack; playing: boolean }) {
+/** 星星层 + 流星 + 月亮 + 呼吸环：全部是装饰，不许吃鼠标。
+ *  右上微光固定用 `SLEEP_CARD_ART` 的蓝，不再随曲目换色。 */
+function SleepSky({ playing }: { playing: boolean }) {
   const style = {
-    '--sleep-glow-rgb': track.glowRgb,
+    '--sleep-glow-rgb': SLEEP_CARD_ART.glowRgb,
   } as CSSProperties;
   return (
     <span className="sleep-art" style={style} aria-hidden="true">
@@ -97,13 +102,14 @@ function SleepSky({ track, playing }: { track: SleepTrack; playing: boolean }) {
   );
 }
 
-/** 行首缩略：夜色渐变 + 小月亮。 */
-function SleepThumb({ track }: { track: SleepTrack }) {
+/** 行首缩略：夜色渐变 + 小月亮。底色全目录统一（`SLEEP_CARD_ART`），
+ *  与播放卡「夜雨 · 屋檐」同一片夜色，不再按曲目分色。 */
+function SleepThumb() {
   return (
     <span
       className="sleep-row__thumb"
       style={{
-        backgroundImage: `linear-gradient(150deg, ${track.artFrom}, ${track.artTo})`,
+        backgroundImage: `linear-gradient(150deg, ${SLEEP_CARD_ART.artFrom}, ${SLEEP_CARD_ART.artTo})`,
       }}
       aria-hidden="true"
     >
@@ -122,10 +128,10 @@ function SleepHero() {
   return (
     <section
       className={`sleep-hero${playing ? ' is-live' : ''}`}
-      style={{ '--sleep-glow-rgb': track.glowRgb } as CSSProperties}
+      style={{ '--sleep-glow-rgb': SLEEP_CARD_ART.glowRgb } as CSSProperties}
       aria-label={`当前声景：${track.name}`}
     >
-      <SleepSky track={track} playing={playing} />
+      <SleepSky playing={playing} />
       <span className="sleep-hero__veil" aria-hidden="true" />
 
       <div className="sleep-hero__labels">
@@ -233,7 +239,7 @@ function SleepRow({ track }: { track: SleepTrack }) {
         else tune(track);
       }}
     >
-      <SleepThumb track={track} />
+      <SleepThumb />
       <span className="sleep-row__body">
         <span className="sleep-row__name">{track.name}</span>
         <span className="sleep-row__detail">{track.detail}</span>
@@ -257,8 +263,8 @@ export function SleepPage({ onBack, onRadio }: {
 }) {
   const { current } = useSleep();
   const [active, setActive] = useState<SleepCategory>(current?.category ?? 'scape');
-  const tracks = useMemo(() => sleepTracksOf(active), [active]);
   const greeting = useMemo(() => sleepGreeting(), []);
+  const activeIndex = SLEEP_TABS.findIndex((tab) => tab.id === active);
 
   return (
     <div className="sleep-page">
@@ -270,12 +276,12 @@ export function SleepPage({ onBack, onRadio }: {
             <span className="sleep-head__sub">SLEEP MODE</span>
           </span>
         </span>
-        {/* 右侧：睡眠定时器 → 「电台」互跳 → 「音乐」回退 → 「更多」（只留换肤）。
-            定时器与电台页 / 音乐页是同一颗，到点会把休眠声景也一并暂停；
+        {/* 右侧：「电台」互跳 → 「音乐」回退 → 「更多」。
+            睡眠定时器 2026-11-29 起收进「更多」（与音乐页 / 电台页同一套二级抽屉，
+            计时中在菜单行尾显示剩余 mm:ss）—— 页头不再挂那颗常驻闹钟。
             「电台」这一颗与电台页右上角那颗「休眠」互为邻居入口，两页各留一条
             回音乐页的路 —— 条上的暂停 / 关闭才是停声景的地方。 */}
         <div className="sleep-head__actions">
-          <SleepTimerButton variant="head" />
           <button
             className="btn sleep-head__radio"
             type="button"
@@ -296,7 +302,11 @@ export function SleepPage({ onBack, onRadio }: {
             <MusicNoteIcon />
             <span className="btn__text">音乐</span>
           </button>
-          <LibraryMenu className="sleep-head__menu" showLibraryActions={false} />
+          <LibraryMenu
+            className="sleep-head__menu"
+            showLibraryActions={false}
+            showSleepTimer
+          />
         </div>
       </header>
 
@@ -308,23 +318,27 @@ export function SleepPage({ onBack, onRadio }: {
       <SleepHero />
       <SleepStatus />
 
-      <div className="sleep-panel">
-        <SleepTabs active={active} onChange={setActive} />
-        <div className="sleep-panel__page">
-          <ul
-            className="sleep-list"
-            id="sleep-panel"
-            role="tabpanel"
-            aria-label={`${sleepTabOf(active).label} ${tracks.length} 段`}
-          >
-            {tracks.map((track) => (
-              <li key={track.id} className="sleep-list__item">
-                <SleepRow track={track} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
+      <TabSlide
+        className="sleep-panel"
+        index={activeIndex}
+        count={SLEEP_TABS.length}
+        onChange={(next) => setActive(SLEEP_TABS[next].id)}
+        tabs={<SleepTabs active={active} onChange={(next) => setActive(next)} />}
+        panelId="sleep-panel"
+        panelLabel={(next) => `${SLEEP_TABS[next].label} ${sleepTracksOf(SLEEP_TABS[next].id).length} 段`}
+        renderPage={(next) => {
+          const list = sleepTracksOf(SLEEP_TABS[next].id);
+          return (
+            <ul className="sleep-list">
+              {list.map((track) => (
+                <li key={track.id} className="sleep-list__item">
+                  <SleepRow track={track} />
+                </li>
+              ))}
+            </ul>
+          );
+        }}
+      />
 
       <p className="sleep-foot">晚安，好梦。</p>
     </div>

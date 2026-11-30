@@ -5,8 +5,9 @@
 //
 // 「所属分类」写在播放卡顶部那行小字里（`传统 FM · 音乐台`），换台时跟着换；
 // 下方页签只负责筛台表，两者共用 `radioTabOf()` 那一份分类元数据。
-// 页签支持左右滑动切换：在页签 + 台表这一块横滑，松手过 56px 就翻页，
-// 新表从滑入方向淡进来 —— 与 React `RadioPage.tsx` 同一套口径。
+// 页签与台表这一块支持左右滑：整条行表跟着手指平移，像微信里换一屏那样
+// 左边出画、右边进来，跟手推、松手补齐；点页签也走同一段滑动 —— 见
+// `tab_slide.dart`（与 React `TabSlide.tsx` 同一套口径）。
 //
 // 在播时大卡上的同心环会一圈圈慢慢向外扩散（暂停就冻在原地，不跳回）；
 // 列表缩略图不参与 —— 40px 里再扩散只会像噪点。
@@ -15,8 +16,9 @@
 // 与 React `src/components/RadioPage.tsx` 逐项对齐（文案、尺寸、圆角、字号、间距），
 // 改一处必须改另一处。
 //
-// 页头右侧四颗：睡眠定时器 → 「休眠」互跳 → 「音乐」回退 → 「更多」。
-// 「休眠」是这一页的邻居入口（另一枚在休眠页，是「电台」），三颗带壳的胶囊
+// 页头右侧三颗：睡眠定时器（在「更多」抽屉里，2026-11-29 起从页头撤下）
+// → 「休眠」互跳 → 「音乐」回退 → 「更多」。
+// 「休眠」是这一页的邻居入口（另一枚在休眠页，是「电台」），两颗带壳的胶囊
 // 共用 `page_link_chip.dart` 的 [PageLinkChip]。
 import 'dart:math' as math;
 
@@ -31,23 +33,16 @@ import 'more_menu.dart';
 import 'page_link_chip.dart';
 import 'scroll_physics.dart';
 import 'sleep_moon.dart';
-import 'sleep_timer_button.dart';
-import 'tool_panel.dart';
+import 'tab_slide.dart';
 
 /// 播放卡圆角：与音乐页那张卡同档（`--radius-xl`）。
 const double _radius = 24;
 
-/// 桌面版心：参考图是手机版式，宽屏把它摊成一张长表会很空。
-const double _maxContent = 760;
-
-/// 页签左右滑动切换的横向位移阈值（px）——与 React `TAB_SWIPE_PX` 同值。
-const double kTabSwipePx = 56;
-
-/// 横向位移须达到纵向的这么多倍才切页（竖着划列表不切）。
-const double kTabSwipeRatio = 1.25;
-
-/// 台表换页时从滑入方向进来的位移（px），与 React `TAB_PANEL_IN_PX` 同值。
-const double kTabPanelInPx = 24;
+/// 桌面版心：900~1279 走 760（参考图是手机版式，那一档再摊开反而挤）；
+/// ≥1280 由 [longPageMaxWidth] 放开到整页内容宽，台表同时拆成两列。
+/// （`_maxContent = 760` 这一档写在 [longPageMaxWidth] 的 <1280 分支里。）
+///
+/// 滑动的阈值 / 时长都在 `tab_slide.dart` 里（电台与休眠共用一份）。
 
 class RadioPage extends StatefulWidget {
   const RadioPage({required this.onBack, this.onOpenSleep, super.key});
@@ -67,9 +62,6 @@ class _RadioPageState extends State<RadioPage> {
   /// 当前页签：进页面时跟着「正在收听的台」走，没台就落在音乐台。
   late RadioCategory _active;
 
-  /// 新页签从哪边进来：+1 从右、-1 从左、0 首次进场不播动画。
-  int _enterFrom = 0;
-
   @override
   void initState() {
     super.initState();
@@ -77,32 +69,16 @@ class _RadioPageState extends State<RadioPage> {
         context.read<RadioState>().current?.category ?? RadioCategory.music;
   }
 
-  /// 换页签：手势给了 `direction`（左滑进下一页 = +1），点击时按索引前后推。
-  void _selectTab(RadioCategory next, {int? direction}) {
+  /// 换页签：页号交给 [TabSlide] 起一段滑动，这里只管当前是哪一类。
+  void _selectTab(RadioCategory next) {
     if (next == _active) return;
-    final tabs = radioTabs();
-    final from = tabs.indexWhere((tab) => tab.id == _active);
-    final to = tabs.indexWhere((tab) => tab.id == next);
-    setState(() {
-      _enterFrom = direction ?? (to > from ? 1 : -1);
-      _active = next;
-    });
-  }
-
-  /// 滑动松手：到头就不动（页签不循环，与 React 一致）。
-  void _swipeTab(int step) {
-    final tabs = radioTabs();
-    final index = tabs.indexWhere((tab) => tab.id == _active);
-    final target = index + step;
-    if (target < 0 || target >= tabs.length) return;
-    _selectTab(tabs[target].id, direction: step);
+    setState(() => _active = next);
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final radio = context.watch<RadioState>();
-    final stations = radioStationsOf(_active);
     return Scaffold(
       backgroundColor: tokens.bg,
       body: DecoratedBox(
@@ -119,10 +95,21 @@ class _RadioPageState extends State<RadioPage> {
             builder: (context, constraints) {
               final width = constraints.maxWidth;
               final desktop = isDesktop(width);
+              final wide = isWide(width);
+              // 满宽档（≥1680）页头这一排要和音乐页顶栏落在同一条线上：
+              // 那一档的外边距是 32/28/32/32（`kUltraPadding`），不是 28/24。
+              // 2026-11-30 用户报「大屏切页时右上角按钮抖」—— 差的就是这 4px
+              // （x 差 4、y 差 4：1772/26 对 1768/30）。
+              final ultra = isUltraWide(width);
+              final inset = ultra ? 32.0 : kLongPageInset;
+              final insetTop = ultra ? 28.0 : 24.0;
+              // 版心是**内容宽**（卡与行表），左右内边距在版心之外，
+              // 所以约束要把两侧加回来：900~1279 = 760 + 56；≥1280 放开到
+              // 整页骨架的内容宽（1360 / 1680 - 56），与 React 同档。
               final maxWidth = desktop
                   ? math.min(
-                      _maxContent,
-                      contentMaxWidth(MediaQuery.sizeOf(context).width),
+                      longPageMaxWidth(width) + inset * 2,
+                      contentMaxWidth(width),
                     )
                   : width;
               return Center(
@@ -135,7 +122,7 @@ class _RadioPageState extends State<RadioPage> {
                     //（细节见 scroll_physics.dart 的注释）。
                     physics: const SoftBouncingScrollPhysics(),
                     padding: desktop
-                        ? const EdgeInsets.fromLTRB(28, 24, 28, 32)
+                        ? EdgeInsets.fromLTRB(inset, insetTop, inset, 32)
                         : EdgeInsets.fromLTRB(
                             16,
                             // 页头内容顶部内缩 18（与 Web 侧 `.app--radio` 的
@@ -152,21 +139,25 @@ class _RadioPageState extends State<RadioPage> {
                           onBack: widget.onBack,
                           onOpenSleep: widget.onOpenSleep,
                         ),
-                        _Greeting(desktop: desktop),
-                        SizedBox(height: desktop ? 24 : 20),
-                        _HeroCard(radio: radio, desktop: desktop),
+                        _Greeting(desktop: desktop, wide: wide),
+                        SizedBox(height: wide ? 26 : (desktop ? 24 : 20)),
+                        _HeroCard(radio: radio, desktop: desktop, wide: wide),
                         const SizedBox(height: 14),
                         _StatusLine(radio: radio),
                         SizedBox(height: desktop ? 22 : 18),
-                        _TabSwipeArea(
-                          active: _active,
-                          enterFrom: _enterFrom,
-                          onSelect: _selectTab,
-                          onSwipe: _swipeTab,
-                          child: _StationList(
-                            stations: stations,
+                        TabSlide(
+                          index: radioTabs().indexWhere(
+                            (tab) => tab.id == _active,
+                          ),
+                          count: radioTabs().length,
+                          onChanged: (next) => _selectTab(radioTabs()[next].id),
+                          tabs: _TabBar(active: _active, onChanged: _selectTab),
+                          builder: (next) => _StationList(
+                            stations: radioStationsOf(radioTabs()[next].id),
                             radio: radio,
                             desktop: desktop,
+                            wide: wide,
+                            gap: isUltraWide(width) ? 72 : 56,
                           ),
                         ),
                         const SizedBox(height: 26),
@@ -211,17 +202,15 @@ class _HeadActions extends StatelessWidget {
       key: const Key('radio-head-actions'),
       mainAxisSize: MainAxisSize.min,
       children: [
-        SleepTimerButton(side: ToolPanelSide.below),
-        SizedBox(width: gap),
         if (openSleep != null) ...[
           PageLinkChip(
             chipKey: const Key('radio-sleep-button'),
             semanticLabel: '打开助眠页',
             label: '助眠',
-            tone: PageLinkTone.accentIcon,
             narrowIconSize: 16,
             onTap: openSleep,
-            iconBuilder: (size, color) => SleepMoonIcon(size: size, color: color),
+            iconBuilder: (size, color) =>
+                SleepMoonIcon(size: size, color: color),
           ),
           SizedBox(width: gap),
         ],
@@ -229,9 +218,8 @@ class _HeadActions extends StatelessWidget {
           chipKey: const Key('radio-back-button'),
           semanticLabel: '返回音乐播放器',
           label: '音乐',
-          // 壳素、音符 accent：与旁边那颗「休眠」写月亮同一条规矩 ——
-          // 另一页 / 另一位置的入口，颜色是它的身份标记。
-          tone: PageLinkTone.accentIcon,
+          // 壳与「助眠」同一套素壳：这一排入口不靠底色区分身份（见
+          // page_link_chip.dart 顶部那条），颜色只在图标与文案上。
           narrowIconSize: 16,
           onTap: onBack,
           iconBuilder: (size, color) => CustomPaint(
@@ -240,11 +228,17 @@ class _HeadActions extends StatelessWidget {
           ),
         ),
         SizedBox(width: gap),
-        MoreMenu(showLibraryActions: false, iconOnly: narrow),
+        // 睡眠定时器 2026-11-29 起收进这里：一级菜单多一行「睡眠定时器」
+        // （跑着时行尾写剩余 mm:ss），点开是与音乐页同一个二级抽屉。
+        MoreMenu(
+          showLibraryActions: false,
+          showSleepTimer: true,
+          iconOnly: narrow,
+        ),
       ],
     );
     if (!narrow) return row;
-    // 窄屏：页头这一行左右各内缩 16，而 Web 这四颗贴视口右侧 10
+    // 窄屏：页头这一行左右各内缩 16，而 Web 这三颗贴视口右侧 10
     // （`.radio-head__sleep` / `.__back` / `.__menu` 的 `right` 按 `.app--radio`
     // 的 padding box 量）。差的 6px 只挪绘制、不占排版，与音乐页顶栏同一落位。
     //
@@ -256,21 +250,19 @@ class _HeadActions extends StatelessWidget {
   }
 }
 
-/// 页头：左侧「电台」标识；右侧排「睡眠定时器 + 休眠互跳 + 音乐回退 + 更多」。
+/// 页头：左侧「电台」标识；右侧排「休眠互跳 + 音乐回退 + 更多」。
 ///
-/// 睡眠定时器与音乐页控制条上方那颗是同一个 [SleepTimerButton]（滑杆选时长 +
-/// 自定义分钟数 + 开始 / 取消；跑起来后图标旁显示剩余 mm:ss），排「休眠」左边；
-/// 页头在上面，所以面板向下弹、贴按钮右缘展开。到点时它会把电台也一并暂停
-/// （`SleepTimerState.onExpire`，见 app.dart 的接线）。
+/// 睡眠定时器 2026-11-29 起不在页头 —— 收进「更多」菜单（`showSleepTimer: true`，
+/// 一级菜单一行，点开是二级抽屉，与音乐页同一个 `SleepTimerDrawer`）。到点时它
+/// 会把电台也一并暂停（`SleepTimerState.onExpire`，见 app.dart 的接线）。
 ///
 /// 「休眠」这一颗与休眠页右上角那颗「电台」互为邻居入口；两页各留一条回音乐
 /// 页的路（「音乐」），停靠的仍是各自迷你条上的暂停 / 关闭。
 ///
-/// 「更多」与音乐页顶栏那颗是同一个 [MoreMenu]，但这里只留「换肤」
+/// 「更多」与音乐页顶栏那颗是同一个 [MoreMenu]，曲库操作不放
 /// （`showLibraryActions: false`）：电台是另一条音频链路，页头不提供
-/// 添加 / 清空播放列表，免得听着电台误操作了音乐曲库。
-/// 右侧几颗都在这一行里（窄屏只剩 32×32 的图标、定时器保持 26 高），
-/// 竖直方向跟着品牌块居中；页头随页面滚动，滚出去就跟着看不见。
+/// 添加 / 清空播放列表，免得听着电台误操作了音乐曲库；定时器与换肤都在里面。
+/// 右侧几颗都在这一行里（窄屏只剩 32×32 的图标），页头随页面滚动，滚出去就跟着看不见。
 class _Header extends StatelessWidget {
   const _Header({required this.onBack, required this.onOpenSleep});
 
@@ -331,11 +323,7 @@ class _Header extends StatelessWidget {
           ],
         ),
         const Spacer(),
-        _HeadActions(
-          onBack: onBack,
-          onOpenSleep: onOpenSleep,
-          narrow: narrow,
-        ),
+        _HeadActions(onBack: onBack, onOpenSleep: onOpenSleep, narrow: narrow),
       ],
     );
   }
@@ -343,15 +331,16 @@ class _Header extends StatelessWidget {
 
 /// 问候语 + 大标题（与 React 的 `.radio-greet` 同尺寸）。
 class _Greeting extends StatelessWidget {
-  const _Greeting({required this.desktop});
+  const _Greeting({required this.desktop, required this.wide});
 
   final bool desktop;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return Padding(
-      padding: EdgeInsets.only(top: desktop ? 30 : 26),
+      padding: EdgeInsets.only(top: wide ? 34 : (desktop ? 30 : 26)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -369,10 +358,10 @@ class _Greeting extends StatelessWidget {
           Text(
             '想听点什么？',
             style: TextStyle(
-              fontSize: desktop ? 34 : 30,
+              fontSize: wide ? 38 : (desktop ? 34 : 30),
               height: 1.24,
               fontWeight: FontWeight.w500,
-              letterSpacing: 1.2,
+              letterSpacing: wide ? 1.6 : 1.2,
               color: tokens.text,
             ),
           ),
@@ -384,10 +373,15 @@ class _Greeting extends StatelessWidget {
 
 /// 大播放卡：没选台时先拿目录第一台当门面，点一下就从它开始。
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.radio, required this.desktop});
+  const _HeroCard({
+    required this.radio,
+    required this.desktop,
+    required this.wide,
+  });
 
   final RadioState radio;
   final bool desktop;
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
@@ -396,10 +390,13 @@ class _HeroCard extends StatelessWidget {
     final tab = radioTabOf(station.category);
     final playing = radio.playing;
     final loading = radio.loading;
-    final height = desktop ? 248.0 : 226.0;
-    final inset = desktop ? 22.0 : 18.0;
-    final playSize = desktop ? 58.0 : 52.0;
-    final stemTop = desktop ? 52.0 : 46.0;
+    // 大屏卡面高度随视口抬一档（与 CSS `clamp(280px, 22vw, 420px)` 同值）
+    final height = wide
+        ? (MediaQuery.sizeOf(context).width * 0.22).clamp(280.0, 420.0)
+        : (desktop ? 248.0 : 226.0);
+    final inset = wide ? 30.0 : (desktop ? 22.0 : 18.0);
+    final playSize = wide ? 66.0 : (desktop ? 58.0 : 52.0);
+    final stemTop = wide ? 66.0 : (desktop ? 52.0 : 46.0);
     // 压底层的落点色 = 台面渐变自己的收尾色（与 radioArtMix 同源）。
     // 不能落回 tokens.bg：浅色主题里 bg 是冷调灰蓝，压到暖色卡面上，
     // 下半张会拐出一道灰带（粉 → 灰 → 冷白），渐变成了两截。
@@ -451,7 +448,7 @@ class _HeroCard extends StatelessWidget {
                 ),
                 // 顶部两行小字：左「所属分类」，右英文角标
                 Positioned(
-                  top: desktop ? 20 : 16,
+                  top: wide ? 24 : (desktop ? 20 : 16),
                   left: inset,
                   right: inset,
                   child: Row(
@@ -462,9 +459,9 @@ class _HeroCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: wide ? 11 : 10,
                             height: 1.1,
-                            letterSpacing: 2.4,
+                            letterSpacing: wide ? 2.8 : 2.4,
                             color: tokens.text.withValues(alpha: 0.60),
                           ),
                         ),
@@ -473,9 +470,9 @@ class _HeroCard extends StatelessWidget {
                       Text(
                         tab.en,
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: wide ? 11 : 10,
                           height: 1.1,
-                          letterSpacing: 2.4,
+                          letterSpacing: wide ? 2.8 : 2.4,
                           color: tokens.text.withValues(alpha: 0.44),
                         ),
                       ),
@@ -494,7 +491,7 @@ class _HeroCard extends StatelessWidget {
                 Positioned(
                   left: inset,
                   right: inset + playSize + 8,
-                  bottom: inset,
+                  bottom: wide ? 26 : inset,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -504,10 +501,10 @@ class _HeroCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: desktop ? 30 : 26,
+                          fontSize: wide ? 36 : (desktop ? 30 : 26),
                           height: 1.16,
                           fontWeight: FontWeight.w500,
-                          letterSpacing: desktop ? 2.4 : 2.0,
+                          letterSpacing: wide ? 2.8 : (desktop ? 2.4 : 2.0),
                           color: tokens.text,
                         ),
                       ),
@@ -521,6 +518,20 @@ class _HeroCard extends StatelessWidget {
                           height: 1.2,
                           letterSpacing: 0.4,
                           color: tokens.textDim,
+                        ),
+                      ),
+                      // 一句话简介：台多了以后，光看台名分不出「这台该不该点」，
+                      // 第三行补一句味道（两行封顶，与 React 的 -webkit-line-clamp: 2 对齐）
+                      const SizedBox(height: 8),
+                      Text(
+                        station.intro,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          height: 1.55,
+                          letterSpacing: 0.2,
+                          color: tokens.text.withValues(alpha: 0.58),
                         ),
                       ),
                       if (radio.error != null) ...[
@@ -541,7 +552,7 @@ class _HeroCard extends StatelessWidget {
                 ),
                 Positioned(
                   right: inset,
-                  bottom: inset,
+                  bottom: wide ? 26 : inset,
                   child: _PlayCircle(
                     playing: playing,
                     loading: loading,
@@ -664,111 +675,68 @@ class _StatusLine extends StatelessWidget {
   }
 }
 
-/// 页签 + 台表的热区：横滑翻页，换页时新台表从滑入方向淡进来。
-///
-/// 只认横向：纵向手势在竞技场里归外层 [SingleChildScrollView]，页面照常滚。
-/// 终点用 `DragEndDetails.globalPosition`（横向识别器把 delta.dy 清零了，
-/// 与 `swipe_to_switch.dart` 里同一条注意）。
-class _TabSwipeArea extends StatefulWidget {
-  const _TabSwipeArea({
-    required this.active,
-    required this.enterFrom,
-    required this.onSelect,
-    required this.onSwipe,
-    required this.child,
-  });
-
-  final RadioCategory active;
-
-  /// +1 新表从右进来、-1 从左、0 首次进场不播。
-  final int enterFrom;
-
-  final ValueChanged<RadioCategory> onSelect;
-
-  /// 左滑 +1（下一页）、右滑 -1（上一页）。
-  final ValueChanged<int> onSwipe;
-
-  final Widget child;
-
-  @override
-  State<_TabSwipeArea> createState() => _TabSwipeAreaState();
-}
-
-class _TabSwipeAreaState extends State<_TabSwipeArea> {
-  Offset _start = Offset.zero;
-
-  void _onEnd(DragEndDetails details) {
-    final moved = details.globalPosition - _start;
-    if (moved.dx.abs() < kTabSwipePx) return;
-    if (moved.dx.abs() <= moved.dy.abs() * kTabSwipeRatio) return;
-    widget.onSwipe(moved.dx < 0 ? 1 : -1);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    // 台表换页时就地替换（旧表立刻消失，与 React 端一致），只让新表滑进来：
-    // 用带 key 的隐式动画重建状态，begin 从 0 起，`enterFrom` 首次进场时直接 1。
-    final begin = widget.enterFrom == 0 ? 1.0 : 0.0;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: (details) => _start = details.globalPosition,
-      onHorizontalDragEnd: _onEnd,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _TabBar(active: widget.active, onChanged: widget.onSelect),
-          const SizedBox(height: 4),
-          TweenAnimationBuilder<double>(
-            key: ValueKey<RadioCategory>(widget.active),
-            tween: Tween<double>(begin: begin, end: 1),
-            duration: reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            builder: (context, progress, child) => Opacity(
-              opacity: progress.clamp(0.0, 1.0),
-              child: Transform.translate(
-                offset: Offset(
-                  widget.enterFrom * kTabPanelInPx * (1 - progress),
-                  0,
-                ),
-                child: child,
-              ),
-            ),
-            child: SizedBox(width: double.infinity, child: widget.child),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// 分类页签：短名 + 台数，选中走 accent 与一根短下划线。
-class _TabBar extends StatelessWidget {
+class _TabBar extends StatefulWidget {
   const _TabBar({required this.active, required this.onChanged});
 
   final RadioCategory active;
   final ValueChanged<RadioCategory> onChanged;
 
   @override
+  State<_TabBar> createState() => _TabBarState();
+}
+
+class _TabBarState extends State<_TabBar> {
+  /// 每颗页签一个锚点：五档在窄屏放不下，换页后要把当前档滚回可见区。
+  final Map<RadioCategory, GlobalKey> _anchors = {
+    for (final tab in radioTabs()) tab.id: GlobalKey(),
+  };
+
+  @override
+  void didUpdateWidget(covariant _TabBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active == widget.active) return;
+    // 等这一帧排完版再滚：页签条宽度 / 滚动区间在换档后才定下来。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final anchor = _anchors[widget.active]?.currentContext;
+      if (anchor == null) return;
+      Scrollable.ensureVisible(
+        anchor,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final desktop = isDesktop(MediaQuery.sizeOf(context).width);
+    final tabs = radioTabs();
+    final gap = desktop ? 24.0 : 18.0;
     return Padding(
       padding: EdgeInsets.only(top: desktop ? 22 : 18),
-      child: Row(
-        children: [
-          for (final tab in radioTabs())
-            Padding(
-              padding: EdgeInsets.only(right: tab == radioTabs().last ? 0 : 24),
-              child: _TabButton(
-                key: Key('radio-tab-${tab.id.name}'),
-                tab: tab,
-                selected: tab.id == active,
-                onTap: () => onChanged(tab.id),
+      // 扩到五类之后，375 宽的屏放不下五个页签：整条横向滚动，滚动条不显示。
+      // 横向手势先被这一条吃掉（与 React 里 `.radio-tabs { overflow-x: auto }` 同口径）。
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const ClampingScrollPhysics(),
+        child: Row(
+          children: [
+            for (final tab in tabs)
+              Padding(
+                key: _anchors[tab.id],
+                padding: EdgeInsets.only(right: tab == tabs.last ? 0 : gap),
+                child: _TabButton(
+                  key: Key('radio-tab-${tab.id.name}'),
+                  tab: tab,
+                  selected: tab.id == widget.active,
+                  onTap: () => widget.onChanged(tab.id),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -844,41 +812,81 @@ class _TabButton extends StatelessWidget {
   }
 }
 
-/// 单列台表：缩略 + 台名 / 频率城市 + 右侧角标，发丝线分隔。
+/// 台表：一列（窄屏 / 900~1279）或两列（≥1280，逐行先左后右）。
 class _StationList extends StatelessWidget {
   const _StationList({
     required this.stations,
     required this.radio,
     required this.desktop,
+    required this.wide,
+    this.gap = 56,
   });
 
   final List<RadioStation> stations;
   final RadioState radio;
   final bool desktop;
+  final bool wide;
+
+  /// 两列时的列距：1280 档 56、1680 档 72（与 CSS 同值）。
+  final double gap;
+
+  Widget _row(int index, {required bool firstRow}) {
+    final station = stations[index];
+    return _StationRow(
+      key: Key('radio-row-${station.id}'),
+      station: station,
+      live: radio.isLive(station),
+      selected: radio.current?.id == station.id,
+      desktop: desktop,
+      wide: wide,
+      onTap: () => radio.tune(station),
+      // 首行两格不画上沿；其余每一格各挂一条发丝线（两列之间留出列距）
+      topLine: !firstRow,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    if (!wide) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < stations.length; i++) ...[
+            if (i > 0) _hairline(context),
+            _row(i, firstRow: i == 0),
+          ],
+        ],
+      );
+    }
+    // 两列：按行成对排。IntrinsicHeight 让同行的两格等高，
+    // 两条上沿线才对得齐（每行内容结构相同，开销可以忽略）。
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (var i = 0; i < stations.length; i++) ...[
-          if (i > 0) Divider(height: 1, thickness: 1, color: tokens.border),
-          _StationRow(
-            key: Key('radio-row-${stations[i].id}'),
-            station: stations[i],
-            live: radio.isLive(stations[i]),
-            selected: radio.current?.id == stations[i].id,
-            desktop: desktop,
-            onTap: () => radio.tune(stations[i]),
+        for (var i = 0; i < stations.length; i += 2)
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _row(i, firstRow: i == 0)),
+                SizedBox(width: gap),
+                Expanded(
+                  child: i + 1 < stations.length
+                      ? _row(i + 1, firstRow: i == 0)
+                      : const SizedBox(),
+                ),
+              ],
+            ),
           ),
-        ],
       ],
     );
   }
+
+  Widget _hairline(BuildContext context) =>
+      Divider(height: 1, thickness: 1, color: context.tokens.border);
 }
 
-/// 一行台：48（窄屏 44）缩略方块 + 台名 / 频率城市 + 右侧角标（在播时换成静息柱）。
+/// 一行台：52（大屏）/ 48（桌面）/ 44（窄屏）缩略方块 + 台名 / 频率城市 + 右侧角标。
 class _StationRow extends StatelessWidget {
   const _StationRow({
     required this.station,
@@ -886,6 +894,8 @@ class _StationRow extends StatelessWidget {
     required this.selected,
     required this.desktop,
     required this.onTap,
+    this.wide = false,
+    this.topLine = false,
     super.key,
   });
 
@@ -893,13 +903,15 @@ class _StationRow extends StatelessWidget {
   final bool live;
   final bool selected;
   final bool desktop;
+  final bool wide;
+  final bool topLine;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final thumb = desktop ? 48.0 : 44.0;
-    return Semantics(
+    final thumb = wide ? 52.0 : (desktop ? 48.0 : 44.0);
+    final content = Semantics(
       button: true,
       selected: selected,
       label: '${station.name} ${station.detail}',
@@ -909,7 +921,9 @@ class _StationRow extends StatelessWidget {
         onTap: onTap,
         overlayColor: WidgetStatePropertyAll<Color>(tokens.accentSoft),
         child: Padding(
-          padding: EdgeInsets.symmetric(vertical: desktop ? 14 : 12),
+          padding: EdgeInsets.symmetric(
+            vertical: wide ? 14 : (desktop ? 14 : 12),
+          ),
           child: Row(
             children: [
               Container(
@@ -917,7 +931,9 @@ class _StationRow extends StatelessWidget {
                 height: thumb,
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(desktop ? 13 : 12),
+                  borderRadius: BorderRadius.circular(
+                    wide ? 14 : (desktop ? 13 : 12),
+                  ),
                   border: Border.all(color: tokens.borderStrong),
                 ),
                 child: CustomPaint(
@@ -935,7 +951,7 @@ class _StationRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: wide ? 16 : 15,
                         height: 1.15,
                         fontWeight: FontWeight.w500,
                         letterSpacing: 0.6,
@@ -948,7 +964,7 @@ class _StationRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: wide ? 11.5 : 11,
                         height: 1.15,
                         letterSpacing: 0.2,
                         color: tokens.textDim,
@@ -974,6 +990,13 @@ class _StationRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (!topLine) return content;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: tokens.border)),
+      ),
+      child: content,
     );
   }
 }
@@ -1209,7 +1232,9 @@ class _StationArtPainter extends CustomPainter {
     }
 
     // 底部一根静息波段（五根细柱，高度按 seed 错开 —— 静态，不做循环动画）
-    final barWidth = size.width * 0.035;
+    // 宽度跟 React `.radio-art__bars i` 一样封顶 3px：按卡宽 3.5% 走的话，
+    // 760 的卡上是 27px、1600 的卡上是 57px，五根「细柱」会变成五个大圆块。
+    final barWidth = math.min(3.0, size.width * 0.035);
     final baseY = size.height * 0.86;
     for (var i = 0; i < 5; i++) {
       final phase = station.seed * math.pi + i * 0.9;

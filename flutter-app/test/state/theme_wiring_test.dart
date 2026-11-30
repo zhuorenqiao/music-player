@@ -35,7 +35,7 @@ class _Fetcher implements TranslationFetcher {
     required String title,
     required String artist,
     required double duration,
-    CancelToken? cancel,
+    String lyricsText = '',    CancelToken? cancel,
     bool useCache = true,
   }) async =>
       const TranslationResult(status: 'not-found', reason: 'song-not-matched');

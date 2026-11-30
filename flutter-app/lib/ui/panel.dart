@@ -27,7 +27,9 @@
 // 只做布局与接线：没有 Scaffold、没有路由，T29 的弹层直接复用同一个 [Panel]。
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -150,7 +152,10 @@ class Panel extends StatelessWidget {
       ),
       const SizedBox(height: 10),
       const _SearchBox(),
-      const SizedBox(height: 8),
+      // 搜索框 → 统计行：CSS 是 `.panel { gap: 10px }` + `.panel__count
+      // { margin-top: -4px }` → 净 6px；这里给 5 是因为 Flutter 的 Text 行盒
+      // 比浏览器多 1px 的上留白，落到的**字形顶边**才是 React 那条线（200px）。
+      const SizedBox(height: 5),
       const _StatsRow(),
       ?notice,
     ];
@@ -190,9 +195,14 @@ class Panel extends StatelessWidget {
     }
     // 融合卡里：卡面 chrome 与磨砂层都归外层那张整卡（[FusedCard]），本面板
     // 只留内容与内边距 —— 留住 18/16 是因为竖线要跟内容区留同样的上下余量。
+    //
+    // 桌面档 CSS 是 `.panel { padding: 18px 16px }`，但那 18 是在 1px 边框
+    // **之内**（`box-sizing: border-box`）；[FusedCard] 的边框用 DecoratedBox
+    // 画在盒内、不吃布局，所以这里上下补 1px（19）才能让表头/搜索/统计三行
+    // 与 React 落在同一条像素线上（2026-11-28 用户报的「三处没对齐」）。
     if (FusedCardScope.isFused(context)) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+        padding: const EdgeInsets.fromLTRB(16, 19, 16, 19),
         child: content,
       );
     }
@@ -302,7 +312,12 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// 「重新获取封面与歌词」：28 的圆形热区（与收起同尺寸），busy 时图标自转。
+/// 「重新获取封面与歌词」：40 的圆形描边热区（`.panel__refresh`，
+/// `app.css:1916-1933`），busy 时图标自转，禁用时整颗 0.5 透明。
+///
+/// 尺寸必须是 40：它的高度决定 `.panel__head` 那一行的高度（tabs 只有 38），
+/// 表头行高差 2 会把下面两行（搜索 / 统计）的纵向位置一起带偏 —— 2026-11-28
+/// 用户截图里「表头那行比 React 高 2px」正是这里少画的这一圈。
 class _RefreshButton extends StatefulWidget {
   const _RefreshButton({
     required this.onRefresh,
@@ -315,6 +330,9 @@ class _RefreshButton extends StatefulWidget {
   final bool busy;
   final bool enabled;
   final AppTokens tokens;
+
+  /// `.panel__refresh { width: 40px; height: 40px }`。
+  static const double size = 40;
 
   @override
   State<_RefreshButton> createState() => _RefreshButtonState();
@@ -354,9 +372,6 @@ class _RefreshButtonState extends State<_RefreshButton>
   @override
   Widget build(BuildContext context) {
     final enabled = widget.enabled && !widget.busy;
-    final color = enabled || widget.busy
-        ? widget.tokens.textDim
-        : widget.tokens.textDim.withValues(alpha: 0.4);
     return Semantics(
       button: true,
       enabled: enabled,
@@ -365,17 +380,31 @@ class _RefreshButtonState extends State<_RefreshButton>
       onTap: enabled ? widget.onRefresh : null,
       child: Tooltip(
         message: '重新获取封面与歌词',
-        child: InkWell(
-          key: const Key('panel-refresh'),
-          onTap: enabled ? widget.onRefresh : null,
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(
-            width: 28,
-            height: 28,
-            child: Center(
-              child: RotationTransition(
-                turns: _spin,
-                child: Icon(Icons.refresh, size: 16, color: color),
+        child: Opacity(
+          // `.panel__refresh:disabled { opacity: 0.5 }`（app.css:1950-1953）
+          opacity: enabled || widget.busy ? 1 : 0.5,
+          child: InkWell(
+            key: const Key('panel-refresh'),
+            onTap: enabled ? widget.onRefresh : null,
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: _RefreshButton.size,
+              height: _RefreshButton.size,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: widget.tokens.border),
+              ),
+              child: Center(
+                child: RotationTransition(
+                  turns: _spin,
+                  child: CustomPaint(
+                    // `.panel__refresh .icon { width: 16px; height: 16px }`
+                    size: const Size(16, 16),
+                    painter: _RefreshGlyphPainter(
+                      color: widget.tokens.textDim,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -383,6 +412,50 @@ class _RefreshButtonState extends State<_RefreshButton>
       ),
     );
   }
+}
+
+/// 「重新获取」的图标：React `App.tsx` 的 `RefreshIcon` —— viewBox 24×24、
+/// 描边 1.8、圆端，两段路径：
+///   * `M20 11a8 8 0 1 1-2.6-5.9`：圆心 (12,11)、r=8 的圆弧，从 0° 顺时针
+///     转过 312.5° 收在 (17.4,5.1)（缺口留在右上那一小段）；
+///   * `M20 4v7h-7`：缺口处那个「⌐」直角（竖 20,4→20,11、横 20,11→13,11）。
+/// 从前这里用的是 `Icons.refresh`：字形是另一种箭头画法（圆头三角接在弧端），
+/// 16px 下与 React 那颗「G 形缺口 + 直角」差得很明显（用户 2026-11-28 截图）。
+class _RefreshGlyphPainter extends CustomPainter {
+  const _RefreshGlyphPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8 * s
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final arc = Path()
+      ..moveTo(20 * s, 11 * s)
+      ..arcToPoint(
+        Offset(17.4 * s, 5.1 * s),
+        radius: Radius.circular(8 * s),
+        largeArc: true,
+        clockwise: true,
+      );
+    canvas.drawPath(arc, stroke);
+    canvas.drawPath(
+      Path()
+        ..moveTo(20 * s, 4 * s)
+        ..lineTo(20 * s, 11 * s)
+        ..lineTo(13 * s, 11 * s),
+      stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RefreshGlyphPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 /// 一颗 tab：选中项铺强调色渐变、字 `--accent-ink`；未选中只有悬停才浮一层
@@ -410,26 +483,21 @@ class _TabButton extends StatefulWidget {
 class _TabButtonState extends State<_TabButton> {
   bool _hovering = false;
 
-  /// `.panel__tab[aria-selected="true"]`（app.css:1518-1522）：
-  /// `linear-gradient(160deg, accent 40% 混白, accent 60%, accent 76% 混黑)`。
-  ///
-  /// 浅色模式覆写成 `--surface-2` 底 + 浅投影（app.css:3840-3845，与明暗
-  /// 三段选择 `.theme-seg__item[aria-pressed]` 是同一条规则）。
+  /// `.panel__tab[aria-selected="true"]` 的三段色（app.css:1595-1599）：
+  /// `accent 40% 混白 → accent（60%）→ accent 76% 混黑`。
+  List<Color> _selectedColors(AppTokens tokens) => [
+    Color.lerp(Colors.white, tokens.accent, 0.4)!,
+    tokens.accent,
+    Color.lerp(Colors.black, tokens.accent, 0.76)!,
+  ];
+
+  /// 选中项的「底」：深色只留 160° 渐变（由 [_TabPillPainter] 按真实盒宽
+  /// 画，见那边的注释），浅色覆写成 `--surface-2` 平涂；两种模式共用同一圈
+  /// accent 投影（app.css:3840-3845，与 `.theme-seg__item[aria-pressed]`
+  /// 是同一条规则）。
   BoxDecoration _selectedDecoration(AppTokens tokens, bool light) {
     return BoxDecoration(
       borderRadius: BorderRadius.circular(999),
-      gradient: light
-          ? null
-          : LinearGradient(
-              begin: cssGradientAxis(160).begin,
-              end: cssGradientAxis(160).end,
-              colors: [
-                Color.lerp(Colors.white, tokens.accent, 0.4)!,
-                tokens.accent,
-                Color.lerp(Colors.black, tokens.accent, 0.76)!,
-              ],
-              stops: const [0, 0.6, 1],
-            ),
       color: light ? tokens.surface2 : null,
       boxShadow: [
         light
@@ -490,40 +558,85 @@ class _TabButtonState extends State<_TabButton> {
           hoverColor: Colors.transparent,
           child: Container(
             height: 30,
-            padding: const EdgeInsets.symmetric(horizontal: 13),
-            alignment: Alignment.center,
             decoration: decoration,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: ink,
-                  ),
+            // 渐变必须铺满整颗胶囊（含左右 13 的内边距），所以画在
+            // CustomPaint 上、内容再叠在它里面。
+            child: CustomPaint(
+              painter: widget.selected && !light
+                  ? _TabPillPainter(colors: _selectedColors(tokens))
+                  : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 13),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: ink,
+                      ),
+                    ),
+                    // `.panel__tab-count`：10.5 / 等宽数字 / 0.72 透明
+                    const SizedBox(width: 6),
+                    Text(
+                      '${widget.count}',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: ink.withValues(alpha: 0.72),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
-                // `.panel__tab-count`：10.5 / 等宽数字 / 0.72 透明
-                const SizedBox(width: 6),
-                Text(
-                  '${widget.count}',
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: ink.withValues(alpha: 0.72),
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// 选中 tab 的 160° 渐变底。
+///
+/// 为什么不能直接给 Container 一个 `LinearGradient`：CSS 的渐变线过盒心、
+/// 长度是盒子在该方向上的投影（88×30 的胶囊约 58px），端点常落在盒外；
+/// Flutter 的 `Alignment` 端点则被**解到盒内**（±1 = 盒子边），等于把渐变
+/// 线压短成「左上→右下」的对角线，左端出现一大片惨白、右端提前压黑 ——
+/// 正是用户截图里「选中的胶囊一半发白、跟 Web 的实心绿不一样」的来路。
+/// [cssLinearGradientPoints] 按真实尺寸算端点，这里只负责照着画。
+class _TabPillPainter extends CustomPainter {
+  const _TabPillPainter({required this.colors});
+
+  final List<Color> colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final points = cssLinearGradientPoints(size, 160);
+    final paint = Paint()
+      ..shader = ui.Gradient.linear(points.start, points.end, colors, const [
+        0,
+        0.6,
+        1,
+      ]);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Offset.zero & size,
+        Radius.circular(size.height / 2),
+      ),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TabPillPainter oldDelegate) =>
+      !listEquals(oldDelegate.colors, colors);
 }
 
 /// 收起按钮（弹层里才有）：视觉 28，语义文案固定「收起播放列表」。
@@ -555,6 +668,31 @@ class _CloseButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 搜索框的放大镜：React `App.tsx` 的 `SearchIcon` —— viewBox 24×24、
+/// 描边 1.9、圆端，圆 `cx=10.8 cy=10.8 r=6.3` + 手柄 (15.5,15.5)→(20,20)。
+/// `.panel__search-icon .icon` 是 15×15，与 Flutter 这颗同尺寸。
+class _SearchGlyphPainter extends CustomPainter {
+  const _SearchGlyphPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9 * s
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(Offset(10.8 * s, 10.8 * s), 6.3 * s, stroke);
+    canvas.drawLine(Offset(15.5 * s, 15.5 * s), Offset(20 * s, 20 * s), stroke);
+  }
+
+  @override
+  bool shouldRepaint(_SearchGlyphPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 /// 搜索框：36 高胶囊，聚焦时描边转 `accentLine`；清空按钮只在有输入时出现。
@@ -595,10 +733,21 @@ class _SearchBoxState extends State<_SearchBox> {
         border: Border.all(
           color: _focus.hasFocus ? tokens.accentLine : tokens.border,
         ),
+        // `.panel__search { background: var(--tint-1) }`，
+        // `:focus-within { background: var(--tint-2) }`（app.css:1633-1651）。
+        // 这里之前压根没铺底色，搜索框跟面板同色，双端并排一眼就能看出来。
+        // `--tint-2` 在 token 表里叫 [AppTokens.border]。
+        color: _focus.hasFocus ? tokens.border : tokens.tint1,
       ),
       child: Row(
         children: [
-          Icon(Icons.search, size: 15, color: tokens.textFaint),
+          SizedBox(
+            width: 15,
+            height: 15,
+            child: CustomPaint(
+              painter: _SearchGlyphPainter(color: tokens.textFaint),
+            ),
+          ),
           const SizedBox(width: 8),
           Expanded(
             // 读屏名固定「搜索歌名」：占位文字用自绘的 hint（`ExcludeSemantics`
@@ -612,17 +761,37 @@ class _SearchBoxState extends State<_SearchBox> {
                 focusNode: _focus,
                 cursorColor: tokens.accent,
                 textAlignVertical: TextAlignVertical.center,
-                style: TextStyle(fontSize: 12.5, color: tokens.text),
+                // 主题的 `bodyLarge` 带 `height`（≈1.5）：Flutter 默认把多出来的
+                // 行距全加在基线上方，字就被压到盒子中线下面约 4px，放大镜反而
+                // 显得高半头（2026-11-28 用户截图）。`height: 1` + 强制 strut
+                // 把这一行收成字号本身，居中之后与 React 的 input 对齐。
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1,
+                  leadingDistribution: TextLeadingDistribution.even,
+                  color: tokens.text,
+                ),
+                strutStyle: const StrutStyle(
+                  fontSize: 12.5,
+                  height: 1,
+                  leadingDistribution: TextLeadingDistribution.even,
+                  forceStrutHeight: true,
+                ),
                 // 输入即时回显；生效值（过滤）由 LibraryState 防抖 200ms
                 onChanged: (value) => library.keyword = value,
                 decoration: InputDecoration(
                   hint: ExcludeSemantics(
                     child: Text(
                       '搜索歌名',
-                      style: TextStyle(fontSize: 12.5, color: tokens.textFaint),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1,
+                        leadingDistribution: TextLeadingDistribution.even,
+                        color: tokens.textFaint,
+                      ),
                     ),
                   ),
-                  isDense: true,
+                  isCollapsed: true,
                   border: InputBorder.none,
                   contentPadding: EdgeInsets.zero,
                 ),
@@ -663,9 +832,10 @@ class _StatsRow extends StatelessWidget {
     final text = library.effectiveKeyword.isEmpty
         ? '$total 首 · 总时长 ${formatTotal(library.totalSeconds.toDouble())}'
         : '找到 ${library.filteredTracks.length} 首 · 共 $total 首';
-    // 固定行高：列表再长也只让列表滚，别把统计行按比例挤扁裁字
+    // 固定行高：列表再长也只让列表滚，别把统计行按比例挤扁裁字。
+    // 下边距是面板 gap 10（`.panel { gap: 10px }`）：统计行与列表之间也是 10。
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Text(
         text,
         maxLines: 1,

@@ -23,6 +23,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../core/platform_files.dart';
+import '../theme/fallback_fonts.dart';
+
 /// FNV-1a 32 位哈希（generated-cover.js:23-30）。
 ///
 /// 初值 `0x811C9DC5`，每轮 `value ^= codeUnit`、`value = (value *
@@ -355,7 +358,13 @@ class GeneratedCoverPainter extends CustomPainter {
           letterSpacing: letterSpacing,
           color: color,
           fontFamily: 'sans-serif',
-          fontFamilyFallback: const [
+          // Web 上没有系统字体，先把随包中文子集排在前面，
+          // 免得为了封面上的中文去 fonts.gstatic.com 拉 Noto。
+          fontFamilyFallback: <String>[
+            if (platformIsWeb) 'LightSans',
+            // Web：韩文歌名 / 歌手也别落到引擎兜底（谚文子集，启动时注册，
+            // 见 theme/fallback_fonts.dart）。
+            if (platformIsWeb) kKoreanFallbackFamily,
             'Microsoft YaHei',
             'Noto Sans SC',
             'PingFang SC',

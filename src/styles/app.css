@@ -61,18 +61,19 @@
   /* 播放卡卡面 alpha 的缩放系数：1 = 主题原样，0 = 完全透出页面底色。
      由「播放卡透明度」滑杆写进 <html>，只作用于 .player */
   --glass-level: 1;
-  /* 毛玻璃强度（0 = 普通卡面，1 = 全磨砂）：雾面 / 颗粒 / 模糊封面色雾都按它缩放 */
+  /* 毛玻璃强度（0 = 普通卡面，1 = 全磨砂）：雾面 / 模糊封面色雾都按它缩放 */
   --frost-level: 0;
-  /* 磨砂玻璃膜：乳白雾面 + 左上高光 + 右下主题色晕染 + 细颗粒 */
-  --frost-sheen-a: rgb(255 255 255 / 0.1);
-  --frost-sheen-b: rgb(255 255 255 / 0.03);
-  --frost-bloom: rgb(255 255 255 / 0.18);
-  --frost-tint: rgb(var(--accent-rgb) / 0.1);
-  /* 玻璃后面垫的模糊封面：深色主题压暗 + 深色薄纱，免得亮封面把白歌词冲掉 */
-  --frost-cover-opacity: 0.5;
-  --frost-cover-filter: blur(44px) saturate(1.6) brightness(0.7);
-  --frost-veil: linear-gradient(160deg, rgb(8 10 15 / 0.32), rgb(8 10 15 / 0.14));
-  --frost-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  /* 磨砂玻璃膜：乳白雾面 + 左上高光 + 右下主题色晕染（无颗粒，背景要干净） */
+  --frost-sheen-a: rgb(255 255 255 / 0.06);
+  --frost-sheen-b: rgb(255 255 255 / 0.015);
+  --frost-bloom: rgb(255 255 255 / 0.08);
+  --frost-tint: rgb(var(--accent-rgb) / 0.04);
+  /* 玻璃后面垫的模糊封面：深色主题压暗 + 深色薄纱，免得亮封面把白歌词冲掉。
+     不透明铺满，背景只吃封面这一种色相，不再和页面底色混成灰绿/灰褐的脏色；
+     模糊拉大、饱和收小，糊成一片干净的色雾 */
+  --frost-cover-opacity: 1;
+  --frost-cover-filter: blur(64px) saturate(1.06) brightness(0.68);
+  --frost-veil: linear-gradient(160deg, rgb(8 10 15 / 0.34), rgb(8 10 15 / 0.16));
   --panel-a: #121924;
   --panel-b: #0a0e14;
   --sheet-a: #0d1219;
@@ -177,15 +178,15 @@
   /* 卡面留一点透明度：背景对角渐变能透上来，整页是同一块色，不是白卡盖住背景 */
   --card-a: rgba(255, 255, 255, 0.84);
   --card-b: rgba(248, 251, 254, 0.9);
-  /* 白底上的磨砂膜用更亮的乳白雾面，晕染色也补一点 */
-  --frost-sheen-a: rgb(255 255 255 / 0.55);
-  --frost-sheen-b: rgb(255 255 255 / 0.16);
-  --frost-bloom: rgb(255 255 255 / 0.6);
-  --frost-tint: rgb(var(--accent-rgb) / 0.12);
-  /* 浅色主题要提亮，深色封面糊上来才不会把正文压暗 */
-  --frost-cover-opacity: 0.45;
-  --frost-cover-filter: blur(44px) saturate(1.4) brightness(1.35);
-  --frost-veil: linear-gradient(160deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.06));
+  /* 白底上的磨砂膜用更亮的乳白雾面，晕染色也补一点（无颗粒） */
+  --frost-sheen-a: rgb(255 255 255 / 0.3);
+  --frost-sheen-b: rgb(255 255 255 / 0.07);
+  --frost-bloom: rgb(255 255 255 / 0.3);
+  --frost-tint: rgb(var(--accent-rgb) / 0.05);
+  /* 浅色主题要提亮，深色封面糊上来才不会把正文压暗；同样铺满只留封面色相 */
+  --frost-cover-opacity: 0.9;
+  --frost-cover-filter: blur(64px) saturate(1.12) brightness(1.24);
+  --frost-veil: linear-gradient(160deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.03));
   --panel-a: #ffffff;
   --panel-b: #f7fafd;
   --sheet-a: #ffffff;
@@ -224,11 +225,11 @@
 /* 手机上玻璃层按卡片宽度缩小模糊半径：观感接近，移动 GPU / 老浏览器更稳 */
 @media (max-width: 899px) {
   :root {
-    --frost-cover-filter: blur(30px) saturate(1.6) brightness(0.7);
+    --frost-cover-filter: blur(40px) saturate(1.06) brightness(0.68);
   }
 
   :root[data-mode="light"] {
-    --frost-cover-filter: blur(30px) saturate(1.4) brightness(1.35);
+    --frost-cover-filter: blur(40px) saturate(1.12) brightness(1.24);
   }
 }
 
@@ -344,6 +345,42 @@
 }
 
 /* --------------------------------------------------------------------------
+   暗色阅读层：歌名 / 歌手 / 专辑、顶栏动作一律纯白；歌词单独用下面的柔白。
+   只覆盖这几处，不改 --text / --text-dim / --text-faint 表 ——
+   专辑名、列表副标题、时间码等次要文字仍保留原来的灰阶层次。
+   -------------------------------------------------------------------------- */
+:root[data-mode="dark"] .stage__title,
+:root[data-mode="dark"] .lyrics-page__title,
+:root[data-mode="dark"] .stage__artist,
+:root[data-mode="dark"] .stage__album,
+:root[data-mode="dark"] .lyrics-page__artist,
+:root[data-mode="dark"] .app__actions .btn,
+:root[data-mode="dark"] .app__actions .btn:hover,
+:root[data-mode="dark"] .app__actions .app__sleep .icon,
+:root[data-mode="dark"] .app__actions .app__radio .icon,
+:root[data-mode="dark"] .wave-style__trigger,
+:root[data-mode="dark"] .wave-style__trigger:hover {
+  color: #fff;
+}
+
+/* 歌词：暗色里所有未高亮的行统一成一档柔白（不区分唱过 / 没唱过），
+   不再给唱过的行压暗；当前行仍吃 --lyric-hl，只保留「高亮 / 未高亮」两层。 */
+:root[data-mode="dark"] .lyrics__line:not(.is-active) {
+  color: #d6e0e9;
+  opacity: 1;
+}
+
+:root[data-mode="dark"] .lyrics__line:not(.is-active) .lyrics__text:hover {
+  color: #d6e0e9;
+}
+
+/* 歌词来源 / 加载状态行：暗色也统一成歌词那一档柔白，不再走 --text-faint。 */
+:root[data-mode="dark"] .stage__lyrics-status,
+:root[data-mode="dark"] .lyrics-page__status {
+  color: #d6e0e9;
+}
+
+/* --------------------------------------------------------------------------
    2. 基础重置
    -------------------------------------------------------------------------- */
 *,
@@ -432,6 +469,60 @@ h2 {
   min-width: 0;
 }
 
+/* ---- 页面切换层（音乐 ⇄ 电台 / 休眠）----
+   两个槽位常驻，空槽只是个高度 0 的 div，所以页面换到哪一侧都不重新挂载。
+   不在过渡时这层就是普通的一页；过渡中的那一层绝对定位贴住文档左上角，
+   clip-path 由 state/page-swap.tsx 里的动画实时写进 style —— 这里不写 clip，
+   免得和 keyframe 打架。刻意不给 .page-swap 加 position: relative：那会把页面
+   里那些绝对定位的装饰件换一个包含块，贴在视口原点反而是它们原来的样子。 */
+.page-swap.is-swapping {
+  /* 动画期间谁都不该被点到，尤其是下面那层正在退场的老页面 */
+  pointer-events: none;
+}
+
+/* 过渡里两层都钉在视口上（固定定位，不跟文档滚），并且各自铺上一层「页面底」：
+   三页本身都是透明的（底色来自 body::before 那面固定渐变），不铺的话正在退场
+   的老页会从新页的空白处透出来 —— 圆形边界扫过去时内容只是叠了一层影子，不像
+   新页把旧页盖住。这层和 body::before 同角度同色，而这一层的盒子恰好是视口
+   那么大，所以**直接用元素自身的背景**就严丝合缝，不必再 background-attachment:
+   fixed —— 那个在「被裁剪的合成层」里会晚一帧才画，动画中途能看见旧页从新页
+   的卡片底下透出来，就是那阵「撕裂感」。 */
+.page-swap.is-swapping .page-swap__layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-image: linear-gradient(135deg, var(--bg-grad-a) 0%, var(--bg-grad-b) 100%);
+}
+
+/* 旧页要停在刚才滚动到的地方：--swap-offset 由 page-swap.tsx 写进来（负的 scrollY）。
+   两层一起钉住之后文档高度是 0、滚动被夹回顶端，不加这个偏移，旧页第一帧就整体
+   往上跳一段 —— 从滚了半屏的电台页返回时最明显。 */
+.page-swap.is-swapping .page-swap__layer > * {
+  margin-top: var(--swap-offset, 0px);
+}
+
+/* 过渡里把毛玻璃关掉。这两层自己已铺了不透明的底，玻璃模糊的是一面纯渐变，
+   看不清任何差别；留着反而每帧都要按新的裁剪边重算整屏的 backdrop，又贵又容易
+   在边上闪出下层页的内容。 */
+.page-swap.is-swapping .page-swap__layer,
+.page-swap.is-swapping .page-swap__layer * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.page-swap__layer--reveal {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  /* 压住页面里各弹层的层级（抽屉 80 / 轻提示 80）；只在这 0.5 秒里存在 */
+  z-index: 90;
+  will-change: clip-path;
+}
+
 /* 曲目区 / 歌词页 + 控制区合在一张卡里：卡片只留一套圆角、边框与玻璃底，
    内部的 stage / transport 不再各带一套卡片外观（否则中间会多出一道缝） */
 .player {
@@ -456,14 +547,14 @@ h2 {
     var(--shadow-card),
     inset 0 1px 0 rgb(255 255 255 / calc(var(--frost-level) * 0.22));
   -webkit-backdrop-filter:
-    blur(calc(16px + var(--frost-level) * 26px))
-    saturate(calc(100% + var(--frost-level) * 65%));
+    blur(calc(16px + var(--frost-level) * 34px))
+    saturate(calc(100% + var(--frost-level) * 20%));
   backdrop-filter:
-    blur(calc(16px + var(--frost-level) * 26px))
-    saturate(calc(100% + var(--frost-level) * 65%));
+    blur(calc(16px + var(--frost-level) * 34px))
+    saturate(calc(100% + var(--frost-level) * 20%));
 }
 
-/* 磨砂膜：雾面白 + 细颗粒 + 左上高光 + 右下一点主题色晕染。
+/* 磨砂膜：雾面白 + 左上高光 + 右下一点主题色晕染（无颗粒）。
    浓度跟着「磨砂」滑杆长；z-index -1 让它压在卡面背景之上、内容之下。
    播放卡与播放列表卡共用同一套 */
 .player::before,
@@ -479,12 +570,11 @@ h2 {
     linear-gradient(150deg, var(--frost-sheen-a), var(--frost-sheen-b) 58%, transparent),
     var(--frost-veil),
     radial-gradient(120% 90% at 16% 0%, var(--frost-bloom), transparent 62%),
-    radial-gradient(90% 80% at 100% 100%, var(--frost-tint), transparent 64%),
-    var(--frost-noise);
-  background-size: auto, auto, auto, auto, 160px 160px;
+    radial-gradient(90% 80% at 100% 100%, var(--frost-tint), transparent 64%);
+  background-size: auto, auto, auto, auto;
 }
 
-/* 玻璃后面的内容：当前封面糊成一片色雾，再由上面的雾面 / 颗粒罩住。
+/* 玻璃后面的内容：当前封面糊成一片色雾，再由上面的雾面罩住。
    没有它，卡面背后只有一条平滑渐变，模糊 / 磨砂根本看不出来 */
 .glass-frost {
   position: absolute;
@@ -501,9 +591,9 @@ h2 {
    图片直接走 src，data / blob / http 三种封面都只当普通图片加载 */
 .glass-frost img {
   position: absolute;
-  inset: -12%;
-  width: 124%;
-  height: 124%;
+  inset: -16%;
+  width: 132%;
+  height: 132%;
   max-width: none;
   object-fit: cover;
   object-position: center;
@@ -866,7 +956,8 @@ h2 {
     inset 0 0 0 1px var(--vinyl-hi),
     inset 0 0 38px var(--vinyl-low);
   /* 与封面同一条动画、同一个时长 → 同一相位。暂停时**不摘掉动画**，只把播放状态
-     冻住（和 .stage__cover 同一套语义）。 */
+     冻住（和 .stage__cover 同一套语义）；换曲目时由 App.tsx 的 Stage 把这条
+     动画的 currentTime 拨回 0 —— 新唱片从 12 点方向重新转起。 */
   animation: cover-rotate var(--cover-spin-duration) linear infinite;
   animation-play-state: paused;
 }
@@ -1045,7 +1136,8 @@ h2 {
   transform-origin: center;
   will-change: transform;
   /* 播放时整圈缓慢顺时针转。暂停时**不摘掉动画**，只把播放状态冻住：
-     封面停在当前角度，恢复播放接着转，而不是跳回 0deg 重新开始 */
+     封面停在当前角度，恢复播放接着转，而不是跳回 0deg 重新开始；
+     换曲目时 App.tsx 的 Stage 会把 currentTime 拨回 0deg（换唱片从头转）。 */
   animation: cover-rotate var(--cover-spin-duration) linear infinite;
   animation-play-state: paused;
 }
@@ -1198,6 +1290,16 @@ body.is-lyrics-page .transport {
 
 .transport__lyric-row .wave-style {
   margin-left: auto;
+}
+
+/* 桌面档这一行的高度只由 T / 水滴那两颗 26px 图标决定。下拉原先按页头规格是
+   36px，挪进来后若照旧撑高整行，图标会被挤上去 5px、控制条整体也长高 10px
+   —— 这里把触发按钮压回 26px，与两颗按钮同一个中线、行高不变。
+   窄屏（<900）那行本来就是被 36 的下拉撑着的，保持原样，别顺手改掉。 */
+@media (min-width: 900px) {
+  .transport__lyric-row .wave-style__trigger {
+    min-height: 26px;
+  }
 }
 
 .transport__lyric-row .wave-style__panel {
@@ -1487,11 +1589,11 @@ body.is-lyrics-page .lyrics-page__art .lyrics-page__wave {
     var(--shadow-card),
     inset 0 1px 0 rgb(255 255 255 / calc(var(--frost-level) * 0.22));
   -webkit-backdrop-filter:
-    blur(calc(16px + var(--frost-level) * 26px))
-    saturate(calc(100% + var(--frost-level) * 65%));
+    blur(calc(16px + var(--frost-level) * 34px))
+    saturate(calc(100% + var(--frost-level) * 20%));
   backdrop-filter:
-    blur(calc(16px + var(--frost-level) * 26px))
-    saturate(calc(100% + var(--frost-level) * 65%));
+    blur(calc(16px + var(--frost-level) * 34px))
+    saturate(calc(100% + var(--frost-level) * 20%));
 }
 
 .panel__head {
@@ -2073,6 +2175,52 @@ body.is-sheet-open {
   background-color: var(--scroll-thumb);
 }
 
+/* 页面级（window）滚动条：电台 / 休眠两页滚动的是文档本身。
+   系统那根常驻灰条（Windows 上还带上下箭头）在深色界面上很扎眼，所以整根藏掉，
+   右缘由 <PageScrollbar> 画一条 4px 浮条：滚动时才浮现、停手 900ms 收回，可按住拖。
+   为什么不用 ::-webkit-scrollbar：Chrome 121+ 一旦接管了滚动条颜色就忽略伪元素，
+   各浏览器表现不一，自定义 DOM 才能保证细、圆、只在动的时候出现。 */
+html {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.page-scrollbar {
+  position: fixed;
+  top: 8px;
+  right: 0;
+  bottom: 8px;
+  z-index: 40;
+  width: 14px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.page-scrollbar.is-active {
+  pointer-events: auto;
+}
+
+.page-scrollbar__thumb {
+  position: absolute;
+  top: 0;
+  left: 5px;
+  width: 4px;
+  border-radius: 999px;
+  background: var(--scroll-thumb);
+  will-change: transform;
+  transition: background-color 0.18s var(--ease), width 0.18s var(--ease), left 0.18s var(--ease);
+}
+
+.page-scrollbar:hover .page-scrollbar__thumb {
+  left: 4px;
+  width: 6px;
+  background: var(--ring-soft);
+}
+
 /* 歌词区不出现滚动条：紧凑版和完整页都不显示（手动滑动也不显示），
    播放列表 / 最近播放仍然保留「滚动时浮现」的行为 */
 .lyrics {
@@ -2252,7 +2400,7 @@ body.is-sheet-open {
   cursor: pointer;
 }
 
-/* 头部整行不参与翻转（歌名 / 工具按钮 / 波形下拉那一带，见 JSX 的排除名单），
+/* 头部整行不参与翻转（歌名 / 「双语」那一带，见 JSX 的排除名单），
    光标也给回默认箭头 */
 .lyrics-page .lyrics-page__head,
 .lyrics-page .lyrics__line,
@@ -2505,10 +2653,6 @@ body.is-sheet-open {
   flex: 0 0 auto;
   align-items: center;
   gap: 8px;
-}
-
-.lyrics-page__head .wave-style {
-  margin-left: auto;
 }
 
 /* 歌名 + 「双语」：标题占剩余宽度并省略，按钮不缩 */
@@ -2976,90 +3120,10 @@ body.is-sheet-open {
   box-shadow: 0 0 0 4px rgb(var(--accent-rgb) / 0.35);
 }
 
-/* 睡眠定时器：与「T」「水滴」同规格的 26px 命中区，同样**只留图标**。
-   倒计时跑着时不再撑成药丸、也不上底色，只是把剩余 mm:ss 跟在图标后面
-   （左右各 6px 内边距，让图标与另外两颗 26px 盒子里的图标对齐）。 */
-.sleep-timer {
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.sleep-timer__trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  color: var(--accent-light);
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  cursor: pointer;
-  transition:
-    color 0.18s var(--ease),
-    width 0.18s var(--ease);
-}
-
-.sleep-timer__icon {
-  width: 17px;
-  height: 17px;
-  flex: 0 0 auto;
-}
-
-/* 运行中：宽度跟着内容走，把剩余时间写在图标右边（没有壳，所以不需要底色） */
-.sleep-timer__trigger.is-running {
-  width: auto;
-  padding: 0 6px;
-}
-
-.sleep-timer__time {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.2px;
-  color: var(--accent-light);
-}
-
-/* 最后一分钟：换个颜色提醒一下（图标走 currentColor，和时间一起变） */
-.sleep-timer__trigger.is-ending {
-  color: var(--danger-ink);
-}
-
-.sleep-timer__trigger.is-ending .sleep-timer__time {
-  color: var(--danger-ink);
-}
-
-.sleep-timer__trigger:focus-visible {
-  outline: 2px solid var(--accent-light);
-  outline-offset: 2px;
-}
-
-/* 面板与「T」的色板、毛玻璃那条同底。落位由组件按触发按钮的实时位置写进
-   style（面板挂在 body 上，不再受控制条/歌词页的层级影响），这里只管外观。 */
-.sleep-timer__panel {
-  position: fixed;
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  /* 比原来的 216 略宽：滑杆 + 「X 小时 Y 分钟」读数需要横向空间 */
-  width: 244px;
-  padding: 11px 13px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  /* 底色先铺一层不透明的主题面，再叠渐变：
-     面板底下可能正好压着歌词、卡片边框、分隔竖线，不能透出任何一条 */
-  background-color: var(--panel-a);
-  background-image: linear-gradient(180deg, var(--panel-a) 0%, var(--panel-b) 100%);
-  /* 自成层：面板内部的强调色阴影、圆角裁切都只在这个层里算 */
-  isolation: isolate;
-  box-shadow: var(--shadow-pop);
-  animation: wave-style-in 0.16s var(--ease) both;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
+/* 睡眠定时器原先那颗 26px 的闹钟小按钮（控制条 / 音乐页顶栏 / 电台页头 / 休眠页头）
+   2026-11-29 起全部收进「更多」菜单的二级抽屉，按钮本体与那块 244px 浮层
+   （`.sleep-timer__trigger` / `.sleep-timer__time` / `.sleep-timer__panel`）一并删除。
+   下面从 `.sleep-timer__running` 起是抽屉里的表单样式，仍然在用。 */
 
 .sleep-timer__running {
   display: flex;
@@ -3246,6 +3310,28 @@ body.is-sheet-open {
   outline-offset: 2px;
 }
 
+/* 「更多」二级抽屉里的表单卡：卡面与 `.menu-row` 一族同源（`--tint-1` 底 +
+   1px `--border` + 14 圆角 + 14 内边距），里面还是同一套 `.sleep-timer__*` 控件。
+   抽屉正文比 244 浮层宽一档，开始按钮就撑满整行（40 高）而不是按钮自带的小尺寸。 */
+.sleep-timer__card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--tint-1);
+}
+
+.sleep-timer__card .sleep-timer__start {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 10px;
+}
+
 /* --------------------------------------------------------------------------
    抽屉：从右边缘滑进滑出（菜单 / 换肤共用）
    -------------------------------------------------------------------------- */
@@ -3340,9 +3426,6 @@ body.is-sheet-open {
 }
 
 .drawer__title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   margin: 0;
   font-size: 16px;
   font-weight: 650;
@@ -3350,18 +3433,8 @@ body.is-sheet-open {
   color: var(--text);
 }
 
-/* 标题前的小亮点点题，和顶栏 logo、唱臂轴心同一颗强调色 */
-.drawer__title::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 10px rgb(var(--accent-rgb) / 0.85);
-}
-
 .drawer__hint {
-  margin: 4px 0 0 14px;
+  margin: 4px 0 0;
   font-size: 12px;
   color: var(--text-faint);
 }
@@ -3616,6 +3689,17 @@ body.is-sheet-open {
   font-weight: 550;
 }
 
+/* 「睡眠定时器」行尾的倒计时：等宽数字，mm:ss 每秒跳动时行宽不抖。
+   margin-left:auto 把它顶到行尾（二级入口的 34px 右内边距留给箭头）。 */
+.menu-row__value {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
 .menu-row--danger {
   color: var(--danger);
 }
@@ -3648,6 +3732,58 @@ body.is-sheet-open {
   transform: translateY(-60%) rotate(45deg);
 }
 
+/* --------------------------------------------------------------------------
+   「页面切换动画」开关行：整行可点，右侧一枚 36×20 的开关
+   规格与 Flutter 端 `MenuToggleRow` / `_MiniSwitch` 逐像素对齐：
+   36×20、圆角 999、1px 描边、14px 圆钮、钮离边 3px（关）/ 19px（开）
+   -------------------------------------------------------------------------- */
+.menu-row--switch {
+  justify-content: flex-start;
+}
+
+/* 行内的 :active 缩放别套到开关上：点的是开关，缩的是整行，手感会飘 */
+.menu-row--switch:active {
+  transform: none;
+}
+
+.menu-row__switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 20px;
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  /* 关态轨道取 --tint-1（与 Flutter 的 tokens.tint1 同值），比 --tint-2 更淡：空轨不该比旁边那 1px 描边还重 */
+  background: var(--tint-1);
+  transition:
+    background-color 0.18s var(--ease),
+    border-color 0.18s var(--ease);
+}
+
+.menu-row--switch[aria-checked="true"] .menu-row__switch {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.menu-row__knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  transition:
+    transform 0.18s var(--ease),
+    background-color 0.18s var(--ease);
+}
+
+.menu-row--switch[aria-checked="true"] .menu-row__knob {
+  background: var(--accent);
+  transform: translateX(16px);
+}
+
 /* 右栏封面可点开放大：按钮不参与视觉，只负责热区与键盘可达 */
 .lyrics-page__art-btn {
   display: block;
@@ -3658,11 +3794,6 @@ body.is-sheet-open {
   border-radius: var(--radius-xl);
   background: none;
   cursor: zoom-in;
-}
-
-/* 唱片态：按钮本身是圆的（唱盘外形），高度随宽度 1:1 */
-.lyrics-page__art.is-disc .lyrics-page__art-btn {
-  border-radius: 50%;
 }
 
 /* hover 提示用「亮一圈」而不是位移：位移会把 600px 源图按新的设备像素边界重栅格化，
@@ -3698,103 +3829,6 @@ body.is-sheet-open {
 }
 
 /* --------------------------------------------------------------------------
-   详情页右栏封面的「唱片外观」（点歌词空白处切换，再点切回方图）。
-   直接复用简约模式那套黑胶 + 唱臂：盘面纹路、固定反光、播放时落针，
-   连动画与相位都是同一套（`.stage__vinyl*` / `.stage__tonearm` 的规则）。
-   这里只负责把它塞进右栏尺寸，并补上「方形 → 圆形」的过渡。
-   -------------------------------------------------------------------------- */
-.lyrics-page__disc {
-  /* 中央标签位的直径（占盘面百分比）：与首页 .stage__cover-wrap 一致用 62%。
-     这是「能看清封面」和「还看得出是黑胶」的平衡点 —— 再小封面就只剩一块色斑了。 */
-  --vinyl-label: 62%;
-  position: relative;
-  display: block;
-  /* 盘面是正圆：宽度吃满右栏，高度用 aspect-ratio 定 */
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  padding: 0;
-  border: none;
-  background: none;
-  border-radius: 50%;
-}
-
-/* 盘面铺满这个正方形 */
-.lyrics-page__disc .stage__vinyl,
-.lyrics-page__disc .stage__vinyl-disc,
-.lyrics-page__disc .stage__tonearm {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-}
-
-/* 转：与 Stage 同一条 cover-rotate、同一个时长 → 同一相位 */
-.lyrics-page__disc .stage__vinyl-disc.is-spinning {
-  animation-play-state: running;
-}
-
-/* 唱臂：与 Stage 完全同一条过渡曲线（播放落针 -17°，暂停摆到 -45°）。
-   支点必须在盘面的 97% 3% 处，所以显式写成和盘面同尺寸的绝对定位框，
-   不能再被 svg 的固有比例撑开。 */
-.lyrics-page__disc .stage__tonearm {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  z-index: 2;
-  overflow: visible;
-  border-radius: 0;
-  transform-origin: 97% 3%;
-  transform: rotate(-45deg);
-  transition:
-    transform 0.75s cubic-bezier(0.34, 1.56, 0.64, 1),
-    filter 0.65s var(--ease);
-  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6));
-}
-
-/* 唱臂里的 svg 撑满这个框（viewBox 100×100 自带比例） */
-.lyrics-page__disc .stage__tonearm > svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.lyrics-page__disc.is-playing .stage__tonearm {
-  transform: rotate(-17deg);
-  filter:
-    drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6))
-    drop-shadow(0 0 5px rgb(var(--accent-rgb) / 0.18));
-}
-
-/* 中央标签位：封面缩成圆形（黑胶中间那块纸标签），跟着盘面一起转。
-   用 flex 居中而不是 top/left + translate(-50%,-50%)：
-   translate 会和旋转动画的 transform 打架（动画覆盖掉位移，标签就跑到角上）。 */
-.lyrics-page__disc-label {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: var(--vinyl-label);
-  height: var(--vinyl-label);
-  max-width: none;
-  max-height: none;
-  border-radius: 50%;
-  object-fit: cover;
-  /* 与盘面同一条动画 → 同一相位，标签不会相对唱片打滑 */
-  animation: cover-rotate var(--cover-spin-duration) linear infinite;
-  animation-play-state: paused;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.13);
-}
-
-.lyrics-page__disc.is-playing .lyrics-page__disc-label {
-  animation-play-state: running;
-}
-
-/* --------------------------------------------------------------------------
    详情页歌词的排印：按「读」而不是「预览」来调
    - 字号 17px、行高 1.75：中文歌词在 14px/1.55 下偏挤，长句会连成一团
    - 阅读宽度收到 560px：650px 宽的行末目光回扫距离太长
@@ -3821,6 +3855,12 @@ body.is-sheet-open {
 /* 当前行的高亮（颜色 / 加粗）见 .lyrics__line.is-active，两处共用；这里只管歌词页的字号与压暗 */
 .lyrics-page .lyrics--full .lyrics__line.is-past {
   opacity: var(--past-opacity-page, 0.5);
+}
+
+/* 暗色歌词页：唱过的行同样不能压暗，和未唱行保持一档柔白（盖掉上面的 0.5） */
+:root[data-mode="dark"] .lyrics-page .lyrics--full .lyrics__line.is-past {
+  color: #d6e0e9;
+  opacity: 1;
 }
 
 .lyrics-page .lyrics--full .lyrics__trans {
@@ -4785,8 +4825,9 @@ body.is-lightbox-open {
 /* 小屏（<900px）：顶栏不再单独占一行。
    左侧品牌（logo + 名称）整块去掉，右侧那组动作按钮（沉浸/简约 + 更多）改成
    浮在播放卡右上角的角标 —— 卡片自己顶上就是一条留白，按钮贴进去正好不挡内容。
-   注意：只在「简约模式」（非 .is-lyrics-page）这么做；歌词页右上角有
-   波形样式下拉，浮上去会压住它，所以仍是正常的顶栏行。 */
+   两页同一条规则：歌词页右上角原先那颗波形样式下拉 2026-11-30 起已挪进控制条
+   的工具行，页头只剩歌名 / 艺人，不再有控件会被这排角标压住（页头仍按这排
+   的实际宽度让位，见下方 `body.is-lyrics-page .lyrics-page__head`）。 */
 @media (max-width: 899px) {
   /* 绝对定位的顶栏要以整页为参照，才能量到卡片的右上角 */
   .app {
@@ -4836,15 +4877,19 @@ body.is-lightbox-open {
 
   /* 模式切换按钮在小屏上整个拿掉：简约模式点曲目区就能进歌词页，歌词页点空白
      处就能退回来（.stage 的 app:open-lyrics-page / onBlankClick），这颗按钮
-     在小屏是重复的。小屏顶栏只剩「更多」。 */
+     在小屏是重复的。小屏顶栏只剩「助眠 / 电台 / 更多」三颗图标。 */
   .app__mode {
     display: none;
   }
 
-  /* 「更多」浮在页头右侧，页头得让出它的宽度（32px 按钮 + 8px 间隙 + 2px 余量），
-     长歌名才会在按钮左边省略，而不是一直钻到按钮底下（窄屏 390 上尤其明显） */
+  /* 页头要让出右上角**整排**浮着的图标：窄屏顶栏是「助眠 / 电台 / 更多」三颗
+     32px 图标、间距 8px（`32 × 3 + 8 × 2 = 112`），顶栏自己右缩进 10px，
+     标题与图标之间再留 8px；卡片本身已让出 12px 内边距，所以页头补
+     `112 + 10 + 8 - 12 = 118`。原来只按「更多」一颗估的 42px，加了助眠 / 电台
+     两颗入口后就短了 76px，长歌名会一路钻到月亮和广播图标底下（窄屏 390 上
+     尤其明显）。歌名本身是 `min-width: 0` + 省略号，扣掉这段就自动在图标左侧收起。 */
   body.is-lyrics-page .lyrics-page__head {
-    padding-right: 42px;
+    padding-right: calc(32px * 3 + 8px * 2 + 10px + 8px - 12px);
   }
 
   /* 顶栏按钮在小屏只留那颗图标：文字去掉，按钮自己的地（底色 / 边框 / 圆角）
@@ -4973,11 +5018,11 @@ body.is-lightbox-open {
       var(--shadow-card),
       inset 0 1px 0 rgb(255 255 255 / calc(var(--frost-level) * 0.22));
     -webkit-backdrop-filter:
-      blur(calc(16px + var(--frost-level) * 26px))
-      saturate(calc(100% + var(--frost-level) * 65%));
+      blur(calc(16px + var(--frost-level) * 34px))
+      saturate(calc(100% + var(--frost-level) * 20%));
     backdrop-filter:
-      blur(calc(16px + var(--frost-level) * 26px))
-      saturate(calc(100% + var(--frost-level) * 65%));
+      blur(calc(16px + var(--frost-level) * 34px))
+      saturate(calc(100% + var(--frost-level) * 20%));
   }
 
   /* 磨砂膜：与 .player / .panel 共用同一套配方（见文件上方 .player::before） */
@@ -4993,9 +5038,8 @@ body.is-lightbox-open {
       linear-gradient(150deg, var(--frost-sheen-a), var(--frost-sheen-b) 58%, transparent),
       var(--frost-veil),
       radial-gradient(120% 90% at 16% 0%, var(--frost-bloom), transparent 62%),
-      radial-gradient(90% 80% at 100% 100%, var(--frost-tint), transparent 64%),
-      var(--frost-noise);
-    background-size: auto, auto, auto, auto, 160px 160px;
+      radial-gradient(90% 80% at 100% 100%, var(--frost-tint), transparent 64%);
+    background-size: auto, auto, auto, auto;
   }
 
   /* 两张子卡只留排版：边框 / 圆角 / 背景 / 阴影 / 磨砂全部剥掉，
@@ -5027,7 +5071,7 @@ body.is-lightbox-open {
     width: auto;
     height: auto;
     border-radius: var(--radius-xl);
-    /* 圆角内裁：糊图放大 124% 后四个角会露出直角 */
+    /* 圆角内裁：糊图放大 132% 后四个角会露出直角 */
     overflow: hidden;
     display: block;
   }
@@ -5180,7 +5224,7 @@ body.is-lightbox-open {
     width: auto;
     height: auto;
     border-radius: var(--radius-xl);
-    /* 圆角内裁：糊图放大 124% 后四个角会露出直角 */
+    /* 圆角内裁：糊图放大 132% 后四个角会露出直角 */
     overflow: hidden;
     display: block;
   }
@@ -5213,6 +5257,15 @@ body.is-lightbox-open {
 @media (min-width: 1680px) {
   .app {
     max-width: 1680px;
+    padding: 28px 32px 32px;
+  }
+
+  /* 电台 / 休眠页在满宽档跟音乐页用同一套外边距（28/32/32）。
+     这两页原先固定 24/28/28 —— 右上角那一排在 1920 上会横竖各差 4px
+     （⋯ 落 1772/26，音乐页是 1768/30），切页时按钮会「抖」一下
+     （2026-11-30 用户报）。900~1679 两档本来就同值，只有这一档要补。 */
+  body.is-radio-page .app,
+  body.is-sleep-page .app {
     padding: 28px 32px 32px;
   }
 
@@ -5289,25 +5342,20 @@ body.is-lightbox-open {
    自动跟着翻，不新增一枚表外颜色）。
    ========================================================================== */
 
-/* ---- 顶栏入口：在「更多」左侧，顶栏里唯一带描边 + 淡渐变底的一颗 ----
-   只靠描边 + 淡渐变底认身份，不落外发光：顶栏是平的一排，投影会把它从其它
-   胶囊里「浮」起来，看着像被点了。
-   字与图标用「更多」同档中性 token、描边与底色保留 accent —— 三页右上角那排
-   按钮的图标在所有尺寸下都不跟随主题色。 */
+/* ---- 顶栏入口：在「更多」左侧 ----
+   顶栏是一排并列的入口，**谁都不单独带色**：电台与助眠、模式切换、更多共用同
+   一套素壳（`--surface` 底 + `--border` 描边，悬停一起落到 `--surface-2`），
+   身份只靠图标与文案区分。从前这颗带 accent 描边 + 淡渐变底，在暗色顶栏里亮
+   出一块，看着像被选中了（用户反馈「电台按钮和其它按钮样式不统一」）。
+   图标同理用「更多」同档中性 token，所有尺寸下都不跟随主题色。 */
 .app__radio {
   color: var(--text);
-  border-color: var(--accent-line);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.18), var(--surface));
+  border-color: var(--border);
+  background: var(--surface);
 }
 
 .app__radio .icon {
   color: var(--text);
-}
-
-.app__radio:hover {
-  color: var(--accent-light);
-  border-color: rgb(var(--accent-rgb) / 0.45);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.26), var(--surface-2));
 }
 
 /* ---- 页面外壳：长列表，要放开桌面那档「锁一屏高」 ---- */
@@ -5388,10 +5436,9 @@ body.is-radio-page .app {
   white-space: nowrap;
 }
 
-/* 右侧一组（睡眠定时器 + 「休眠」互跳 + 「音乐」+「更多」）：整组靠右，组内
-   8px 间距（与音乐页顶栏 `.app__actions` 同档，三页切来切去间距不跳）。闹钟是
-   26px 的透明热区（与音乐页那三颗同规格），在这一行里只借居中，不给壳、不加
-   底色 —— 到点后它会自己撑出「图标 + 剩余 mm:ss」的宽度。 */
+/* 右侧一组（「休眠」互跳 + 「音乐」+「更多」）：整组靠右，组内 8px 间距（与
+   音乐页顶栏 `.app__actions` 同档，三页切来切去间距不跳）。睡眠定时器不在这一组，
+   它在「更多」抽屉里（与音乐页同一个 `SleepTimerDrawer`）。 */
 .radio-head__actions {
   display: flex;
   flex: 0 0 auto;
@@ -5430,40 +5477,27 @@ body.is-radio-page .app {
   height: 16px;
 }
 
-/* 「休眠」这一颗壳保持素色（border + accent 10% 的淡渐变），月亮用「更多」同档
-   中性 token。 */
+/* 「休眠」这一颗壳跟其它顶栏胶囊一样素（`--surface` + `--border`），月亮用
+   「更多」同档中性 token —— 一整排入口不靠底色区分身份（见 `.app__radio`）。 */
 .radio-head__sleep {
   color: var(--text);
   border-color: var(--border);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.10), var(--surface));
+  background: var(--surface);
 }
 
 .radio-head__sleep .icon {
   color: var(--text);
 }
 
-.radio-head__sleep:hover {
-  color: var(--accent-light);
-  border-color: var(--accent-line);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.16), var(--surface-2));
-}
-
-/* 「音乐」回播放器：壳跟「休眠」一样素（border + accent 10% 淡渐变），音符用
-   text-dim。 */
+/* 「音乐」回播放器：壳同「休眠」（`--surface` + `--border`），音符用 text。 */
 .radio-head__back {
   color: var(--text);
   border-color: var(--border);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.10), var(--surface));
+  background: var(--surface);
 }
 
 .radio-head__back .icon {
   color: var(--text);
-}
-
-.radio-head__back:hover {
-  color: var(--accent-light);
-  border-color: var(--accent-line);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.16), var(--surface-2));
 }
 
 /* 右上角「更多」：与「音乐」回退胶囊同一档（36px 高、12.5px 字），
@@ -5730,6 +5764,21 @@ body.is-radio-page .app {
   white-space: nowrap;
 }
 
+/* 台的一句话简介：五类扩到 74 台之后，光靠台名认不出「这台是什么味道」，
+   第三行补一句人话。两行封顶 —— 再长就把压底那块 226 的卡面挤到顶了。 */
+.radio-hero__intro {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin: 8px 0 0;
+  max-width: 94%;
+  font-size: 10.5px;
+  letter-spacing: 0.2px;
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--text) 58%, transparent);
+  overflow: hidden;
+}
+
 .radio-hero__error {
   margin: 6px 0 0;
   font-size: 10.5px;
@@ -5833,13 +5882,24 @@ body.is-radio-page .app {
 .radio-tabs {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 18px;
   margin-top: 18px;
+  /* 扩到五类之后，375 宽的屏放不下五个页签：整条横向滚，两侧不留白。
+     滚动条藏掉（Chrome / Firefox 各一条），TabFlip 的横滑手势不受影响 ——
+     页签这一条自己吃掉的横向手势，不会再传给外面的翻纸。 */
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.radio-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .radio-tabs__btn {
   position: relative;
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: baseline;
   gap: 5px;
   padding: 0 0 9px;
@@ -5889,30 +5949,92 @@ body.is-radio-page .app {
   color: color-mix(in srgb, var(--accent) 80%, transparent);
 }
 
-/* ---- 页签滑动：横向手势归这块（纵向留给页面滚动），换页时台表从滑入方向淡进来 ---- */
-.radio-panel {
+/* ---- 页签横滑（电台 / 休眠共用，见 components/TabSlide.tsx）----
+   页签钉在上面不动，底下的行表整条跟着手指左右平移：往左推，当前页出画、
+   右边那页进来；往右推，左边那页回来。纯平移，没有 3D 侧转、没有纸的明暗
+   —— 像微信里左右滑换一屏。
+
+   两页并排放在**同一条轨道**上，整条一起位移（轨道宽 = 两屏，所以「移出一屏」
+   就是 translateX(50%)）。早先那版是两页各自动，浏览器会把它们提成两张独立
+   图层、各自把原点圆整到设备像素，拖到亚像素位置时接缝处会闪出一条缝。
+   一整条只有一个图层，接缝始终是齐的。 */
+.tab-slide {
   /* 浏览器只接管纵向平移；横向的 pointermove 才会持续送到 React 那边 */
   touch-action: pan-y;
+  /* 滑动时别顺手把行文字选起来 */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
-.radio-panel__page {
+.tab-slide__viewport {
+  position: relative;
   margin-top: 4px;
+  /* 出画的那页必须裁掉，不然会铺到页面左右两侧的留白上 */
+  overflow: hidden;
+  /* 两页行数不一样时（休眠页 6 / 3 / 2 段），高度在切页前后各变一次：
+     起手时涨到两页的较高者，收尾时落到新页自己的高度 —— 走过渡，不硬跳。
+     首帧那次测量不带 `.is-painted`，免得挂载时从 0 长出来。 */
+  transition: height 0.24s var(--ease);
 }
 
-.radio-panel__page.is-enter {
-  animation: radio-panel-in 0.24s var(--ease) both;
+.tab-slide__viewport.is-painted {
+  will-change: height;
 }
 
-@keyframes radio-panel-in {
-  from {
-    opacity: 0;
-    transform: translate3d(var(--panel-from, 24px), 0, 0);
-  }
+/* 轨道：两屏宽，两页各占一半；绝对定位，高度交给 viewport 的实测值 */
+.tab-slide__track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  width: 200%;
+  /* 一整条一个合成层：拖动时整条一起动，不被劈成两张各自圆整的图层 */
+  backface-visibility: hidden;
+  will-change: transform;
+}
 
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
+.tab-slide__page {
+  flex: 0 0 50%;
+  min-width: 0;
+}
+
+/* 滑动中的轨道整体不吃点、也不被读屏念：两张表同时在场，谁都不该被点中 */
+.tab-slide__track.is-sliding {
+  pointer-events: none;
+}
+
+/* 跟手拖动（一帧一帧跟着手指）和点页签（整段交给关键帧）：都不补间 */
+.tab-slide__track.is-dragging,
+.tab-slide__track.is-click {
+  transition: none;
+}
+
+/* 只有「松手补齐最后一段」才交给过渡：从当下已经画出来的位移补到 0 / 1 */
+.tab-slide__track.is-sliding:not(.is-dragging):not(.is-click) {
+  transition: transform 0.32s var(--ease);
+}
+
+/* 点页签：位移整段交给关键帧 —— 起止都是固定的一整屏偏移（0 与 -50%），
+   一定播得出来。换成「先摆一帧起点、下一帧再补间」的做法时，那两帧一旦被
+   React 合进同一次提交，往左点（轨道净位移是 0，只是内容换了）就硬切了，
+   现象就是「点页签有时有滑动效果、有时没有」。 */
+@keyframes tab-slide-to-next {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+@keyframes tab-slide-to-prev {
+  from { transform: translate3d(-50%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
+.tab-slide__track.is-click[data-dir='1'] {
+  animation: tab-slide-to-next 0.32s var(--ease) both;
+}
+
+.tab-slide__track.is-click[data-dir='-1'] {
+  animation: tab-slide-to-prev 0.32s var(--ease) both;
 }
 
 /* ---- 单列台表：缩略 + 台名 / 频率城市 + 右侧角标，发丝线分隔 ---- */
@@ -6231,17 +6353,8 @@ body.is-radio-page .app {
     right: 90px;
   }
 
-  /* 睡眠定时器：排在「休眠」左边，间距 8
-     （130 = 10 右内缩 + 32 ⋯ + 8 + 32 音乐 + 8 + 32 休眠 + 8）。
-     26px 热区与音乐页那颗同规格，竖直方向跟着同一口径走：
-     图标中心 28px → top = 28 - 13 = 15px（与那三颗 32px 按钮同一条线）。
-     整组绝对定位，运行中变宽时向左长，不会把「休眠 / 音乐 / 更多」挤走。 */
-  .radio-head .sleep-timer {
-    position: absolute;
-    top: 15px;
-    right: 130px;
-    z-index: 6;
-  }
+  /* 睡眠定时器 2026-11-29 起不在页头（收进「更多」抽屉），
+     原先这里给它留的 `right: 130` 一并撤掉。 */
 
   .radio-head__menu {
     right: 10px;
@@ -6334,6 +6447,7 @@ body.is-radio-page .app {
   }
 
   .radio-tabs {
+    gap: 24px;
     margin-top: 22px;
   }
 
@@ -6368,9 +6482,17 @@ body.is-radio-page .app {
     opacity: 1;
   }
 
-  /* 换页只管内容更替，不再滑入 */
-  .radio-panel__page.is-enter {
+  /* 换页只管内容更替，不再滑动（TabSlide 那边同样按这条 media 查询直接换页） */
+  .tab-slide__track.is-sliding:not(.is-dragging) {
+    transition: none;
+  }
+
+  .tab-slide__track.is-click {
     animation: none;
+  }
+
+  .tab-slide__viewport {
+    transition: none;
   }
 }
 
@@ -6382,23 +6504,20 @@ body.is-radio-page .app {
    「另一个时空」，浅色主题下也保持深蓝，不随换肤翻。
    ========================================================================== */
 
-/* ---- 顶栏入口：排在「电台」左侧 ---- */
+/* ---- 顶栏入口：排在「电台」左侧 ----
+   与顶栏那一排同一套素壳（`--surface` + `--border`）：从前它是 accent 10% 的
+   淡渐变底，和旁边不带色的模式切换 / 更多差一档，跟右边 accent 描边的电台又差
+   一档，一排里出现三种底。现在整排统一，悬停也只走 `.btn:hover`。 */
 .app__sleep {
   color: var(--text);
   border-color: var(--border);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.10), var(--surface));
+  background: var(--surface);
 }
 
 .app__sleep .icon {
   width: 16px;
   height: 16px;
   color: var(--text);
-}
-
-.app__sleep:hover {
-  color: var(--accent-light);
-  border-color: var(--accent-line);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.16), var(--surface-2));
 }
 
 /* ---- 页面外壳：同电台页，长列表要放开桌面那档「锁一屏高」 ---- */
@@ -6504,40 +6623,28 @@ body.is-sleep-page .app {
   height: 16px;
 }
 
-/* 「电台」这一颗保留 accent 描边 + 淡渐变底，字与图标用「更多」同档中性 token。
-   不落外发光、也不挂「在播」点，顶栏保持平的一排。 */
+/* 「电台」这一颗壳同「音乐」（`--surface` + `--border`），字与图标用「更多」同档
+   中性 token。从前它带 accent 描边 + 0.18 淡渐变底，是整排里唯一亮出底色的一颗，
+   和音乐页顶栏那颗对不上 —— 顶栏统一成一套素壳，不落外发光、也不挂「在播」点。 */
 .sleep-head__radio {
   color: var(--text);
-  border-color: var(--accent-line);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.18), var(--surface));
+  border-color: var(--border);
+  background: var(--surface);
 }
 
 .sleep-head__radio .icon {
   color: var(--text);
 }
 
-.sleep-head__radio:hover {
-  color: var(--accent-light);
-  border-color: rgb(var(--accent-rgb) / 0.45);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.26), var(--surface-2));
-}
-
-/* 「音乐」回播放器：壳跟「休眠」一样素（border + accent 10% 淡渐变），音符用
-   text-dim。 */
+/* 「音乐」回播放器：壳同「电台」（`--surface` + `--border`），音符用 text。 */
 .sleep-head__back {
   color: var(--text);
   border-color: var(--border);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.10), var(--surface));
+  background: var(--surface);
 }
 
 .sleep-head__back .icon {
   color: var(--text);
-}
-
-.sleep-head__back:hover {
-  color: var(--accent-light);
-  border-color: var(--accent-line);
-  background: linear-gradient(150deg, rgb(var(--accent-rgb) / 0.16), var(--surface-2));
 }
 
 .sleep-head__menu {
@@ -7139,9 +7246,7 @@ body.is-sleep-page .app {
   color: color-mix(in srgb, var(--accent) 80%, transparent);
 }
 
-.sleep-panel__page {
-  margin-top: 4px;
-}
+/* 页签横滑的轨与电台页共用 `.tab-slide*`（见 T31 那一段），这里只留页签本身的间距 */
 
 /* ---- 单列声景表 ---- */
 .sleep-list {
@@ -7462,15 +7567,8 @@ body.is-sleep-page .app {
     right: 90px;
   }
 
-  /* 睡眠定时器排在「电台」左边，间距 8
-     （130 = 10 右内缩 + 32 ⋯ + 8 + 32 音乐 + 8 + 32 电台 + 8）。
-     26px 热区，图标中心同样落在 28px（top = 28 - 13 = 15）。 */
-  .sleep-head .sleep-timer {
-    position: absolute;
-    top: 15px;
-    right: 130px;
-    z-index: 6;
-  }
+  /* 睡眠定时器 2026-11-29 起不在页头（收进「更多」抽屉），
+     原先这里给它留的 `right: 130` 一并撤掉。 */
 
   .sleep-head__menu {
     right: 10px;
@@ -7596,6 +7694,148 @@ body.is-sleep-page .app {
     width: 48px;
     height: 48px;
     border-radius: 13px;
+  }
+}
+
+/* ==========================================================================
+   大屏适配（≥1280）：电台 / 休眠两页从 760 版心放开到整页内容宽
+   --------------------------------------------------------------------------
+   这两页的内容固定是「一张播放卡 + 一列台表」：在 1360 / 1680 的整页骨架里
+   只占 760，宽屏上左右各空出三四百像素（用户反馈「大屏下不是全屏」）。
+   这一档把版心放开、台表拆成两列、播放卡随视口抬高一档 —— 元素、字号体系、
+   发丝线、角标全部沿用原版式，只是横向铺开；900~1279 维持 760
+   （那一档窗口本来就不宽，再摊开反而挤）。
+   ========================================================================== */
+@media (min-width: 1280px) {
+  .radio-page,
+  .sleep-page {
+    max-width: none;
+    margin: 0;
+  }
+
+  .radio-greet,
+  .sleep-greet {
+    margin-top: 34px;
+  }
+
+  .radio-greet__title,
+  .sleep-greet__title {
+    font-size: 38px;
+    letter-spacing: 1.6px;
+  }
+
+  /* 卡面高度随视口抬一档（1280 → 281、1680 → 370、1920 起顶到 420）：
+     卡越宽越要有厚度，否则 1600 宽配 248 高就是一条横幅。 */
+  .radio-hero,
+  .sleep-hero {
+    height: clamp(280px, 22vw, 420px);
+    margin-top: 26px;
+  }
+
+  .radio-hero__labels,
+  .sleep-hero__labels {
+    top: 24px;
+    left: 30px;
+    right: 30px;
+    font-size: 11px;
+    letter-spacing: 2.8px;
+  }
+
+  .radio-hero__stem,
+  .sleep-hero__stem {
+    top: 66px;
+    left: 30px;
+  }
+
+  .radio-hero__body,
+  .sleep-hero__body {
+    max-width: calc(100% - 140px);
+    padding: 0 30px 26px;
+  }
+
+  .radio-hero__name,
+  .sleep-hero__name {
+    font-size: 36px;
+    letter-spacing: 2.8px;
+  }
+
+  .radio-hero__play,
+  .sleep-hero__play {
+    right: 30px;
+    bottom: 26px;
+    width: 66px;
+    height: 66px;
+  }
+
+  .radio-hero__play .icon,
+  .sleep-hero__play .icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  /* 月亮与同心环一起放大一档（按卡面高度 248 → 370 的比例放大），
+     盒心仍落在同一个右上角落点 */
+  .sleep-art__moon,
+  .sleep-art__rings {
+    right: 56px;
+    top: 68px;
+    width: 132px;
+    height: 132px;
+  }
+
+  /* 流星在更宽的卡面上拉长一档：走位百分比不变，线要够看（粗细仍与桌面同档 2px） */
+  .sleep-art__meteor {
+    --meteor-len: 210px;
+  }
+
+  /* ---- 两列台表 ----
+     逐行排（先左后右），列距 56；发丝线挂在每一格上沿，两列各自成线，
+     中间那段空隙就是列距 —— 阅读顺序与原来「一列往下」一致。 */
+  .radio-list,
+  .sleep-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 56px;
+  }
+
+  /* 首行两格不画上沿：`+` 选择器原本会给第二格补一条，横着看像断了一截 */
+  .radio-list__item:nth-child(-n + 2),
+  .sleep-list__item:nth-child(-n + 2) {
+    border-top: 0;
+  }
+
+  .radio-row,
+  .sleep-row {
+    padding: 14px 0;
+  }
+
+  .radio-row__thumb,
+  .sleep-row__thumb {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+  }
+
+  .radio-row__name,
+  .sleep-row__name {
+    font-size: 16px;
+  }
+
+  .radio-row__detail,
+  .sleep-row__detail {
+    font-size: 11.5px;
+  }
+}
+
+@media (min-width: 1680px) {
+  .radio-list,
+  .sleep-list {
+    column-gap: 72px;
+  }
+
+  .radio-greet__title,
+  .sleep-greet__title {
+    font-size: 40px;
   }
 }
 

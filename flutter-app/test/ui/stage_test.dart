@@ -22,8 +22,10 @@ import 'package:light_music/theme/app_theme.dart';
 import 'package:light_music/theme/app_tokens.dart';
 import 'package:light_music/ui/bilingual_toggle.dart';
 import 'package:light_music/ui/generated_cover_view.dart';
+import 'package:light_music/ui/local_track_cover.dart';
 import 'package:light_music/ui/stage.dart';
 import 'package:light_music/ui/swipe_to_switch.dart';
+import 'package:light_music/ui/tonearm.dart';
 import 'package:provider/provider.dart';
 
 Widget wrap(Widget child) => MaterialApp(
@@ -63,6 +65,12 @@ void main() {
     expect(find.text('陈奕迅'), findsOneWidget);
     expect(find.text('Stranger Under My Skin'), findsOneWidget);
     expect(find.text('02:15 / 03:46'), findsOneWidget);
+    // 暗色主题歌手 / 专辑跟歌名统一纯白（不再是 --text-dim / --text-faint）。
+    expect(tester.widget<Text>(find.text('陈奕迅')).style!.color, Colors.white);
+    expect(
+      tester.widget<Text>(find.text('Stranger Under My Skin')).style!.color,
+      Colors.white,
+    );
   });
 
   testWidgets('长曲名省略号截断，不换行不撑宽', (tester) async {
@@ -88,9 +96,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('没有真封面时显示生成卡碟面（M2b T10 的 resolver 第 4 级）', (
-    tester,
-  ) async {
+  testWidgets('没有真封面时显示生成卡碟面（M2b T10 的 resolver 第 4 级）', (tester) async {
     // parity 校正（M2b）：M1 时这里是音符占位碟；T10 起无封面但有曲目的
     // 碟面画**生成卡**（离线、确定性，对译 React coverForDisplay 第 4 级
     // ——「与其显示一张跟这首歌毫无关系的通用音符图，不如显示一张属于
@@ -119,8 +125,10 @@ void main() {
     expect(find.byType(GeneratedCoverView), findsOneWidget);
   });
 
-  testWidgets('空态（无曲可显示）仍是音符占位碟', (tester) async {
-    // 空态没有歌手信息，生成卡无从派生 —— M1 的占位碟语义保留。
+  testWidgets('空态（无曲可显示）画默认封面占位图，唱臂摆在暂停位', (tester) async {
+    // 空态没有歌手信息，生成卡无从派生 —— 画 React 的默认封面
+    // （`cover-default.svg`），唱臂与 React 的 VinylPlatter 一样无条件在场
+    // （没在播 = 摆到 -45° 的暂停位）。
     await pumpAt(
       tester,
       800,
@@ -134,6 +142,8 @@ void main() {
       ),
     );
     expect(find.byKey(const Key('cover-placeholder')), findsOneWidget);
+    expect(find.byType(LocalTrackCover), findsOneWidget);
+    expect(find.byType(Tonearm), findsOneWidget);
   });
 
   testWidgets('曲目在但标签没歌手：碟面也画生成卡，且与灯箱同一张', (tester) async {
@@ -332,11 +342,11 @@ void main() {
       ),
     );
 
-    expect(find.text('00:45 / 03:46'), findsOneWidget);
+    expect(find.text('0:45 / 03:46'), findsOneWidget);
 
     position.value = 135;
     await tester.pump();
-    expect(find.text('02:15 / 03:46'), findsOneWidget);
+    expect(find.text('2:15 / 03:46'), findsOneWidget);
   });
 
   testWidgets('没有当前曲目时给空态引导', (tester) async {
@@ -369,14 +379,14 @@ void main() {
       ),
     );
 
-    // 两处都不知道：总长给 --:--（当前位置照常是 00:00），不许瞎猜时长
-    expect(find.text('00:00 / --:--'), findsOneWidget);
+    // 两处都不知道：总长给 --:--（当前位置照常是 0:00），不许瞎猜时长
+    expect(find.text('0:00 / --:--'), findsOneWidget);
 
     // 内核 load 完回报时长（transport.duration 那个 ValueNotifier）
     state.duration.value = 200;
     await tester.pump();
     expect(
-      find.text('00:00 / 03:20'),
+      find.text('0:00 / 3:20'),
       findsOneWidget,
       reason: '标签没有时长时要用内核报的，不能再卡在 --:--',
     );
@@ -386,7 +396,7 @@ void main() {
     track.duration = 300;
     state.transport.syncView();
     await tester.pump();
-    expect(find.text('00:00 / 05:00'), findsOneWidget);
+    expect(find.text('0:00 / 5:00'), findsOneWidget);
   });
 
   testWidgets('时长行只订阅那两片叶子，position 走动不重建整卡', (tester) async {
@@ -403,11 +413,11 @@ void main() {
     // 标签有时长：内核报的别的值不许盖掉它
     state.duration.value = 999;
     await tester.pump();
-    expect(find.text('00:00 / 02:00'), findsOneWidget);
+    expect(find.text('0:00 / 2:00'), findsOneWidget);
 
     state.position.value = 30;
     await tester.pump();
-    expect(find.text('00:30 / 02:00'), findsOneWidget);
+    expect(find.text('0:30 / 2:00'), findsOneWidget);
   });
 
   // -- T18：播放卡接入歌词条、标题行开关、点开歌词页、滑切歌 ---------------
@@ -578,7 +588,11 @@ void main() {
         child: const SizedBox.expand(),
       ),
     );
-    await tester.flingFrom(const Offset(600, 400), const Offset(-120, 200), 1200);
+    await tester.flingFrom(
+      const Offset(600, 400),
+      const Offset(-120, 200),
+      1200,
+    );
     await tester.pumpAndSettle();
     expect(next, 0);
     expect(prev, 0);

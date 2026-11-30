@@ -180,15 +180,15 @@ void main() {
     semantics.dispose();
   });
 
-  test('D.7：浅色 frostVeilB 四舍五入为 0x0F', () {
-    // app.css:180 是 rgb(255 255 255 / 0.06)：0.06×255=15.3 → 0x0F。
+  test('D.7：浅色 frostVeilB 四舍五入为 0x08', () {
+    // app.css:189 是 rgb(255 255 255 / 0.03)：0.03×255=7.65 → 0x08。
     for (final tokens in [AppTokens.lightMint, AppTokens.lightPink, AppTokens.lightBlue]) {
       // Color.a 是 0..1 的 double；取 32 位 ARGB 里的高 8 位才是字节值。
       final alphaByte = (tokens.frostVeilB.toARGB32() >> 24) & 0xFF;
       expect(
         alphaByte,
-        0x0F,
-        reason: '${tokens.runtimeType} 的 frostVeilB alpha 应为 0x0F',
+        0x08,
+        reason: '${tokens.runtimeType} 的 frostVeilB alpha 应为 0x08',
       );
     }
   });

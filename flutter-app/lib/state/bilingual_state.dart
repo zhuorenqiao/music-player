@@ -82,7 +82,8 @@ import 'lyrics_state.dart';
 
 /// 译文这一路的进度（lyrics.tsx:38）。
 ///
-/// 界面只在 loading / none / unavailable / error 时给提示；off 是「用户关了开关」
+/// 界面只在 loading / unavailable / error 时给提示（none 不给：歌词已经正常显示，
+/// 译文库没收录不该在歌词页顶上喊「没匹配到这首歌」）；off 是「用户关了开关」
 /// ——与 idle（没有曲目 / 不需要译文）不同，off 时数据还在（规则 1）。
 enum TranslationState { idle, loading, ready, none, unavailable, error, off }
 
@@ -103,12 +104,13 @@ typedef _Snapshot = ({
   String reason,
 });
 
-/// 状态行 / tooltip 文案，逐字对译 lyrics.tsx:280-300（不要顺手改标点：
-/// `（曲名/歌手对不上）` 用全角括号、`…` 是全角省略号、`「双语」` 是全角引号）。
+/// 状态行 / tooltip 文案，逐字对译 lyrics.tsx:280-300（不要顺手改标点）：
+/// `（曲名/歌手对不上）` 用全角括号、`…` 是全角省略号、`「双语」` 是全角引号。
+///
+/// none（译文库没有这首歌的译文）**故意不给状态行文案**：歌词已经正常显示，
+/// 把那句摆在歌词页顶上会被读成「这首歌没找到」。原因只留在「双语」开关的
+/// 读屏 hint 里（见 ui/lyrics_page.dart 里拼 tooltip 的那段）。
 const String _kNoteLoading = '正在匹配中文译文…';
-const String _kNoteSongNotMatched = '译文库没匹配到这首歌（曲名/歌手对不上）';
-const String _kNoteNoTranslation = '这首歌还没有中文译文';
-const String _kNoteNoneGeneric = '译文库里没有这首歌的中文译文';
 const String _kNoteUnavailable = '中文译文需要本地代理服务（npm run dev）';
 const String _kNoteError = '中文译文获取失败，关掉再打开「双语」可重试';
 
@@ -215,9 +217,8 @@ class BilingualState extends ChangeNotifier {
       case TranslationState.loading:
         return _kNoteLoading;
       case TranslationState.none:
-        if (_reason == 'song-not-matched') return _kNoteSongNotMatched;
-        if (_reason == 'no-translation') return _kNoteNoTranslation;
-        return _kNoteNoneGeneric;
+        // 歌词已经正常显示：译文库没收录不算歌词故障，不给状态行留话（见常量注释）。
+        return '';
       case TranslationState.unavailable:
         return _kNoteUnavailable;
       case TranslationState.error:
@@ -421,6 +422,8 @@ class BilingualState extends ChangeNotifier {
         artist: track.artist,
         // T11 要的是 double 秒（不是 LyricsQuery.duration 的 int）；未知时长是 NaN。
         duration: track.duration,
+        // 机翻兜底要按行翻译手上的歌词（web 装配才用，其它平台忽略）。
+        lyricsText: _lyrics.lyricsText,
         cancel: cancel,
         useCache: !force,
       );

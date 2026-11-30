@@ -55,6 +55,57 @@ Uint8List synthWav() {
   return Uint8List.fromList([...header.takeBytes(), ...pcm]);
 }
 
+/// 合成 **48000Hz / 16bit** 的 2 秒正弦 WAV（声道数和幅度可调）。
+///
+/// 用于钉「采样率从 WAV 头读 + 立体声按平均折单声道」：trimAudio 的分段输出
+/// 就是源采样率、源声道，48k 的 FLAC/MP3 在曲库里很常见。测试拿「立体声」
+/// 与「同幅单声道」两张表的谱值对比：平均折法两者应一致，求和会高出一档。
+Uint8List synthWav48k({int channels = 2, double amplitude = 0.05}) {
+  const sr = 48000;
+  const seconds = 2;
+  final data = BytesBuilder();
+  for (var i = 0; i < sr * seconds; i++) {
+    final v =
+        (amplitude * 32767 * math.sin(2 * math.pi * 440 * i / sr)).round();
+    for (var c = 0; c < channels; c++) {
+      data.add([v & 0xFF, (v >> 8) & 0xFF]);
+    }
+  }
+  final pcm = data.takeBytes();
+  final header = BytesBuilder();
+  void u32(int v) =>
+      header.add([v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF]);
+  void u16(int v) => header.add([v & 0xFF, (v >> 8) & 0xFF]);
+  header.add('RIFF'.codeUnits);
+  u32(36 + pcm.length);
+  header.add('WAVE'.codeUnits);
+  header.add('fmt '.codeUnits);
+  u32(16);
+  u16(1); // PCM
+  u16(channels);
+  u32(sr);
+  u32(sr * channels * 2);
+  u16(channels * 2);
+  u16(16);
+  header.add('data'.codeUnits);
+  u32(pcm.length);
+  return Uint8List.fromList([...header.takeBytes(), ...pcm]);
+}
+
+/// 3 帧窗口表：整张表的值都是 [value]，起点 [startMs]。
+SpectrumFrameTable _window(int startMs, int frames, int value) {
+  final bands = Uint8List(frames * 64)..fillRange(0, frames * 64, value);
+  final wave = Int8List(frames * 128)..fillRange(0, frames * 128, value);
+  return SpectrumFrameTable(
+    sampleRate: 44100,
+    frameMs: 50,
+    frameCount: frames,
+    bands: bands,
+    wave: wave,
+    startMs: startMs,
+  );
+}
+
 /// 与 lib 侧 dbToByte 相同的映射，测试用它换算期望值。
 int expectDbToByte(double dB) {
   const minDb = -90.0;
@@ -338,6 +389,143 @@ void main() {
     final p = SpectrumPipeline(cacheDirectory: '${tmp.path}/spectrum3');
     final t = await p.request('track-bad', '${tmp.path}/no-such-file.mp3');
     expect(t, isNull, reason: '解码失败 → null（调用方走装饰回退）');
+  });
+
+  group('分段渐进（首段先出真谱）', () {
+    test('computeSpectrumSync：48k 立体声 WAV 按头里的采样率算，声道按平均', () {
+      final stereoPath = '${tmp.path}/tone48k-stereo.wav';
+      final monoPath = '${tmp.path}/tone48k-mono.wav';
+      File(stereoPath).writeAsBytesSync(synthWav48k());
+      File(monoPath).writeAsBytesSync(synthWav48k(channels: 1));
+
+      final stereo = computeSpectrumSync(stereoPath);
+      final mono = computeSpectrumSync(monoPath);
+
+      expect(stereo.sampleRate, 48000, reason: '采样率来自 WAV 头，不是写死 44100');
+      // 2s / 50ms = 40 帧（2400 样本/槽，96000 样本）。
+      expect(stereo.frameCount, inInclusiveRange(38, 41));
+      expect(stereo.frameMs, 50);
+      expect(stereo.startMs, 0);
+
+      // 左右同相同幅：平均折单声道后应与「同幅单声道」完全同谱；
+      // 如果误用求和，电平翻倍，折带后的字节会整体高一小截。
+      final stereoPeak = stereo.bands.sublist(5 * 64, 6 * 64).reduce(math.max);
+      final monoPeak = mono.bands.sublist(5 * 64, 6 * 64).reduce(math.max);
+      expect(stereoPeak, lessThanOrEqualTo(monoPeak + 2),
+          reason: '立体声平均折法与单声道应一致；求和折法会高出一档');
+    });
+
+    test('requestWindow：只解 [start,end)，表带 startMs', () async {
+      final calls = <String>[];
+      setSpectrumTrimDecoderForTest((input, output, start, end) async {
+        calls.add('${start.inMilliseconds}-${end.inMilliseconds}');
+        File(output).writeAsBytesSync(synthWav()); // fake：4s 合成音频
+        return output;
+      });
+      addTearDown(() => setSpectrumTrimDecoderForTest(null));
+
+      final p = SpectrumPipeline(cacheDirectory: '${tmp.path}/window');
+      final t = await p.requestWindow(
+        'track-a',
+        wavFile.path,
+        startMs: 20000,
+        endMs: 40000,
+      );
+      expect(calls, ['20000-40000'], reason: '只 trim 请求的这一段');
+      expect(t, isNotNull);
+      expect(t!.startMs, 20000, reason: '帧号要能映射回曲目时间轴');
+      expect(t.sampleRate, 44100);
+      expect(t.frameCount, inInclusiveRange(78, 82));
+    });
+
+    test('requestWindow：空表（读到文件尾）→ null，调用方据此收工', () async {
+      setSpectrumTrimDecoderForTest((input, output, start, end) async {
+        // 只写 44B 头，没有任何 PCM。
+        File(output).writeAsBytesSync(synthWav().sublist(0, 44));
+        return output;
+      });
+      addTearDown(() => setSpectrumTrimDecoderForTest(null));
+
+      final p = SpectrumPipeline(cacheDirectory: '${tmp.path}/window-empty');
+      final t = await p.requestWindow(
+        'track-a',
+        wavFile.path,
+        startMs: 60000,
+        endMs: 80000,
+      );
+      expect(t, isNull);
+    });
+
+    test('窗口请求并发：旧曲目窗口未结束，新曲目首段也能立刻开跑', () async {
+      final started = <String>[];
+      final gates = <Completer<void>>[];
+      setSpectrumTrimDecoderForTest((input, output, start, end) async {
+        started.add('${start.inMilliseconds}-${end.inMilliseconds}');
+        final gate = Completer<void>();
+        gates.add(gate);
+        await gate.future;
+        File(output).writeAsBytesSync(synthWav());
+        return output;
+      });
+      addTearDown(() => setSpectrumTrimDecoderForTest(null));
+
+      final p = SpectrumPipeline(cacheDirectory: '${tmp.path}/window-parallel');
+      final a = p.requestWindow('a', wavFile.path, startMs: 0, endMs: 8000);
+      for (var i = 0; i < 100 && started.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(started.length, 1, reason: 'a 已进入解码');
+
+      final b = p.requestWindow('b', wavFile.path, startMs: 0, endMs: 8000);
+      for (var i = 0; i < 100 && started.length < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(started.length, 2,
+          reason: 'b 不排在 a 的窗口后面（切歌首段不能等旧曲目解码）');
+
+      for (final gate in gates) {
+        gate.complete();
+      }
+      final tables = await Future.wait([a, b]);
+      expect(tables[0], isNotNull);
+      expect(tables[1], isNotNull);
+    });
+
+    test('append：接缝一帧补齐；起点倒退/缺口过大不硬拼', () {
+      final a = _window(0, 2, 10);
+      final b = _window(100, 3, 20);
+      final merged = a.append(b);
+      expect(merged.frameCount, 5);
+      expect(merged.startMs, 0);
+      expect(merged.bands.sublist(0, 64), everyElement(10));
+      expect(merged.bands.sublist(128, 192), everyElement(20),
+          reason: '第 2 段从 100ms 起，紧接第 0/1 帧');
+
+      // 50ms 缺口（接缝丢样本）→ 用前一段最后一帧补一格。
+      final gapped = _window(0, 2, 10).append(_window(150, 2, 20));
+      expect(gapped.frameCount, 5);
+      expect(gapped.bands.sublist(128, 192), everyElement(10),
+          reason: '缺口帧复制上一帧');
+      expect(gapped.bands.sublist(192, 256), everyElement(20));
+
+      // 起点倒退（seek 回原处）由调用方换表，append 必须拒绝。
+      expect(
+        () => _window(1000, 2, 10).append(_window(0, 2, 20)),
+        throwsArgumentError,
+      );
+      // 缺口超过 maxGapMs：不补，避免把两段不相邻的数据硬拼成连续谱。
+      expect(
+        () => _window(0, 2, 10).append(_window(5000, 2, 20)),
+        throwsArgumentError,
+      );
+    });
+
+    test('toBin：窗口表（startMs != 0）不能落缓存', () {
+      expect(() => _window(20000, 2, 10).toBin(), throwsStateError);
+      // 整轨表仍按老格式往返。
+      final bin = _window(0, 2, 10).toBin();
+      expect(SpectrumFrameTable.fromBin(bin)!.startMs, 0);
+    });
   });
 }
 

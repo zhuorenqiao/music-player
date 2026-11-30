@@ -78,8 +78,9 @@
 //   `6 8` / `12 14`，字号 17 / 17（两档同字号：切换简约 / 沉浸模式不跳字号，
 //   对表 React `.lyrics-page .lyrics--full` 那档 17px 覆盖），行高 1.55 / 1.5，
 //   圆角都是 10，译文字号 13 / 13、上间距 1 / 3、行高都 1.45、不透明度 .85。
-//   唱过的行 `textDim` + 不透明度 compact .62（`--past-opacity`）/ full .5
-//   （`--past-opacity-page`）。颜色一律 `context.tokens`，本文件不出现颜色字面量（ui/ 内的规矩）。
+//   浅色唱过的行 `textDim` + 不透明度 compact .62（`--past-opacity`）/ full .5
+//   （`--past-opacity-page`）；暗色所有非当前行统一 `kDarkIdleLyricColor`，不再压暗。
+//   颜色一律 `context.tokens`（暗色统一常量除外），本文件不出现临时颜色字面量（ui/ 内的规矩）。
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
@@ -114,6 +115,10 @@ const String _kGapGlyph = '·';
 /// 对译 React `.lyrics__line.is-active .lyrics__text` 的 `font-size: 1.2em`
 /// （`em` 相对行本身的基础字号，所以「T」面板的字号缩放照样叠乘）。
 const double kActiveLyricFontScale = 1.2;
+
+/// 暗色主题里「未高亮」歌词的统一颜色：一档柔白，不区分唱过 / 没唱过，
+/// 也比纯白低一档（与 React 的 `#d6e0e9` 逐字一致）。
+const Color kDarkIdleLyricColor = Color(0xFFD6E0E9);
 
 /// 字号渐变的时长与曲线，与 CSS 的
 /// `transition: font-size 0.28s var(--ease)`（`--ease: cubic-bezier(0.22, 0.61, 0.36, 1)`）
@@ -457,8 +462,14 @@ class _LyricsLinesViewState extends State<LyricsLinesView> {
     );
     final Color color;
     final double opacity;
+    // 暗色主题只分两层：当前行高亮，其余所有行（唱过 / 没唱过 / 纯文本）
+    // 统一成一档柔白，且不再给唱过的行压不透明度。
+    final dark = tokens.brightness == Brightness.dark;
     if (isActive) {
       color = highlight;
+      opacity = 1;
+    } else if (dark) {
+      color = kDarkIdleLyricColor;
       opacity = 1;
     } else if (isPast) {
       color = tokens.textDim;

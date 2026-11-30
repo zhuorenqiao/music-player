@@ -33,12 +33,34 @@ bool isWide(double width) => width >= Breaks.wide;
 /// 宽 ≥1680 为满宽档。
 bool isUltraWide(double width) => width >= Breaks.ultra;
 
-/// 内容最大宽度三档：`.app { max-width }` 在 1180 / 1360 / 1680 之间跳。
+/// 整页盒的最大宽度三档：`.app { max-width }` 在 1180 / 1360 / 1680 之间跳。
+///
+/// 注意这是 **border-box** 的数（全局 `* { box-sizing: border-box }`，CSS 的
+/// `max-width` 落在 `.app` 上）：它**含**左右内边距。满宽档 1680 里内容只有
+/// 1680 - 32×2 = 1616。把 Padding 画在外面（内容在里）的调用方必须自己减掉
+/// `padding.horizontal`，否则卡片会比 React 端宽两倍内边距。
 double contentMaxWidth(double viewportWidth) {
   if (viewportWidth >= Breaks.ultra) return 1680;
   if (viewportWidth >= Breaks.wide) return 1360;
   return 1180;
 }
+
+/// 电台 / 休眠这类「长页」的版心内容宽（app.css 里 `.radio-page` / `.sleep-page`
+/// 的 max-width）：
+/// - ≥1680：整页 1680 去掉左右各 28 内边距 → 1624
+///   （这两页的 `.app--radio` / `.app--sleep` 用自己的 24/28/28 内边距，
+///   压过后面的 1680 档 28/32/32）；
+/// - ≥1280：整页 1360 去掉左右 28 → 1304；
+/// - 900~1279：760（那一档窗口本来就不宽，再摊开反而挤）；
+/// - 更窄：铺满（由调用方直接给 width）。
+double longPageMaxWidth(double viewportWidth) {
+  if (viewportWidth >= Breaks.ultra) return 1680 - 56;
+  if (viewportWidth >= Breaks.wide) return 1360 - 56;
+  return 760;
+}
+
+/// 这两页桌面档的左右内边距：`padding: 24px 28px 28px`（`_desktopInset`）。
+const double kLongPageInset = 28;
 
 /// 沉浸模式下左列（播放列表）的宽度：`clamp(300px, 26vw, 400px)`
 /// （app.css:5015-5018 的 `--panel-width`）。

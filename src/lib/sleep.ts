@@ -2,12 +2,16 @@
  * lib/sleep.ts —— 休眠模块的目录：模型 + 分类 + 文案 + 视觉种子
  *
  * 与 Flutter `lib/sleep/sleep_track.dart` **逐条同源**（id / 曲名 / 副标题 /
- * 分类 / 生成配方 / 卡片配色一一对应），改一处必须改另一处 —— 两端要像素级
- * 对齐，目录各写一份的话，页签计数与顺序迟早对不上。
+ * 分类 / 生成配方一一对应），改一处必须改另一处 —— 两端要像素级对齐，
+ * 目录各写一份的话，页签计数与顺序迟早对不上。
+ *
+ * 卡面配色不走目录：12 条曲目共用同一片夜色与同一团微光（`SLEEP_CARD_ART`，
+ * 即「夜雨 · 屋檐」那一档）—— 底色与右上光晕都不再随曲目换色。
  *
  * 曲目不是外部版权音频：每一条都是**程序化生成的助眠声景**（雨、潮、风、
  * 溪涧、鸟鸣、篝火、虫鸣、摇篮、音乐盒、夜曲、白噪、飞瀑），32 秒无缝循环，
- * 不依赖网络、不随包携带音频文件。
+ * 不依赖网络、不随包携带音频文件。合成引擎按「粉噪分层 + 标志事件 + 短混响」
+ * 设计，左右声道独立，声场有宽度。
  * 生成器在 `sleep-audio.ts`（React）与 `sleep/sleep_audio.dart`（Flutter）。
  */
 
@@ -36,13 +40,8 @@ export interface SleepTrack {
   detail: string;
   category: SleepCategory;
   recipe: SleepRecipe;
-  /** 视觉种子 0~1：缩略图与卡面微光按它错开 */
+  /** 视觉种子 0~1：只用于音频生成，听感按它错开 */
   seed: number;
-  /** 缩略图渐变两端（固定色，夜色不随主题翻） */
-  artFrom: string;
-  artTo: string;
-  /** 卡面右上微光与缩略图高光（rgb 分量，供 rgb(...) 使用） */
-  glowRgb: string;
 }
 
 export interface SleepTab {
@@ -58,8 +57,21 @@ export interface SleepTab {
 /** 循环长度（秒）：两端生成器必须同值，otherwise 听感/时长文案会不一致。 */
 export const SLEEP_LOOP_SECONDS = 32;
 
-/** 采样率：22050 单声道 16bit —— 助眠声景不需要 44.1k，文件小一半。 */
-export const SLEEP_SAMPLE_RATE = 22050;
+/** 采样率：32000 立体声 16bit —— 声景的能量都在 16kHz 以内，再高只是白占体积。 */
+export const SLEEP_SAMPLE_RATE = 32000;
+
+/**
+ * 卡面夜色：全目录统一取「夜雨 · 屋檐」那一档 ——
+ * 缩略卡底色（深蓝 #16233D → #0A0F1D）+ 播放卡右上微光（108 155 232）。
+ * 之前每条曲目一套色（绿 / 棕 / 青…），列表里 12 张小卡深浅不一，播放篝火时
+ * 月亮旁边还会透出一团暖棕灰；现在底色与微光都固定成这一片蓝，切到哪条都一样。
+ * 与 Flutter `SleepPalette.cardArtFrom / cardArtTo / cardGlow` 同值。
+ */
+export const SLEEP_CARD_ART = {
+  artFrom: '#16233D',
+  artTo: '#0A0F1D',
+  glowRgb: '108 155 232',
+} as const;
 
 export const SLEEP_TABS: SleepTab[] = [
   { id: 'scape', label: '声景', section: '环境声 · 声景', en: 'SOUNDSCAPE' },
@@ -75,9 +87,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'scape',
     recipe: 'rain',
     seed: 0.14,
-    artFrom: '#16233D',
-    artTo: '#0A0F1D',
-    glowRgb: '108 155 232',
   },
   {
     id: 'sleep-ocean',
@@ -86,9 +95,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'scape',
     recipe: 'ocean',
     seed: 0.38,
-    artFrom: '#103044',
-    artTo: '#07121C',
-    glowRgb: '85 194 207',
   },
   {
     id: 'sleep-wind',
@@ -97,9 +103,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'scape',
     recipe: 'wind',
     seed: 0.62,
-    artFrom: '#182C33',
-    artTo: '#0A151A',
-    glowRgb: '140 199 180',
   },
   {
     id: 'sleep-lullaby',
@@ -108,9 +111,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'lullaby',
     recipe: 'lullaby',
     seed: 0.22,
-    artFrom: '#241F3D',
-    artTo: '#0E0B1B',
-    glowRgb: '198 180 255',
   },
   {
     id: 'sleep-musicbox',
@@ -119,9 +119,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'lullaby',
     recipe: 'musicbox',
     seed: 0.47,
-    artFrom: '#2A2234',
-    artTo: '#120D19',
-    glowRgb: '255 211 155',
   },
   {
     id: 'sleep-noise',
@@ -130,9 +127,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'noise',
     recipe: 'noise',
     seed: 0.71,
-    artFrom: '#221F1C',
-    artTo: '#0E0C0B',
-    glowRgb: '200 169 143',
   },
   {
     id: 'sleep-stream',
@@ -141,9 +135,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'scape',
     recipe: 'stream',
     seed: 0.26,
-    artFrom: '#123039',
-    artTo: '#08161C',
-    glowRgb: '95 198 190',
   },
   {
     id: 'sleep-birds',
@@ -152,9 +143,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'scape',
     recipe: 'birds',
     seed: 0.55,
-    artFrom: '#1B3327',
-    artTo: '#0A1710',
-    glowRgb: '150 214 160',
   },
   {
     id: 'sleep-campfire',
@@ -163,9 +151,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'scape',
     recipe: 'campfire',
     seed: 0.83,
-    artFrom: '#33241A',
-    artTo: '#160E0A',
-    glowRgb: '255 172 96',
   },
   {
     id: 'sleep-crickets',
@@ -174,9 +159,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'scape',
     recipe: 'crickets',
     seed: 0.09,
-    artFrom: '#1D2A2E',
-    artTo: '#0B1214',
-    glowRgb: '176 208 138',
   },
   {
     id: 'sleep-nocturne',
@@ -185,9 +167,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'lullaby',
     recipe: 'nocturne',
     seed: 0.66,
-    artFrom: '#232038',
-    artTo: '#0D0C18',
-    glowRgb: '186 190 255',
   },
   {
     id: 'sleep-waterfall',
@@ -196,9 +175,6 @@ export const SLEEP_TRACKS: SleepTrack[] = [
     category: 'noise',
     recipe: 'waterfall',
     seed: 0.34,
-    artFrom: '#1B2626',
-    artTo: '#0B1212',
-    glowRgb: '190 220 210',
   },
 ];
 

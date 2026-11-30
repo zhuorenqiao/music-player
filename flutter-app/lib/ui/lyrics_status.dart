@@ -4,12 +4,12 @@
 // （:876-933，含加载态的 `::before` 转圈与 `.stage__lyrics-retry`）。播放卡与歌词页
 // 两处共用同一条状态行。
 //
-// 规格逐字：min-height 18、margin-bottom 4、字号 11.5、行高 1.4、`text-faint`
-// （`data-state="missing" | "error"` 时换 `dangerInk`）；正文单行省略；与重试按钮
-// 间距 8。加载圈 10×10、边框 1.5px、顶边 accent + 其余 accentSoft、0.9s 一圈
-// （CSS 是 `border-top-color` + `spin` 关键帧，这里等价画成「整圈 + 一段亮弧」再整体
-// 旋转）。重试按钮 min-height 24、左右 padding 9、字号 11.5、accentLight 文字 +
-// accentLine 描边 + accentSoft 底、999 圆角。
+// 规格逐字：min-height 18、margin-bottom 4、字号 11.5、行高 1.4、浅色 `text-faint`
+// （暗色改用 [kDarkIdleLyricColor]；`data-state="missing" | "error"` 时换 `dangerInk`）；
+// 正文单行省略；与重试按钮间距 8。加载圈 10×10、边框 1.5px、顶边 accent + 其余
+// accentSoft、0.9s 一圈（CSS 是 `border-top-color` + `spin` 关键帧，这里等价画成
+// 「整圈 + 一段亮弧」再整体旋转）。重试按钮 min-height 24、左右 padding 9、字号 11.5、
+// accentLight 文字 + accentLine 描边 + accentSoft 底、999 圆角。
 //
 // 本组件是**纯展示**的：不吃 `LyricsState`，只吃 [status] / [loading] / [failed] /
 // [showRetry] / [onRetry] 五个标量。状态到这几个标量的映射在调用方，widget 因此能
@@ -23,6 +23,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
+import 'lyrics_view.dart';
 
 /// 状态行最小高度（CSS `min-height: 18px`）。
 const double _kMinHeight = 18;
@@ -114,7 +115,11 @@ class LyricsStatusLine extends StatelessWidget {
                       style: TextStyle(
                         fontSize: _kFontSize,
                         height: _kLineHeight,
-                        color: failed ? tokens.dangerInk : tokens.textFaint,
+                        color: failed
+                            ? tokens.dangerInk
+                            : tokens.brightness == Brightness.dark
+                            ? kDarkIdleLyricColor
+                            : tokens.textFaint,
                       ),
                     ),
                   ),

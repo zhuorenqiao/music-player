@@ -22,15 +22,16 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 // 只取 MediaKit.ensureInitialized：包里的 Playlist 与我们的歌单模型重名。
 import 'package:media_kit/media_kit.dart' show MediaKit;
 import 'package:flutter/services.dart' show SystemChrome, SystemUiMode;
-import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
+import 'core/app_paths.dart';
 import 'core/app_prefs.dart';
+import 'core/platform_files.dart';
 import 'core/platform_services.dart';
 import 'core/screen_wake_lock.dart';
 import 'core/storage_keys.dart';
@@ -47,6 +48,7 @@ import 'lyrics/manual_lyrics.dart';
 import 'lyrics/netease_lyrics.dart';
 import 'lyrics/page_client.dart';
 import 'lyrics/qishui_lyrics.dart';
+import 'lyrics/relay_lyrics.dart';
 import 'lyrics/translate_cache.dart';
 import 'lyrics/translate_source.dart';
 import 'lyrics/upstream.dart';
@@ -64,6 +66,7 @@ import 'cover/artist_image.dart';
 import 'cover/cover_disk_cache.dart';
 import 'cover/cover_source.dart';
 import 'cover/generated_artwork.dart';
+import 'theme/fallback_fonts.dart';
 import 'theme/theme_state.dart';
 import 'state/cover_state.dart';
 import 'state/library_state.dart';
@@ -71,12 +74,13 @@ import 'state/bilingual_state.dart';
 import 'state/lyrics_page_controller.dart';
 import 'state/lyrics_state.dart';
 import 'state/media_refresh_state.dart';
+import 'state/page_anim_pref.dart';
 import 'state/player_state.dart';
 import 'state/recent_state.dart';
 import 'state/sleep_timer_state.dart';
 import 'state/spectrum_state.dart';
 import 'state/toast_state.dart';
-import 'wave/spectrum_pipeline.dart';
+import 'wave/spectrum.dart';
 
 /// 媒体会话附着的上限。`activate()` 会抛（Android 没有 Activity 时 `NO_ACTIVITY`）
 /// 也可能长时间不返回（13+ 要等用户点系统权限对话框），而它一旦把启动扣住，
@@ -91,6 +95,11 @@ const Duration kNotificationQueryTimeout = Duration(seconds: 3);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Web：韩文兜底字体（Noto Sans KR 谚文子集 2.26MB）在启动时就并发拉起。
+  // 引擎的韩文分片要从 `fonts.gstatic.com` 现拉、国内基本拉不全 —— 韩语歌词
+  // 就会一行方块（见 theme/fallback_fonts.dart）。**不 await**：这一份只影响
+  // 韩文，绝不拿它拖首帧；后面 prefs / 曲库还原那几百毫秒与开屏的 2 秒足够它落地。
+  unawaited(ensureKoreanFallbackLoaded());
   // 沉浸式全屏：Flutter 视图铺到状态栏与手势条**底下**。不开这一档，窗口本身
   // 就在状态栏下沿截止，顶部会留一条系统给的黑边 —— 页面背景（渐变 + 播放卡）
   // 再满也盖不到它。现在由界面自己填满：卡面一直画到屏幕四边，内容按 insets
@@ -103,15 +112,20 @@ Future<void> main() async {
   // media_kit 的原生库要在创建 Player 之前初始化。
   MediaKit.ensureInitialized();
   final prefs = await AppPrefs.ready();
-  final support = await getApplicationSupportDirectory();
+  // Web：把 IndexedDB 里的封面 / 歌词缓存预热进内存（桌面是空操作）——
+  // 封面要在首帧同步拿到 ImageProvider，就必须先把字节读进来。
+  await platformWarmAssets();
+  // 数据目录：桌面 = path_provider 的应用支持目录；Web = 固定虚拟前缀
+  // （浏览器不给真实路径，所有持久化走 IndexedDB / localStorage）。
+  final dataDirectory = await resolveDataDirectory();
   final bootstrap = await buildBootstrap(
     prefs: prefs,
-    dataDirectory: support.path,
+    dataDirectory: dataDirectory,
     driver: MediaKitDriver(),
     // 生成卡（第四级封面）得先栅格化成文件，系统才读得到：交给平台桥，
     // 目录与在线封面 / 内嵌封面并列，随时可删可重建。
     bridge: FlutterMediaSessionBridge(
-      artwork: GeneratedArtworkCache(directory: '${support.path}/artwork'),
+      artwork: GeneratedArtworkCache(directory: '$dataDirectory/artwork'),
     ),
     // 生产上才真的用 Future.delayed 排 4s 慢提示 / 25s 自动重试。
     // buildBootstrap 的默认是不排 Timer 的挂起延时（见参数注释），因为所有
@@ -290,6 +304,10 @@ Future<AppBootstrap> buildBootstrap({
   // 进度 tick 不经过这里（SpectrumState 自己会比对 id/句柄去重）。
   void syncSpectrumTrack() => spectrum.setCurrent(player.current);
   player.transport.view.addListener(syncSpectrumTrack);
+  // 进度只喂给调度层做「seek 到远处时把下一段跳过去」，不驱动界面重建：
+  // SpectrumState.notePosition 里没有 notifyListeners。
+  void syncSpectrumPosition() => spectrum.notePosition(player.position.value);
+  player.position.addListener(syncSpectrumPosition);
   // 歌词页开合 → 懒启动 / 清表。控制器是 ChangeNotifier，直接挂监听。
   void syncSpectrumVisibility() => spectrum.setVisible(lyricsPage.isOpen);
   lyricsPage.addListener(syncSpectrumVisibility);
@@ -305,6 +323,12 @@ Future<AppBootstrap> buildBootstrap({
   // 的说明），所以即便测试注入了假 matcher / fetcher、这里照样可以建它 ——
   // 装配阶段一个 socket 都不碰，也不会触发 testWidgets 的 HttpClient 警告。
   final httpClient = HttpJsonClientImpl();
+  // 歌词主源链：LRCLIB →（汽水 → 酷狗 → 网易云）。
+  //
+  // web 例外：这三家的上游都没有 CORS 头（汽水还要移动端 UA），浏览器直连必然
+  // 失败，只会白等预算；改为走 CloudBase 中转（同一套顺序在服务端裁决）。
+  // 安卓 / 桌面直连不受浏览器同源策略约束，装配保持原样。
+  final webLyrics = kIsWeb;
   final lyricsSource =
       lyricsMatcher ??
       LyricsSource(
@@ -313,10 +337,12 @@ Future<AppBootstrap> buildBootstrap({
           directory: lyricsCacheDirectory ?? '$dataDirectory/lyrics',
         ),
         index: LyricsIndexCache(prefs),
-        // 歌词主源链：LRCLIB → 汽水 → 酷狗 → 网易云（见 lyrics_source.dart 文件头）。
-        qishui: QishuiLyrics(client: httpClient, pageClient: HttpPageClient()),
-        kugou: KugouLyrics(client: httpClient),
-        netease: NetEaseLyrics(client: httpClient),
+        relay: webLyrics ? RelayLyrics(client: httpClient) : null,
+        qishui: webLyrics
+            ? null
+            : QishuiLyrics(client: httpClient, pageClient: HttpPageClient()),
+        kugou: webLyrics ? null : KugouLyrics(client: httpClient),
+        netease: webLyrics ? null : NetEaseLyrics(client: httpClient),
         gate: RateLimitGate(),
       );
   final translateSource =
@@ -327,6 +353,9 @@ Future<AppBootstrap> buildBootstrap({
           directory: translateCacheDirectory ?? '$dataDirectory/translate',
         ),
         index: TranslationIndexCache(prefs),
+        // 浏览器直连网易云会被 CORS 拦掉，web 上退机器翻译（MyMemory，CORS 开放）；
+        // 安卓 / Windows 人工译文可用，不开这条兜底，保持原有行为。
+        machineFallback: kIsWeb,
       );
   final lyrics = LyricsState(
     source: lyricsSource,
@@ -343,6 +372,19 @@ Future<AppBootstrap> buildBootstrap({
         (await prefs.readString(StorageKeys.bilingual)) != '0',
     persistEnabled: (value) =>
         prefs.writeString(StorageKeys.bilingual, value ? '1' : '0'),
+  );
+  // 「页面切换动画」开关：进 / 出电台、休眠页时那片圆要不要铺。**按屏档分两个
+  // 键**（与 React 端同名）：`pageAnim` 小屏档缺省开（加开关之前的行为），
+  // `pageAnimWide` 大屏档缺省关，但用户可以自己打开。
+  PageAnimPref.load(
+    compactStored: await prefs.readString(StorageKeys.pageAnim),
+    wideStored: await prefs.readString(StorageKeys.pageAnimWide),
+  );
+  PageAnimPref.attachPersist(
+    (isWide, value) => prefs.writeString(
+      isWide ? StorageKeys.pageAnimWide : StorageKeys.pageAnim,
+      value ? '1' : '0',
+    ),
   );
   // 切歌联动：`view` 是语义快照（切歌 / 播放 / 损坏…才通知），进度不在里面。
   // 首次快照可能在 `restore()` 之前就发过了，所以下面还要手动挂一次。

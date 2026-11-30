@@ -33,10 +33,10 @@
 //   React 在循环里 `refresh(); persist();` 每条落一次，Flutter 侧改由调用方
 //   （`LibraryState.applyLyricsFiles`）在整批结束后落一次，见 [ManualLyrics.apply]。
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math' show max;
 
 import '../core/name_split.dart';
+import '../core/platform_files.dart';
 import '../playback/playlist.dart';
 import '../playback/track.dart';
 import '../playback/transport_controller.dart' show ToastSink;
@@ -169,14 +169,15 @@ Future<LyricsFileRead> readLyricsFile(
   String path, {
   required String displayName,
 }) async {
-  final file = File(path);
   try {
-    final length = await file.length();
+    final length = await platformLength(path);
+    if (length == null) return LyricsFileRead(error: '读取歌词失败：$displayName');
     // 512KB 是字节闸：先拒绝就不必把几百 MB 的文件读进内存。
     if (length > kMaxLyricsBytes) {
       return LyricsFileRead(error: '歌词文件过大，已跳过：$displayName');
     }
-    final bytes = await file.readAsBytes();
+    final bytes = await platformReadBytes(path);
+    if (bytes == null) return LyricsFileRead(error: '读取歌词失败：$displayName');
     // Blob.text() 等价：UTF-8 解码、坏字节替换成 U+FFFD，不抛。
     final text = utf8.decode(bytes, allowMalformed: true);
     final parsed = parseLrc(text);

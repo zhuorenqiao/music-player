@@ -40,6 +40,11 @@ Widget wrap(Widget child) => MaterialApp(
   home: Scaffold(body: child),
 );
 
+Widget wrapWithTokens(Widget child, AppTokens tokens) => MaterialApp(
+  theme: buildTheme().copyWith(extensions: [AppTokensData(tokens: tokens)]),
+  home: Scaffold(body: child),
+);
+
 List<LyricLine> cued(List<(double, String)> pairs) => [
   for (final p in pairs) LyricLine(time: p.$1, text: p.$2),
 ];
@@ -101,7 +106,7 @@ void main() {
       expect(rowOpacity(tester, 2), 1.0);
     });
 
-    testWidgets('普通行 textFaint，唱过的行 textDim + 整行不透明度 .62 / .5', (tester) async {
+    testWidgets('暗色未高亮歌词统一柔白，唱过的行不再压暗', (tester) async {
       for (final variant in LyricsVariant.values) {
         await tester.pumpWidget(
           wrap(
@@ -117,19 +122,36 @@ void main() {
           ),
         );
         final normal = tester.widget<Text>(find.text('第10句'));
-        expect(normal.style!.color, AppTokens.dark.textFaint);
         final past = tester.widget<Text>(find.text('第1句'));
-        expect(past.style!.color, AppTokens.dark.textDim);
-        // 不透明度是 CSS 的 `li { opacity: var(--past-opacity) }`：压整行，
-        // 不是把 alpha 乘进颜色 —— compact 0.62、歌词页覆盖成 0.5。
-        expect(
-          rowOpacity(tester, 1),
-          closeTo(variant == LyricsVariant.full ? 0.5 : 0.62, 0.01),
-          reason: '$variant 的 past 不透明度',
-        );
-        // 颜色本身保持 token 原值（不被 alpha 污染）
+        // 暗色主题里所有未高亮的行（没唱到 / 唱过）共用同一档柔白。
+        expect(normal.style!.color, kDarkIdleLyricColor);
+        expect(past.style!.color, kDarkIdleLyricColor);
+        expect(rowOpacity(tester, 1), 1.0, reason: '$variant 的 past 不压暗');
+        // 颜色本身保持原值（不被 alpha 污染）
         expect(past.style!.color!.a, 1.0);
       }
+    });
+
+    testWidgets('浅色主题仍保留 past textDim + 整行不透明度 .62', (tester) async {
+      await tester.pumpWidget(
+        wrapWithTokens(
+          SizedBox(
+            height: 300,
+            child: LyricsLinesView(
+              lines: lines,
+              trans: const [],
+              variant: LyricsVariant.compact,
+              activeIndex: 5,
+            ),
+          ),
+          AppTokens.lightMint,
+        ),
+      );
+      final normal = tester.widget<Text>(find.text('第10句'));
+      final past = tester.widget<Text>(find.text('第1句'));
+      expect(normal.style!.color, AppTokens.lightMint.textFaint);
+      expect(past.style!.color, AppTokens.lightMint.textDim);
+      expect(rowOpacity(tester, 1), closeTo(0.62, 0.01));
     });
   });
 
@@ -407,10 +429,10 @@ void main() {
         ),
       );
       expect(find.text('·'), findsOneWidget);
-      // 纯文本行一律不高亮：哪怕 activeIndex 指着第 0 行，颜色也是纯文本那档
+      // 纯文本行一律不高亮：暗色里同样是那档柔白，只是没有高亮的字重。
       expect(
         tester.widget<Text>(find.text('甲')).style!.color,
-        AppTokens.dark.textDim,
+        kDarkIdleLyricColor,
       );
       expect(
         tester.widget<Text>(find.text('甲')).style!.fontWeight,
@@ -1050,7 +1072,7 @@ void main() {
       );
       expect(
         tester.widget<Text>(find.text('Hello')).style!.color,
-        AppTokens.dark.textDim,
+        kDarkIdleLyricColor,
       );
     });
 
@@ -1093,7 +1115,7 @@ void main() {
       expect(find.text('第一行'), findsOneWidget);
       expect(
         tester.widget<Text>(find.text('第一行')).style!.color,
-        AppTokens.dark.textDim,
+        kDarkIdleLyricColor,
       );
       // 点它不该抛、也不该 seek
       final before = harness.driver.calls.length;
@@ -1381,6 +1403,7 @@ class _NoTranslation implements TranslationFetcher {
     required String title,
     required String artist,
     required double duration,
+    String lyricsText = '',
     CancelToken? cancel,
     bool useCache = true,
   }) async => const TranslationResult(

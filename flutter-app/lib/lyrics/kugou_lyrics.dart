@@ -80,35 +80,50 @@ class KugouLyrics implements LyricsProvider {
   }
 
   Future<LyricsRecord?> _lookup(LyricsQuery query, CancelToken? cancel) async {
-    final keyword = [query.trackName, query.artistName]
-        .where((part) => part.isNotEmpty)
-        .join(' ');
-    final songs = await _search(keyword, cancel: cancel);
-    if (songs.isEmpty) {
-      return null;
-    }
-
-    // 同一套认歌规则排优先级；被认过的歌从列表里删掉，下一轮再取次优。
-    final remaining = List<_KugouSong>.of(songs);
-    var attempts = 0;
-    while (remaining.isNotEmpty && attempts < _maxSongs) {
-      final picked = pickTranslatableSong(
-        remaining,
-        trackName: query.trackName,
-        artistName: query.artistName,
-        duration: query.duration,
-        // 有歌手就必须对得上：酷狗同名翻唱极多，只靠时长会拿错词。
-        strict: query.artistName.isNotEmpty,
-      );
-      if (picked == null) {
-        break;
+    /// 搜索词按候选表逐条试（剥掉内嵌歌手的曲名优先）：
+    /// 酷狗对整串「刀馬旦 - 李玟 周杰伦、方文山」照样能返回「刀马旦」，
+    /// 但认歌时曲名全等不了；先用干净的曲名搜，命中率与准确率都更高。
+    final searches = lyricsCandidates(query.trackName, query.artistName)
+        .take(3)
+        .toList(growable: false);
+    for (final search in searches) {
+      final keyword = [search.name, search.artist]
+          .where((part) => part.isNotEmpty)
+          .join(' ');
+      if (keyword.isEmpty) {
+        continue;
       }
-      remaining.removeWhere((song) => song.id == picked.id);
-      final song = songs.firstWhere((item) => item.id == picked.id);
-      attempts += 1;
-      final record = await _lyricFor(song, cancel: cancel);
-      if (record != null) {
-        return record;
+      final songs = await _search(keyword, cancel: cancel);
+      if (songs.isEmpty) {
+        continue;
+      }
+
+      // 同一套认歌规则排优先级；被认过的歌从列表里删掉，下一轮再取次优。
+      final remaining = List<_KugouSong>.of(songs);
+      var attempts = 0;
+      while (remaining.isNotEmpty && attempts < _maxSongs) {
+        final picked = pickTranslatableSong(
+          remaining,
+          trackName: search.name,
+          artistName: search.artist,
+          duration: query.duration,
+          // 有歌手就必须对得上（原标签与派生候选里带的都算）；只有原标签也没有
+          // 歌手时，裸曲名那条候选才允许纯时长兜底 —— 否则「十年」会把刘若英的
+          // 翻唱贴上周杰伦的词。酷狗同名翻唱极多，只靠时长会拿错词。
+          strict: search.strict ||
+              search.artist.isNotEmpty ||
+              query.artistName.isNotEmpty,
+        );
+        if (picked == null) {
+          break;
+        }
+        remaining.removeWhere((song) => song.id == picked.id);
+        final song = songs.firstWhere((item) => item.id == picked.id);
+        attempts += 1;
+        final record = await _lyricFor(song, cancel: cancel);
+        if (record != null) {
+          return record;
+        }
       }
     }
     return null;

@@ -56,6 +56,7 @@ class ProgressSlider extends StatefulWidget {
     required this.onSeekStart,
     required this.onSeekUpdate,
     required this.onSeekEnd,
+    this.enabled = true,
     super.key,
   });
 
@@ -67,6 +68,10 @@ class ProgressSlider extends StatefulWidget {
 
   /// 总时长（秒）；未知时为 null 或 0。
   final double? duration;
+
+  /// 是否挂着一首歌。`false` = React 里 `<input disabled>` 的那一档：圆点
+  /// 照画（在 0 位），但整颗 0.5 透明、不可拖（`app.css:1388-1391`）。
+  final bool enabled;
 
   /// 手指按下 / 拖拽开始：界面据此挂起「跟随播放器进度」。
   final VoidCallback onSeekStart;
@@ -130,11 +135,10 @@ class _ProgressSliderState extends State<ProgressSlider> {
   void _updateDrag(double dx, double trackWidth) {
     if (!_dragging || _total <= 0) return;
     _dragDelta += dx;
-    final next =
-        (_dragBase + _dragDelta * _secondsPerPixel(trackWidth)).clamp(
-          0.0,
-          _total,
-        );
+    final next = (_dragBase + _dragDelta * _secondsPerPixel(trackWidth)).clamp(
+      0.0,
+      _total,
+    );
     if (next == _dragValue) return;
     setState(() => _dragValue = next);
     widget.onSeekUpdate(next);
@@ -164,7 +168,10 @@ class _ProgressSliderState extends State<ProgressSlider> {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final shown = formatTime(_shown);
-    final total = formatTime(widget.duration);
+    // React 的右端时间直接 `formatTime(total)`，没有曲目时 total 是 0 ——
+    // 因此画的是 `0:00` 而不是 `--:--`（左端同理）。
+    final total = formatTime(_total);
+    final interactive = widget.enabled && _total > 0;
     return Semantics(
       label: '播放进度',
       value: '$shown / $total',
@@ -184,24 +191,30 @@ class _ProgressSliderState extends State<ProgressSlider> {
                   // .down：跨过 touch slop 的那一段位移也要交出来，
                   // 否则「一出手就拖半条」会丢掉这半条的进度。
                   dragStartBehavior: DragStartBehavior.down,
-                  onTapUp: (detail) =>
-                      _seekToTapPosition(detail.localPosition.dx, trackWidth),
-                  onHorizontalDragDown: (_) => _beginDrag(),
-                  onHorizontalDragStart: (_) => _beginDrag(),
-                  onHorizontalDragUpdate: (detail) =>
-                      _updateDrag(detail.delta.dx, trackWidth),
-                  onHorizontalDragEnd: (_) => _endDrag(),
-                  onHorizontalDragCancel: _cancelDrag,
+                  onTapUp: interactive
+                      ? (detail) => _seekToTapPosition(
+                          detail.localPosition.dx,
+                          trackWidth,
+                        )
+                      : null,
+                  onHorizontalDragDown: interactive
+                      ? (_) => _beginDrag()
+                      : null,
+                  onHorizontalDragStart: interactive
+                      ? (_) => _beginDrag()
+                      : null,
+                  onHorizontalDragUpdate: interactive
+                      ? (detail) => _updateDrag(detail.delta.dx, trackWidth)
+                      : null,
+                  onHorizontalDragEnd: interactive ? (_) => _endDrag() : null,
+                  onHorizontalDragCancel: interactive ? _cancelDrag : null,
                   child: SizedBox(
                     height: _sliderHeight,
                     child: Stack(
                       alignment: Alignment.centerLeft,
                       children: [
                         // rail → buffer → fill：后画的在上面
-                        _Layer(
-                          color: tokens.progressTrack,
-                          width: trackWidth,
-                        ),
+                        _Layer(color: tokens.progressTrack, width: trackWidth),
                         _Layer(
                           color: tokens.borderStrong,
                           width: trackWidth * _bufferedRatio,
@@ -217,22 +230,40 @@ class _ProgressSliderState extends State<ProgressSlider> {
                           // + `box-shadow: 0 0 12px -2px rgb(accent / .85)`。
                           gradient: LinearGradient(
                             colors: [
-                              Color.lerp(tokens.accent, tokens.sliderThumb, 0.22)!,
+                              Color.lerp(
+                                tokens.accent,
+                                tokens.sliderThumb,
+                                0.22,
+                              )!,
                               tokens.accent,
                             ],
                           ),
                           glow: tokens.accent,
                         ),
-                        if (_total > 0)
-                          Positioned(
-                            left:
-                                (trackWidth * _ratio - _thumbSize / 2).clamp(
-                                  0.0,
-                                  (trackWidth - _thumbSize).clamp(0.0, double.infinity),
-                                ),
-                            top: (_sliderHeight - _thumbSize) / 2,
-                            child: _Thumb(tokens: tokens),
+                        // 圆点常驻（没有曲目时停在 0 位、整颗 0.5 透明）：
+                        // React 的 `<input type="range">` 即使 `disabled` 也
+                        // 照样画 thumb（`.progress__input:disabled { opacity: .5 }`）。
+                        // 之前只在 `_total > 0` 时才画，空列表时就整颗消失，
+                        // 与 Web 差一截。
+                        Positioned(
+                          left: (trackWidth * _ratio - _thumbSize / 2).clamp(
+                            0.0,
+                            (trackWidth - _thumbSize).clamp(
+                              0.0,
+                              double.infinity,
+                            ),
                           ),
+                          top: (_sliderHeight - _thumbSize) / 2,
+                          child: Opacity(
+                            opacity: widget.enabled ? 1 : 0.5,
+                            child: Transform.scale(
+                              // `.progress__input:active::-webkit-slider-thumb
+                              // { transform: scale(1.25) }`
+                              scale: _dragging ? 1.25 : 1,
+                              child: _Thumb(tokens: tokens),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -241,7 +272,7 @@ class _ProgressSliderState extends State<ProgressSlider> {
             ),
           ),
           const SizedBox(width: _timeGap),
-          _TimeLabel(text: total, tokens: tokens, alignEnd: true),
+          _TimeLabel(text: total, tokens: tokens),
         ],
       ),
     );
@@ -317,22 +348,29 @@ class _Thumb extends StatelessWidget {
         // 圆点底是 token（app.css 的 `background: #ffffff`），ui/ 内不写颜色字面量
         color: tokens.sliderThumb,
         border: Border.all(color: tokens.accent, width: _thumbBorder),
+        boxShadow: [
+          // `box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65)`（app.css:1366）
+          BoxShadow(
+            color: const Color(0xFF000000).withValues(alpha: 0.65),
+            offset: const Offset(0, 2),
+            blurRadius: 8,
+          ),
+        ],
       ),
     );
   }
 }
 
 /// 端点时间：11.5 号等宽数字、`textDim`，固定 36 宽（跳动时行宽不抖）。
+///
+/// 两端都是**居中**（`.progress__time { text-align: center }`，app.css:1333），
+/// 不是「左端靠左、右端靠右」：0:00 只有 19px 宽，对齐方式差 3.5px，
+/// 双端并排就能看出来。
 class _TimeLabel extends StatelessWidget {
-  const _TimeLabel({
-    required this.text,
-    required this.tokens,
-    this.alignEnd = false,
-  });
+  const _TimeLabel({required this.text, required this.tokens});
 
   final String text;
   final AppTokens tokens;
-  final bool alignEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -341,7 +379,7 @@ class _TimeLabel extends StatelessWidget {
       child: Text(
         text,
         maxLines: 1,
-        textAlign: alignEnd ? TextAlign.right : TextAlign.left,
+        textAlign: TextAlign.center,
         style: TextStyle(
           fontSize: 11.5,
           color: tokens.textDim,

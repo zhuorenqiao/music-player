@@ -3,12 +3,12 @@
  *
  * 版式取自「简约主页」那一张：问候语 + 大标题 → 一张铺满整宽的播放卡
  * （右上角英文角标、左侧一根竖线与一枚小点、底部大字台名、右下角圆形播放键）
- * → 播放状线 → **分类页签**（音乐台 / 交通台 / 网络电台）→ 单列行表 → 页脚一句话。
+ * → 播放状线 → **分类页签**（音乐台 / 交通台 / 新闻台 / 文艺台 / 网络电台）→ 单列行表 → 页脚一句话。
  *
  * 「所属分类」写在播放卡顶部那行小字里（`传统 FM · 音乐台`），换台时跟着换；
  * 下方页签只负责筛台表，两者共用 `radioTabOf()` 那一份分类元数据。
- * 页签支持左右滑动切换（在页签 + 台表这一块横滑，松手过 56px 就翻页），
- * 键盘也能用 ←/→ 在页签间走 —— 见 [RadioTabs] 下面的手势说明。
+ * 页签与台表这一块支持左右滑：整条行表跟着手指平移，像微信里换一屏那样
+ * 左边进右边出（跟手推、松手补齐），点页签 / 键盘 ←/→ 也走同一段滑动 —— 见 `TabSlide`。
  *
  * 在播时大卡上的同心环会一圈圈慢慢向外扩散（暂停就冻在原地，不跳回）；
  * 列表缩略图不参与，40px 里再扩散只会像噪点。
@@ -19,7 +19,6 @@
  */
 
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -27,8 +26,6 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
   RADIO_STATIONS,
@@ -45,19 +42,7 @@ import {
 import { useRadio } from '../state/radio';
 import { BroadcastIcon, MoonIcon, MusicNoteIcon } from './PageIcons';
 import { LibraryMenu } from './LibraryMenu';
-import { SleepTimerButton } from './SleepTimerButton';
-
-/** 页签滑动切换的横向位移阈值（px）——与 Flutter `kTabSwipePx` 同值。 */
-const TAB_SWIPE_PX = 56;
-
-/** 横向位移必须是纵向的这么多倍：竖着划列表不切页（与 `useTrackSwipe` 同一道闸）。 */
-const TAB_SWIPE_RATIO = 1.25;
-
-/** 起手死区：位移没过它之前还看不出方向，不抢手势。 */
-const TAB_SWIPE_SLOP = 10;
-
-/** 台表换页时从滑入方向进来的位移（px），与 Flutter `_TabSwipeArea` 同值。 */
-const TAB_PANEL_IN_PX = 24;
+import { TabSlide } from './TabSlide';
 
 /** 播放 / 暂停图形。 */
 export function PlayGlyph({ playing }: { playing: boolean }) {
@@ -232,6 +217,8 @@ function RadioHero() {
       <div className="radio-hero__body">
         <p className="radio-hero__name">{station.name}</p>
         <p className="radio-hero__detail">{radioDetail(station)}</p>
+        {/* 一句话简介：台多了以后，光看台名分不出「这首该不该点」，补一行味道 */}
+        <p className="radio-hero__intro">{station.intro}</p>
         {error ? <p className="radio-hero__error">{errorMessage}</p> : null}
       </div>
 
@@ -280,6 +267,17 @@ function RadioTabs({ active, onChange }: {
   onChange: (category: RadioCategory) => void;
 }) {
   const stripRef = useRef<HTMLDivElement>(null);
+
+  // 五颗页签在窄屏放不下、整条是横滚的：换页（点 / 键盘 / 左右滑）之后，
+  // 把当前那颗滚回可见区 —— 否则滑到「网络电台」时页签条还停在原处，
+  // 画面上看不到自己选中了哪一档。只在真的出界时滚，不打断用户的手动平移。
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const button = strip.querySelector<HTMLButtonElement>('.radio-tabs__btn.is-active');
+    if (!button) return;
+    button.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+  }, [active]);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
@@ -364,18 +362,10 @@ export function RadioPage({ onBack, onSleep }: {
 }) {
   const { current } = useRadio();
   const [active, setActive] = useState<RadioCategory>(current?.category ?? 'music');
-  const stations = useMemo(() => radioStationsOf(active), [active]);
   const greeting = useMemo(() => radioGreeting(), []);
 
   /** 往下滚（手指往上滑）时把右上角三颗收起来，往回滚再放出来。 */
   const [actionsHidden, setActionsHidden] = useState(false);
-
-  /** 新台表从哪边进来：+1 从右（左滑翻到下一页）、-1 从左；0 是进页面，不播动画。 */
-  const [enterFrom, setEnterFrom] = useState(0);
-  /** 手势起点：`pointerup` 与它相减，横竖判定都按起止坐标算。 */
-  const gesture = useRef<{ id: number; x: number; y: number; axis: 'x' | 'y' | null } | null>(null);
-  /** 拖动过页签后浏览器仍会补一发 click，用它把那一发吃掉，别误开播。 */
-  const suppressClick = useRef(false);
 
   useEffect(() => {
     // 电台页整页贴 body 滚（`.app` 在这页放开 overflow），所以听 window 的 scroll。
@@ -403,73 +393,6 @@ export function RadioPage({ onBack, onSleep }: {
 
   const activeIndex = RADIO_TABS.findIndex((tab) => tab.id === active);
 
-  const selectTab = useCallback((next: RadioCategory, direction?: 1 | -1) => {
-    if (next === active) return;
-    const from = RADIO_TABS.findIndex((tab) => tab.id === active);
-    const to = RADIO_TABS.findIndex((tab) => tab.id === next);
-    setEnterFrom(direction ?? (to > from ? 1 : -1));
-    setActive(next);
-  }, [active]);
-
-  /** 左滑 → 下一页、右滑 → 上一页；到头不动（也不回弹，本来就没跟手位移）。 */
-  const swipeTab = (step: 1 | -1) => {
-    const target = RADIO_TABS[activeIndex + step];
-    if (!target) return;
-    selectTab(target.id, step);
-  };
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    // 鼠标只认左键；触摸 / 触控笔都放行
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, axis: null };
-  };
-
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = gesture.current;
-    if (!start || start.id !== event.pointerId) return;
-    const dx = event.clientX - start.x;
-    const dy = event.clientY - start.y;
-    if (!start.axis) {
-      // 死区里还看不出方向；横竖倾斜到「横向为主」才归这里，否则让页面滚
-      if (Math.abs(dx) < TAB_SWIPE_SLOP && Math.abs(dy) < TAB_SWIPE_SLOP) return;
-      if (Math.abs(dx) <= Math.abs(dy) * TAB_SWIPE_RATIO) {
-        start.axis = 'y';
-        return;
-      }
-      start.axis = 'x';
-      suppressClick.current = true;
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        // 指针已经抬起（浏览器中途取消），捕获失败不影响后面的判定
-      }
-    }
-  };
-
-  const finishSwipe = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = gesture.current;
-    gesture.current = null;
-    if (!start || start.id !== event.pointerId || start.axis !== 'x') return;
-    const dx = event.clientX - start.x;
-    const dy = event.clientY - start.y;
-    // 够远且横向为主才翻页（与 Flutter `_TabSwipeArea` 同一套口径）
-    if (Math.abs(dx) < TAB_SWIPE_PX || Math.abs(dx) <= Math.abs(dy) * TAB_SWIPE_RATIO) return;
-    swipeTab(dx < 0 ? 1 : -1);
-  };
-
-  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    finishSwipe(event);
-    // 这一发 click 若真来了会先被下头吃掉；有些浏览器要等一拍才补发，留 300ms 兜底
-    window.setTimeout(() => { suppressClick.current = false; }, 300);
-  };
-
-  const onClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!suppressClick.current) return;
-    suppressClick.current = false;
-    event.preventDefault();
-    event.stopPropagation();
-  };
-
   return (
     <div className="radio-page">
       <header className={`radio-head${actionsHidden ? ' is-actions-hidden' : ''}`}>
@@ -480,15 +403,12 @@ export function RadioPage({ onBack, onSleep }: {
             <span className="radio-head__sub">LIVE RADIO</span>
           </span>
         </span>
-        {/* 右侧这一组：睡眠定时器 → 「休眠」互跳 → 「音乐」回退 → 「更多」。
-            定时器与音乐页那几颗是同一个组件（交互一致：图标 → 滑杆选时长 +
-            自定义分钟数 + 开始 / 取消；跑起来后图标旁直接显示剩余 mm:ss）。
-            页头在上面，所以面板向下弹、贴按钮右缘展开；到点时它会把电台也一并
-            暂停（见 state/sleep-timer.tsx）。
+        {/* 右侧这一组：「休眠」互跳 → 「音乐」回退 → 「更多」。
+            睡眠定时器 2026-11-29 起收进「更多」（与音乐页同一套二级抽屉，
+            计时中在菜单行尾显示剩余 mm:ss）—— 页头不再挂那颗常驻闹钟。
             「休眠」这一颗与休眠页右上角那颗「电台」互为邻居入口，两页各留一条
             回音乐页的路 —— 条上的暂停 / 关闭才是停台的地方。 */}
         <div className="radio-head__actions">
-          <SleepTimerButton variant="head" />
           <button
             className="btn radio-head__sleep"
             type="button"
@@ -509,10 +429,15 @@ export function RadioPage({ onBack, onSleep }: {
             <MusicNoteIcon />
             <span className="btn__text">音乐</span>
           </button>
-          {/* 右上角「更多」：只留「换肤」这一项（`showLibraryActions={false}`）。
+          {/* 右上角「更多」：曲库操作不放（`showLibraryActions={false}`），
+              定时器与换肤都从这里进。
               电台是另一条音频链路，这页不提供添加 / 清空播放列表，免得听着电台
               误操作了音乐曲库；换肤不再只能回音乐页才找得到。 */}
-          <LibraryMenu className="radio-head__menu" showLibraryActions={false} />
+          <LibraryMenu
+            className="radio-head__menu"
+            showLibraryActions={false}
+            showSleepTimer
+          />
         </div>
       </header>
 
@@ -525,38 +450,27 @@ export function RadioPage({ onBack, onSleep }: {
       <RadioStatus />
 
       {/* 页签 + 台表整块接横滑：`touch-action: pan-y` 把纵向留给页面滚动，
-          横向手势归这里；竖着划会被 [onPointerMove] 判成 axis='y' 直接放行。 */}
-      <div
+          横向手势归 `TabSlide`；竖着划会被它判成 axis='y' 直接放行。
+          点页签 / 键盘 ←/→ 也走同一段滑动 —— 页面只是换一个 `index`。 */}
+      <TabSlide
         className="radio-panel"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={() => {
-          gesture.current = null;
-          window.setTimeout(() => { suppressClick.current = false; }, 300);
+        index={activeIndex}
+        count={RADIO_TABS.length}
+        onChange={(next) => setActive(RADIO_TABS[next].id)}
+        tabs={<RadioTabs active={active} onChange={(next) => setActive(next)} />}
+        panelId="radio-panel"
+        panelLabel={(next) => `${RADIO_TABS[next].label} ${radioStationsOf(RADIO_TABS[next].id).length} 台`}
+        renderPage={(next) => {
+          const list = radioStationsOf(RADIO_TABS[next].id);
+          return (
+            <ul className="radio-list">
+              {list.map((station) => (
+                <li key={station.id} className="radio-list__item"><StationRow station={station} /></li>
+              ))}
+            </ul>
+          );
         }}
-        onClickCapture={onClickCapture}
-      >
-        <RadioTabs active={active} onChange={selectTab} />
-        <div
-          key={active}
-          className={`radio-panel__page${enterFrom === 0 ? '' : ' is-enter'}`}
-          style={{ '--panel-from': `${enterFrom >= 0 ? TAB_PANEL_IN_PX : -TAB_PANEL_IN_PX}px` } as CSSProperties}
-          onAnimationEnd={(event) => {
-            // 动画收尾就把标记摘掉，页面上不留一个永久的 transform（会凭空多一层合成）
-            if (event.animationName === 'radio-panel-in') setEnterFrom(0);
-          }}
-        >
-          <ul
-            className="radio-list"
-            id="radio-panel"
-            role="tabpanel"
-            aria-label={`${radioTabOf(active).label} ${stations.length} 台`}
-          >
-            {stations.map((station) => <li key={station.id} className="radio-list__item"><StationRow station={station} /></li>)}
-          </ul>
-        </div>
-      </div>
+      />
 
       <p className="radio-foot">让声音，慢一点。</p>
     </div>

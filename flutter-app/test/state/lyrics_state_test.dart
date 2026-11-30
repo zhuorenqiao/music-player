@@ -301,6 +301,22 @@ void main() {
     expect(empty.translatable, isFalse);
   });
 
+  test('translatable 只看上屏行：没打时间轴的英文尾巴不算外语', () async {
+    // 真实案例：中文歌的 LRC 末尾常带一段没有时间轴的英文译文 / 下载站页脚。
+    // parseLrc 会把它丢掉（不上屏），但按原始文本判语种时这些拉丁字符会把
+    // 比例压到阈值以下 → 白跑一次译文请求，歌词页顶上多一句
+    // 「译文库没匹配到这首歌（曲名/歌手对不上）」，而歌词明明已经显示着。
+    final t = track(
+      lyrics: '[00:01]我的生活像 拍了一场戏\n'
+          '[00:02]有超多导演跟编剧\n'
+          'My life is like acting in a play\n'
+          'Lyrics downloaded from example.com',
+    );
+    final state = build()..attach(t);
+    expect(state.displayLines.length, 2);
+    expect(state.translatable, isFalse);
+  });
+
   // ---- fix round 1（复审 I1 / M2 / M3 的回归用例） ----------------------
 
   test('匹配成功后推进 4 秒，状态行仍是最终文案（慢提示必须已作废）', () async {

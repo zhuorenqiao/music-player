@@ -1,7 +1,8 @@
 // lib/metadata/byte_reader.dart
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
+
+import '../core/platform_files.dart';
 
 /// 只读需要的字节：文件源带 8MB 上限，任何越界读取都返回可用部分或空。
 ///
@@ -48,6 +49,17 @@ class ByteSource {
     List<int>? prefetched,
   }) => ByteSource._(null, path, maxBytes, prefetched: prefetched);
 
+  /// 跨平台来源：Web 端整份字节就在平台内存表里（导入时已登记），零拷贝走内存
+  /// 源；桌面端仍是文件源（[platformBytesSync] 恒为 null）。
+  ///
+  /// 两种介质的读取语义完全一致 —— 唯一的差别是 Web 上没有「单次读取上限」
+  /// （字节本来就在内存里，没有句柄成本）。
+  factory ByteSource.fromRef(String ref, {List<int>? prefetched}) {
+    final bytes = platformBytesSync(ref);
+    if (bytes != null) return ByteSource._(bytes, null, defaultMaxBytes);
+    return ByteSource.fromFile(ref, prefetched: prefetched);
+  }
+
   /// 标签区（含内嵌封面）最多读这么多，与原版 `MAX_TAG_BYTES` 对齐。
   static const int defaultMaxBytes = 8 * 1024 * 1024;
 
@@ -67,12 +79,8 @@ class ByteSource {
   int get length {
     final cached = _length;
     if (cached != null) return cached;
-    try {
-      return _length = File(_path!).lengthSync();
-    } catch (_) {
-      // 文件不存在 / 无权限：按空文件处理。
-      return _length = 0;
-    }
+    // 文件不存在 / 无权限：按空文件处理。
+    return _length = platformLengthSync(_path!) ?? 0;
   }
 
   /// 读 [count] 字节；不够就只给可用的前缀。
@@ -163,23 +171,9 @@ class ByteSource {
     return _head = head;
   }
 
-  /// 真正的偏移读取：打开 → 定位 → 读 → 关闭；任何一步失败都返回空。
-  Future<Uint8List> _readRange(int offset, int count) async {
-    RandomAccessFile? handle;
-    try {
-      handle = await File(_path!).open();
-      await handle.setPosition(offset);
-      return await handle.read(count);
-    } catch (_) {
-      return Uint8List(0);
-    } finally {
-      try {
-        await handle?.close();
-      } catch (_) {
-        // 关闭失败不影响本次读取结果。
-      }
-    }
-  }
+  /// 真正的偏移读取：平台层打开 → 定位 → 读 → 关闭；任何一步失败都返回空。
+  Future<Uint8List> _readRange(int offset, int count) =>
+      platformReadRange(_path!, offset, count);
 }
 
 /// Latin-1 编码（非 Latin-1 字符返回 null，由调用方判不匹配）。

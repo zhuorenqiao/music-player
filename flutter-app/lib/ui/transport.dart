@@ -137,7 +137,8 @@ class TransportBar extends StatelessWidget {
     final player = context.read<PlayerState>();
     // M3 T11：歌词页开着时 WaveStrip 显示在 transport 行（app.css:3926），
     // 首页隐藏（:1111）。
-    final inLyricsPage = context.watch<LyricsPageController?>()?.isOpen ?? false;
+    final inLyricsPage =
+        context.watch<LyricsPageController?>()?.isOpen ?? false;
     // D.3：帧表从组合根注入的 SpectrumState 取。provider 可空 watch ——
     // 与歌词/封面那几处同一容错模式（纯展示测试没注册时退回装饰回退）。
     //
@@ -165,17 +166,25 @@ class TransportBar extends StatelessWidget {
       desktop: desktop,
       showWaveStrip: inLyricsPage,
       waveStrip: waveStrip,
-      // 进度行只挂 position：缓冲值在重建时顺带读一次，不单独订阅。
-      progress: ValueListenableBuilder<double>(
-        valueListenable: player.position,
-        builder: (context, position, _) => ProgressSlider(
-          position: position,
-          buffered: player.buffered.value,
-          duration: _totalOf(player),
-          onSeekStart: () {},
-          onSeekUpdate: (_) {},
-          onSeekEnd: (seconds) => unawaited(player.seekTo(seconds)),
-        ),
+      // 进度行挂 position；`enabled`（有没有歌）只跟 view 走 —— view 是语义
+      // 变化才动的那一路，套在外层不会跟着每帧 position 一起重建。
+      progress: ListenableBuilder(
+        listenable: player.view,
+        builder: (context, _) {
+          final hasCurrent = player.view.value.current != null;
+          return ValueListenableBuilder<double>(
+            valueListenable: player.position,
+            builder: (context, position, _) => ProgressSlider(
+              position: position,
+              buffered: player.buffered.value,
+              duration: _totalOf(player),
+              enabled: hasCurrent,
+              onSeekStart: () {},
+              onSeekUpdate: (_) {},
+              onSeekEnd: (seconds) => unawaited(player.seekTo(seconds)),
+            ),
+          );
+        },
       ),
       // 控制行只挂 view：语义变化才重建，进度 tick 与缓冲 tick 都不动它。
       controls: ValueListenableBuilder<TransportView>(
@@ -197,8 +206,7 @@ class TransportBar extends StatelessWidget {
           // 桌面档：歌词页占掉右栏时才补列表入口（React 同款规则）。
           // 大屏（≥1280）歌词页左列已常驻列表，这颗入口就多余了
           // （`body.is-lyrics-page .controls__queue { display: none }`，app.css:5035-5037）。
-          showQueue: inLyricsPage &&
-              !isWide(MediaQuery.sizeOf(context).width),
+          showQueue: inLyricsPage && !isWide(MediaQuery.sizeOf(context).width),
         ),
       ),
     );
@@ -298,7 +306,7 @@ class TransportBar extends StatelessWidget {
             //    + `.transport__wave { padding-bottom: 2px }` → 频谱底边到进度条
             //    顶边就 **2px**（app.css:1173-1188）。之前写死 6px，正是用户看到的
             //    「Flutter 的音谱条离进度条比 Web 远一截」。
-            //  · 简约模式（这行只有 T / 水滴 / 闹钟）：`.transport { gap: 12px }`
+            //  · 简约模式（这行只有 T / 水滴）：`.transport { gap: 12px }`
             //    被 `.transport__wave { margin-bottom: -4px }` 抵掉 4px → **8px**
             //    （app.css:1159-1163）。
             SizedBox(height: showWaveStrip ? 2 : 8),
@@ -326,17 +334,21 @@ class _WaveRow extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final row = Row(
       children: [
-        if (!showWaveStrip) ...[
-          const ToolButtons(),
-          const SizedBox(width: 10),
-        ],
+        if (!showWaveStrip) ...[const ToolButtons(), const SizedBox(width: 10)],
         if (showWaveStrip) Expanded(child: strip),
       ],
     );
-    // 沉浸模式：三颗按钮统一放在频谱条上方，左端与简约模式完全对齐。
-    // 窄屏另把波形下拉放进这一行，并保留点空白退出手势。
+    // 沉浸模式：工具行统一排在频谱条上方，左端与简约模式完全对齐；
+    // 波形下拉贴在这一行右端（两档宽度一致，页头不再放它）。
+    // 窄屏这一行剩下的空白保留「点一下退回简约模式」的热区。
     if (showWaveStrip) {
-      final tools = Row(children: const [ToolButtons()]);
+      final toolsRow = Row(
+        children: const [
+          ToolButtons(),
+          Spacer(),
+          WaveStylePicker(side: ToolPanelSide.above),
+        ],
+      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -345,16 +357,10 @@ class _WaveRow extends StatelessWidget {
               key: const Key('transport-tap-to-simple'),
               behavior: HitTestBehavior.opaque,
               onTap: () => context.read<LyricsPageController?>()?.close(),
-              child: Row(
-                children: const [
-                  ToolButtons(),
-                  Spacer(),
-                  WaveStylePicker(side: ToolPanelSide.above),
-                ],
-              ),
+              child: toolsRow,
             )
           else
-            tools,
+            toolsRow,
           const SizedBox(height: 6),
           row,
         ],

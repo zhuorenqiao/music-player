@@ -157,9 +157,21 @@ export function LyricsProvider({ track, children }: { track: Track | null; child
   );
 
   const lyricsText = track?.lyrics || track?.lyricsPlain || '';
+  /**
+   * 判「要不要中文译文」只看**实际显示的行**，不看原始歌词文本。
+   *
+   * 原始文本里常带着不会上屏的尾巴：没打时间轴的译文块、下载站的英文页脚、
+   * 只进 meta 的署名。按原文判时这些拉丁字符会把一首中文歌的比例压到阈值以下，
+   * 于是白跑一次译文请求，译文库认不到歌，歌词页顶上就多出一句
+   * 「译文库没匹配到这首歌（曲名/歌手对不上）」—— 歌词本身明明已经显示着。
+   */
+  const displayText = useMemo(
+    () => displayLines.map((line) => line.text).join('\n'),
+    [displayLines],
+  );
   const translatable = useMemo(
-    () => displayLines.length > 0 && needsTranslation(lyricsText),
-    [displayLines.length, lyricsText],
+    () => displayLines.length > 0 && needsTranslation(displayText),
+    [displayLines.length, displayText],
   );
 
   const [bilingual, setBilingualState] = useState(readBilingualPref);
@@ -311,13 +323,12 @@ export function LyricsProvider({ track, children }: { track: Track | null; child
       return translation?.machine ? '网页版使用机器翻译（仅供参考）' : '';
     }
     if (transState === 'none') {
-      if (transReason === 'song-not-matched') {
-        return '译文库没匹配到这首歌（曲名/歌手对不上）';
-      }
-      if (transReason === 'no-translation') {
-        return '这首歌还没有中文译文';
-      }
-      return '译文库里没有这首歌的中文译文';
+      /**
+       * 「译文库没有译文」不是歌词故障：歌词已经正常显示了，把这句摆在歌词页顶上
+       * 只会被读成「这首歌没找到」。状态行交还给歌词本身，原因留在「双语」开关的
+       * title 里（走 BilingualToggle 的 titleMap），点开关重试时也有说明。
+       */
+      return '';
     }
     if (transState === 'unavailable') {
       return '中文译文需要本地代理服务（npm run dev）';

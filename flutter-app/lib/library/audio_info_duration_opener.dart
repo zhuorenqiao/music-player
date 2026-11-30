@@ -9,6 +9,7 @@
 // `getAudioInfo` 只读容器头，MP3 / FLAC / M4A / WAV 通常几十毫秒就回来。
 // 它读不出来的格式（或不支持该容器的平台）再退回 media_kit，行为不变。
 import 'package:audio_decoder/audio_decoder.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'duration_probe.dart';
 
@@ -25,6 +26,9 @@ class AudioInfoDurationOpener {
   /// 只在主路径真的给不出正数时才碰 fallback：
   /// 插件异常、容器头里没有时长（0 / NaN）都算「这条读不出来」。
   Future<double> call(String source) async {
+    // Web 没有 audio_decoder 的平台通道（MethodChannel 另一端不存在），
+    // 直接交给 media_kit：浏览器用 <audio> 的 loadedmetadata 就能拿到时长。
+    if (kIsWeb) return _fallback(source);
     try {
       final seconds = await _audioInfo(source);
       if (seconds.isFinite && seconds > 0) return seconds;

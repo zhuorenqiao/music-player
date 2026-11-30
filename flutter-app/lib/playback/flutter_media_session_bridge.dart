@@ -23,11 +23,11 @@
 //     默认**关**，必须显式打开才会拿唤醒锁（Android）/ 阻止系统睡眠（Windows）。
 //     开关本身就是释放手段（传 false），包里没有单独的 release / dispose 调用。
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_media_session/flutter_media_session.dart' as fms;
 
+import '../core/platform_files.dart';
 import '../cover/generated_artwork.dart';
 import 'media_session_bridge.dart';
 
@@ -112,10 +112,10 @@ Set<fms.MediaAction> mediaActionsFor(PublishedSnapshot snapshot) {
 String? toArtUri(String? path) {
   if (path == null || path.isEmpty) return null;
   if (path.startsWith('http')) return path;
+  // Web 没有系统媒体会话（媒体会话桥在浏览器里是空实现），不需要封面 URI。
   if (kIsWeb) return null;
   try {
-    final file = File(path);
-    return file.existsSync() ? file.uri.toString() : null;
+    return platformExistsSync(path) ? platformPlayableUri(path) : null;
   } catch (_) {
     return null;
   }

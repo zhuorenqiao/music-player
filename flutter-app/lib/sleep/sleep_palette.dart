@@ -4,8 +4,8 @@
 //
 // 与页面其余部分不同：夜色卡（月亮 / 星点 / 呼吸环 / 卡面文字）不随主题翻。
 // 深蓝底 + 月金在浅色主题下也保持同一块「另一个时空」，换肤不会把它变成
-// 粉底或冷白。色值逐字取自 React `src/styles/app.css` 的 `T32 · 休眠` 区块，
-// 改一处必须改另一处。
+// 粉底或冷白。色值逐字取自 React `src/styles/app.css` 的 `T32 · 休眠` 区块
+// （缩略卡夜色取自 `src/lib/sleep.ts` 的 `SLEEP_CARD_ART`），改一处必须改另一处。
 import 'package:flutter/material.dart';
 
 abstract final class SleepPalette {
@@ -45,6 +45,16 @@ abstract final class SleepPalette {
 
   /// 缩略图里的小月亮 / 星点。
   static const Color thumbMoon = Color(0xFFF0E3C4);
+
+  /// 列表缩略卡的夜色（渐变两端）：全目录统一取「夜雨 · 屋檐」那一档，
+  /// 与 React `SLEEP_CARD_ART` 同值。之前每条曲目一套色（绿 / 棕 / 青…），
+  /// 列表里 12 张小卡深浅不一；现在共用同一片夜色，不再按曲目分色。
+  static const Color cardArtFrom = Color(0xFF16233D);
+  static const Color cardArtTo = Color(0xFF0A0F1D);
+
+  /// 播放卡右上那团微光（`sleep-glow` / `--sleep-glow-rgb`）：同样全目录统一，
+  /// 不随曲目换色 —— 播篝火时月亮旁不会再透出一团暖棕灰。
+  static const Color cardGlow = Color(0xFF6C9BE8);
 
   /// 页头 logo 的夜色方块与月金描边（CSS `linear-gradient(150deg,#26304f,#0c1120)`、
   /// `border: 1px solid rgba(233,216,180,.3)`）。

@@ -28,141 +28,24 @@ import 'dart:typed_data';
 import 'package:audio_decoder/audio_decoder.dart';
 import 'package:flutter/foundation.dart';
 
-/// FFT 帧长（spec §10.1）。
-const int kFrameSize = 2048;
-/// Hann 窗 hop（≈23.2ms @44100；入库帧对齐 50ms，见下）。
-const int kHop = 1024;
-/// 折叠段数（缓存帧格式）。
-const int kBandCount = 64;
-/// 时域包络点数（缓存帧格式）。
-const int kWavCount = 128;
-/// 缓存头字节数（'LSPC'4 + ver2 + sr4 + frameMs2 + bands2 + wave2 + frames4）。
-const int kBinHeaderSize = 20;
-/// 每帧负载字节数（64×uint8 + 128×int8）。
-const int kFrameBytes = kBandCount + kWavCount;
-/// 解码目标采样率（convertToWav 归一化输出）。
-const int kTargetSampleRate = 44100;
-/// 入库帧对齐周期（ms，spec §10.1「每 50ms 一帧」）。
-const int kFrameMs = 50;
-/// 缓存魔数。
-const String kBinMagic = 'LSPC';
-/// 缓存格式版本。
-///
-/// 2：把 [computeSpectrumSync] 的幅度谱改成**归一化**语义（除以
-/// `kFrameSize / 4`，即 Hann 相干增益 0.5 × 单边谱 2/N）。版本 1 的缓存是
-/// 未归一化的原始 |X[k]|，dB 整体高出约 +54dB，所有频段一起被打到饱和
-///（实测旧缓存的 64 段均值全在 0.64~0.69、段间形状差 < 0.08），画出来就是
-/// 一条「不动的一整面格子」——用户看到的「假频谱」正是这批缓存。
-/// 旧文件仍会被当成未命中（[SpectrumFrameTable.fromBin] 按版本拒收），
-/// 下次播放同一首时按同指纹路径重算覆盖。
-const int kBinVersion = 2;
+import 'spectrum_analyzer.dart';
+import 'spectrum_source.dart';
+import 'spectrum_table.dart';
 
-/// 缓存帧表：解析结果，读取端按 positionSeconds 插值取帧。
-class SpectrumFrameTable {
-  const SpectrumFrameTable({
-    required this.sampleRate,
-    required this.frameMs,
-    required this.frameCount,
-    required this.bands,
-    required this.wave,
-  });
-
-  /// PCM 采样率（恒为 44100）。
-  final int sampleRate;
-  /// 入库帧周期 ms（恒为 50）。
-  final int frameMs;
-  /// 入库帧数（每帧 64 bands + 128 wave 点）。
-  final int frameCount;
-  /// frameCount × 64，uint8。
-  final Uint8List bands;
-  /// frameCount × 128，int8（时域峰谷包络）。
-  final Int8List wave;
-
-  /// 从缓存字节反序列化。头校验（魔数 LSPC、版本 1、字段一致、长度自洽）
-  /// 失败返回 null，调用方走重算/装饰回退。
-  static SpectrumFrameTable? fromBin(Uint8List bytes) {
-    if (bytes.length < kBinHeaderSize) return null;
-    final magic = ascii.decode(bytes.sublist(0, 4), allowInvalid: false);
-    if (magic != kBinMagic) return null;
-    final bd = ByteData.sublistView(bytes);
-    final version = bd.getUint16(4, Endian.little);
-    if (version != kBinVersion) return null;
-    final sampleRate = bd.getUint32(6, Endian.little);
-    final frameMs = bd.getUint16(10, Endian.little);
-    final bandCount = bd.getUint16(12, Endian.little);
-    final waveCount = bd.getUint16(14, Endian.little);
-    final frameCount = bd.getUint32(16, Endian.little);
-    if (sampleRate <= 0 || frameMs <= 0 || bandCount == 0 || waveCount == 0) {
-      return null;
-    }
-    final need = kBinHeaderSize + frameCount * (bandCount + waveCount);
-    if (bytes.length != need) return null;
-    final bands = Uint8List.sublistView(bytes, kBinHeaderSize,
-        kBinHeaderSize + frameCount * bandCount);
-    final wave = Int8List.sublistView(bytes,
-        kBinHeaderSize + frameCount * bandCount, need);
-    return SpectrumFrameTable(
-      sampleRate: sampleRate,
-      frameMs: frameMs,
-      frameCount: frameCount,
-      bands: bands,
-      wave: wave,
-    );
-  }
-
-  /// 序列化为缓存字节（头小端）。
-  Uint8List toBin() {
-    final out = BytesBuilder();
-    out.add(ascii.encode(kBinMagic));
-    final bd = ByteData(16);
-    bd.setUint16(0, kBinVersion, Endian.little);
-    bd.setUint32(2, sampleRate, Endian.little);
-    bd.setUint16(6, frameMs, Endian.little);
-    bd.setUint16(8, bandCountOf(this), Endian.little);
-    bd.setUint16(10, waveCountOf(this), Endian.little);
-    bd.setUint32(12, frameCount, Endian.little);
-    out.add(bd.buffer.asUint8List());
-    out.add(bands);
-    out.add(Uint8List.view(wave.buffer, wave.offsetInBytes, wave.length));
-    return out.toBytes();
-  }
-
-  /// 原子落盘（.tmp + rename，避免读到半截缓存）。
-  Future<void> saveTo(String path) async {
-    final bytes = toBin();
-    final tmp = '$path.tmp';
-    final f = File(tmp);
-    await f.writeAsBytes(bytes, flush: true);
-    try {
-      await f.rename(path);
-    } on FileSystemException {
-      // rename 跨卷失败时退化为普通写。
-      await File(path).writeAsBytes(bytes, flush: true);
-      await f.delete();
-    }
-  }
-
-  /// 读缓存；头校验失败/IO 失败返回 null（调用方重算或走装饰回退）。
-  static Future<SpectrumFrameTable?> loadFrom(String path) async {
-    try {
-      final bytes = await File(path).readAsBytes();
-      return fromBin(bytes);
-    } on FileSystemException {
-      return null;
-    }
-  }
-}
-
-// 字段一致性取值（fromBin 已校验一致，这里只是序列化时的口径）。
-int bandCountOf(SpectrumFrameTable t) {
-  final n = t.frameCount == 0 ? 0 : t.bands.length ~/ t.frameCount;
-  return n > 0 ? n : kBandCount;
-}
-
-int waveCountOf(SpectrumFrameTable t) {
-  final n = t.frameCount == 0 ? 0 : t.wave.length ~/ t.frameCount;
-  return n > 0 ? n : kWavCount;
-}
+// —— 帧表模型与源接口在纯 Dart 文件里（Web 端也要用这三份）——
+// spectrum_table.dart：常量 + SpectrumFrameTable（读写缓存走平台文件层）
+// spectrum_source.dart：SpectrumSource / SpectrumWindowSource 接口
+// spectrum_analyzer.dart：切窗 / FFT / 折带 / 包络（纯 Dart，Web 端共用同一份）
+//
+// 这里顺手 re-export 三份，保持改造前「import 本文件就能拿到模型与接口」的
+// 用法不变（测试与老调用点不必逐个改 import）。
+//
+// 本文件是桌面 / 移动的实现：audio_decoder 平台通道 + compute isolate + FFT。
+// Web 上是 spectrum_pipeline_web.dart（Web Audio 解码 + 同一套分析器，见
+// wave/spectrum.dart 的条件导出）。
+export 'spectrum_analyzer.dart';
+export 'spectrum_source.dart';
+export 'spectrum_table.dart';
 
 /// 缓存 key 指纹：'$path|$mtimeMs|$size'。
 /// mtimeMs/size 缺省时从 File.statSync 读（stat 失败或路径不存在记 -1，
@@ -199,200 +82,44 @@ String spectrumCacheName(String fingerprint) {
   return h.toRadixString(16).padLeft(16, '0');
 }
 
-/// 幅度谱 → AnalyserNode 的 0..255 字节语义
-/// （getByteFrequencyData：dB 域 minDecibels=-90 / maxDecibels=-15 线性映射）。
-/// 独立函数便于测试。
-int dbToByte(double dB) {
-  const minDb = -90.0;
-  const maxDb = -15.0;
-  final t = (dB - minDb) / (maxDb - minDb);
-  return clampi((t * 255).round(), 0, 255);
-}
-
-/// 纯计算核心：WAV(44100/mono/16bit) → 帧表。
+/// 纯计算核心：WAV(PCM/16bit) → 帧表。
 ///
-/// 顶层函数，专供 compute() 调用（compute 只接受顶层/static 函数）。
-/// 不碰平台通道——convertToWav 必须在主 isolate 先做完。
-SpectrumFrameTable computeSpectrumSync(
-  String wavPath, {
-  int sampleRate = kTargetSampleRate,
-}) {
+/// 真正的切窗 / FFT / 折带 / 包络在 `spectrum_analyzer.dart`
+///（[computeSpectrumFromSamples]，纯 Dart，Web 端用同一份算法）。这里只剩
+///「读盘 + 解析 WAV 头」，因为两端的解码路径完全不同：桌面走 audio_decoder
+/// 平台通道，Web 走 Web Audio 的 decodeAudioData。
+///
+/// 采样率**从 WAV 头里读**，不再写死 44100：分段解析走 `trimAudio`，它按源
+/// 采样率出 WAV（48k 的 FLAC/MP3 很常见），如果强行按 44100 算，帧步长会偏，
+/// 30 秒就能漂出半秒。帧长 2048 点在不同采样率下时长略有差别（46.4ms @44.1k、
+/// 42.7ms @48k），但入库帧仍按 50ms 槽对齐，视觉上无差别。
+///
+/// [startMs] 是这段 WAV 在曲目时间轴上的起点；整轨解析传 0。
+SpectrumFrameTable computeSpectrumSync(String wavPath, {int startMs = 0}) {
   final bytes = File(wavPath).readAsBytesSync();
-  final pcm = _parseWavPcm(bytes, sampleRate: sampleRate);
-
-  // Hann 窗（逐字公式，预生成一次）。
-  final window = Float64List(kFrameSize);
-  for (var n = 0; n < kFrameSize; n++) {
-    window[n] =
-        0.5 * (1 - math.cos(2 * math.pi * n / (kFrameSize - 1)));
-  }
-
-  // —— 帧步进表 ——
-  // hop=1024（23.22ms），入库帧对齐 50ms（2205 样本）：每个 50ms 槽内扫
-  // hop 帧（槽头 0 与 1024 两个候选起点，视口 2048）取「能量最大者」入库。
-  final framesPerBin = sampleRate * kFrameMs ~/ 1000; // 2205
-  final candidateStarts = <int>[];
-  for (var off = 0; off + 1 < kFrameSize; off += kHop) {
-    candidateStarts.add(off);
-  }
-
-  final binCount = kFrameSize ~/ 2; // 1024
-  final slotCount =
-      pcm.length <= kFrameSize ? 1 : ((pcm.length - kFrameSize) ~/ framesPerBin + 1);
-  final bands = Uint8List(slotCount * kBandCount);
-  final wave = Int8List(slotCount * kWavCount);
-
-  // 就地 FFT 的两块缓冲（长度 kFrameSize，一次分配、逐帧复用）。
-  final fftRe = Float64List(kFrameSize);
-  final fftIm = Float64List(kFrameSize);
-  final byteBuf = Uint8List(binCount); // dbToByte 后的「buf」——readBands 语义
-  final smoothBuf = Float64List(binCount); // 跨帧一阶平滑（见 smoothSpectrum）
-
-  // readBands 折叠的预计算（与帧无关）：bin 索引 + tilt。
-  final binWidth = sampleRate / kFrameSize;
-  final freqBins = binCount;
-  final maxBin = clampi((10000 / binWidth).round(), 8, freqBins - 1);
-  final bandBins = Uint16List(kBandCount);
-  final bandTilts = Float64List(kBandCount);
-  for (var i = 0; i < kBandCount; i++) {
-    final t = i / (kBandCount - 1);
-    final bin = clampi(math.pow(maxBin, t).round(), 1, maxBin);
-    bandBins[i] = bin;
-    bandTilts[i] = 0.78 + 0.72 * t;
-  }
-
-  var energy = 0.0; // 当前候选帧的窗内能量（越大者入库）
-
-  /// 加窗 + 窗内能量。**不做 FFT**：候选帧比较只需要能量，先筛出来再算谱。
-  ///
-  /// PCM 归一化到 [-1,1]（AnalyserNode 的字节语义是 float 域 dB 映射——直接
-  /// 喂 int16 会整体抬高 ~90dB 令全段饱和）。
-  void windowFrame(int start) {
-    energy = 0;
-    for (var n = 0; n < kFrameSize; n++) {
-      final idx = start + n;
-      final s = idx < pcm.length ? pcm[idx] : 0;
-      final w = window[n] * (s / 32768.0);
-      fftRe[n] = w;
-      fftIm[n] = 0;
-      energy += w * w;
-    }
-  }
-
-  /// 对当前窗做 FFT，把幅度谱按 AnalyserNode 的 0..255 语义填进 [byteBuf]。
-  ///
-  /// **必须先归一化**：Hann 相干增益 0.5 × 单边谱系数 2/N → 满幅正弦的峰
-  /// 幅度等于 `kFrameSize / 4`，除以它才是「满幅 ≈ 0dB」的同量纲数值
-  ///（AnalyserNode.getFloatFrequencyData 就是这个量纲）。直接拿未归一化的
-  /// |X[k]| 取 dB，相当于把整条 dB 轴抬高 20log10(N/4) ≈ +54dB：-90..-15
-  /// 的映射窗里所有真实分量（连旁瓣和噪声底）都被顶到 255 饱和，折完的
-  /// 64 段一起贴在 0.6~1.0，频谱的形状与起伏全被压平。
-  void analyzeFrame(int start) {
-    windowFrame(start);
-    fftInPlace(fftRe, fftIm);
-    const double norm = kFrameSize / 4;
-    for (var k = 0; k < binCount; k++) {
-      final re = fftRe[k];
-      final im = fftIm[k];
-      final mag = math.sqrt(re * re + im * im);
-      byteBuf[k] = dbToByte(20 * math.log(mag / norm + 1e-9) / math.ln10);
-    }
-  }
-
-  /// 跨帧一阶时间平滑，等价 AnalyserNode 的 `smoothingTimeConstant = 0.78`。
-  ///
-  /// 分析器每 16.7ms 回调一次、系数 0.78，时间常数 τ ≈ 75ms；我们入库帧是
-  /// 50ms 一帧，等 τ 的系数 = exp(-50/75) ≈ 0.47。没有这层平滑时，20fps 的
-  /// 真实频段会一跳一跳（比 React 的 60fps 采样粗得多）。
-  ///
-  /// **只在「获胜帧」上平滑**：候选帧扫描只走 [windowFrame]（不要谱数据），
-  /// 不会推进平滑状态，实际入库的数据不会被污染。
-  void smoothSpectrum() {
-    const double keep = 0.47;
-    for (var k = 0; k < binCount; k++) {
-      smoothBuf[k] = smoothBuf[k] * keep + byteBuf[k] * (1 - keep);
-    }
-  }
-
-  // 当前帧的折带结果暂存（写入时复制到 bands/wave 目标槽）。
-  final slotBands = Uint8List(kBandCount);
-  final slotWave = Int8List(kWavCount);
-
-  void foldBands() {
-    for (var i = 0; i < kBandCount; i++) {
-      final bin = bandBins[i];
-      final hi = bin + 1 > maxBin ? maxBin : bin + 1;
-      final value =
-          math.max(smoothBuf[bin], smoothBuf[hi]);
-      final tilt = bandTilts[i];
-      final out =
-          clampd(math.pow(value / 255, 1.35) * tilt * 1.05, 0.02, 1.0);
-      slotBands[i] = (out * 255).round();
-    }
-  }
-
-  void foldWave(int frameStart) {
-    // 获胜帧的 2048 点窗 → 128 点：每 16 样本块取「abs 最大样本」的带符号
-    // 值（峰谷包络：绝对值峰值及其真实极性）→ int8。
-    const chunk = kFrameSize ~/ kWavCount; // 16
-    for (var i = 0; i < kWavCount; i++) {
-      var best = 0;
-      var bestAbs = -1;
-      final base = frameStart + i * chunk;
-      for (var j = 0; j < chunk; j++) {
-        final idx = base + j;
-        final s = idx < pcm.length ? pcm[idx] : 0;
-        final a = s.abs();
-        if (a > bestAbs) {
-          bestAbs = a;
-          best = s;
-        }
-      }
-      slotWave[i] = clampi((best / 32768 * 127).round(), -128, 127);
-    }
-  }
-
-  for (var slot = 0; slot < slotCount; slot++) {
-    final slotStart = slot * framesPerBin;
-    var bestEnergy = -1.0;
-    var bestStart = -1;
-    for (final off in candidateStarts) {
-      final start = slotStart + off;
-      if (start >= pcm.length) break;
-      windowFrame(start);
-      if (bestStart < 0 || energy > bestEnergy) {
-        bestEnergy = energy;
-        bestStart = start;
-      }
-    }
-    if (bestStart < 0) {
-      // 尾巴槽视口完全溢出——用补零窗口（windowFrame 对越界补 0）当获胜帧。
-      bestStart = slotStart;
-    }
-    // 只给获胜帧算一遍谱：候选帧扫描不做 FFT（原来每槽两次 FFT，
-    // 加上 `package:fft` 每次都要建 2048 个 Complex 对象，4 分钟一首要
-    // 60s+；换成就地基数-2 + 单次谱，实测降到秒级）。
-    analyzeFrame(bestStart);
-    // 时间平滑只在这里推进（候选帧扫描不能改平滑状态）。
-    smoothSpectrum();
-    foldBands();
-    foldWave(bestStart);
-    bands.setRange(slot * kBandCount, (slot + 1) * kBandCount, slotBands);
-    wave.setRange(slot * kWavCount, (slot + 1) * kWavCount, slotWave);
-  }
-
-  return SpectrumFrameTable(
-    sampleRate: sampleRate,
-    frameMs: kFrameMs,
-    frameCount: slotCount,
-    bands: bands,
-    wave: wave,
+  final pcmFile = _parseWavPcm(bytes);
+  return computeSpectrumFromSamples(
+    pcmFile.samples,
+    pcmFile.sampleRate,
+    startMs: startMs,
   );
 }
 
-/// 解析标准 44 字节 RIFF 头 + 16bit PCM（decode_probe 的 _parseWav 泛化版：
-/// 带采样率/声道校验，data chunk 按 16bit 取样本）。
-Int16List _parseWavPcm(Uint8List bytes, {required int sampleRate}) {
+/// 解析出来的 PCM：单声道 16bit 样本 + 源采样率。
+class _WavPcm {
+  const _WavPcm(this.samples, this.sampleRate);
+  final Int16List samples;
+  final int sampleRate;
+}
+
+/// 解析标准 44 字节 RIFF 头 + 16bit PCM（decode_probe 的 _parseWav 泛化版）。
+///
+/// 与旧实现的两点差别，都是为了接住 `trimAudio` 的分段输出：
+///   * **不要求 44100**——采样率从 WAV 头读（48k 源很常见）；
+///   * 多声道按**平均**折成单声道，而不是求和。求和会把 0dBFS 立体声
+///     直接顶到 2 倍满幅再削平，频谱整体比整轨路径亮一截，切换那一下
+///     会看到「突然变亮」。convertToWav 的 mono 混音也是平均。
+_WavPcm _parseWavPcm(Uint8List bytes) {
   if (bytes.length < 44) {
     throw const FormatException('WAV 太短：无合法 RIFF 头');
   }
@@ -405,116 +132,38 @@ Int16List _parseWavPcm(Uint8List bytes, {required int sampleRate}) {
   final channels = bd.getUint16(22, Endian.little);
   final sr = bd.getUint32(24, Endian.little);
   final bitsPerSample = bd.getUint16(34, Endian.little);
-  // convertToWav 输出恒为 PCM(1)/16bit；防呆：非 PCM 头直接拒。
+  // convertToWav / trimAudio 输出恒为 PCM(1)/16bit；防呆：非 PCM 头直接拒。
   if (audioFormat != 1) {
-    throw const FormatException('WAV：audioFormat 非 PCM（预期 convertToWav 已归一化）');
+    throw const FormatException('WAV：audioFormat 非 PCM（预期已归一化为 16bit PCM）');
   }
   if (bitsPerSample != 16) {
-    throw const FormatException('WAV：预期 16bit（convertToWav 已归一化）');
+    throw const FormatException('WAV：预期 16bit（trimAudio/convertToWav 输出）');
   }
-  if (sr != sampleRate) {
-    throw FormatException('WAV：sampleRate=$sr ≠ 目标 $sampleRate');
+  if (channels <= 0 || sr <= 0) {
+    throw FormatException('WAV：非法声道/采样率（$channels/$sr）');
   }
   // data chunk（标准布局在 offset 36）；头里自带 data 长度。
   const dataHeaderAt = 36;
   if (ascii.decode(bytes.sublist(dataHeaderAt, dataHeaderAt + 4)) != 'data') {
     throw const FormatException('WAV：data chunk 不在标准位置');
   }
-  final dataSize = bd.getUint32(dataHeaderAt + 4, Endian.little);
+  final declared = bd.getUint32(dataHeaderAt + 4, Endian.little);
+  final dataSize = math.min(declared, bytes.length - (dataHeaderAt + 8));
   final sampleCount = dataSize ~/ 2 ~/ channels;
   final out = Int16List(sampleCount);
-  // 多声道时求和（convertToWav 已请求 mono，这里只做防御性兼容）。
   for (var i = 0; i < sampleCount; i++) {
     var acc = 0;
     for (var c = 0; c < channels; c++) {
       final off = dataHeaderAt + 8 + (i * channels + c) * 2;
       acc += bd.getInt16(off, Endian.little);
     }
-    out[i] = clampi(acc, -32768, 32767);
+    out[i] = (acc / channels).round();
   }
-  return out;
-}
-
-int clampi(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);
-double clampd(double v, double lo, double hi) =>
-    v < lo ? lo : (v > hi ? hi : v);
-
-/// 就地基数-2 FFT（原地、零分配）。
-///
-/// 为什么不继续用 `package:fft`：它的 `FFT.Transform` 每帧都要把 2048 个
-/// double 逐个包成 `Complex` 对象、再递归拆成子列表，一首 4 分钟的曲目
-///（每 50ms 一帧 → 4000+ 帧，且原实现每槽算两次）实测要 60s 以上。频谱要
-/// 「跟着音乐动」，就得在用户打开歌词页后的几秒内算完 —— 这条路线走不通。
-/// 就地实现只借用两块 Float64List，一帧 2048 点约 0.1ms。
-///
-/// [re]/[im] 长度必须相等且为 2 的幂；返回时两块缓冲里就是变换结果。
-void fftInPlace(Float64List re, Float64List im) {
-  final n = re.length;
-  // 位反转置换。
-  var j = 0;
-  for (var i = 1; i < n; i++) {
-    var bit = n >> 1;
-    while ((j & bit) != 0) {
-      j ^= bit;
-      bit >>= 1;
-    }
-    j |= bit;
-    if (i < j) {
-      final tr = re[i];
-      re[i] = re[j];
-      re[j] = tr;
-      final ti = im[i];
-      im[i] = im[j];
-      im[j] = ti;
-    }
-  }
-  // 蝶形：len 从 2 涨到 n。
-  for (var len = 2; len <= n; len <<= 1) {
-    final half = len >> 1;
-    final angle = -2 * math.pi / len;
-    final wRe = math.cos(angle);
-    final wIm = math.sin(angle);
-    for (var base = 0; base < n; base += len) {
-      var curRe = 1.0;
-      var curIm = 0.0;
-      for (var k = 0; k < half; k++) {
-        final aRe = re[base + k];
-        final aIm = im[base + k];
-        final bRe = re[base + k + half];
-        final bIm = im[base + k + half];
-        final tRe = bRe * curRe - bIm * curIm;
-        final tIm = bRe * curIm + bIm * curRe;
-        re[base + k] = aRe + tRe;
-        im[base + k] = aIm + tIm;
-        re[base + k + half] = aRe - tRe;
-        im[base + k + half] = aIm - tIm;
-        final nextRe = curRe * wRe - curIm * wIm;
-        curIm = curRe * wIm + curIm * wRe;
-        curRe = nextRe;
-      }
-    }
-  }
-}
-
-/// [SpectrumPipeline] 的可替换边界。
-///
-/// 装配层的 [SpectrumState] 只认这个接口，不认具体实现：单测注入一个异步可控的
-/// 假源就能验「懒请求 / 换曲作废 / 缓存优先」的状态机，不必真的去解 FLAC、
-/// 也不必碰平台通道。两个方法与 [SpectrumPipeline] 的公开签名逐字一致。
-abstract class SpectrumSource {
-  /// 只读已有缓存（不排队、不解码）；没有返回 null。
-  Future<SpectrumFrameTable?> cached(String trackKey, String audioPath);
-
-  /// 请求帧表：缓存命中直接读，否则入串行队列重算。
-  Future<SpectrumFrameTable?> request(
-    String trackKey,
-    String audioPath, {
-    bool prioritize = false,
-  });
+  return _WavPcm(out, sr);
 }
 
 /// 带串行队列的入口：主 isolate 侧（平台通道只能在这跑）。
-class SpectrumPipeline implements SpectrumSource {
+class SpectrumPipeline implements SpectrumWindowSource {
   SpectrumPipeline({required this.cacheDirectory});
 
   /// '$dataDirectory/spectrum'。
@@ -522,6 +171,14 @@ class SpectrumPipeline implements SpectrumSource {
 
   final Queue<_Job> _queue = Queue();
   bool _draining = false;
+
+  /// 窗口请求的紧急通道：和整轨任务**并行**跑。
+  ///
+  /// Windows 的 MediaFoundation 对 FLAC 的 seek 会从头解到目标位置，60s 处的
+  /// 20s 窗口实测要 1.7s。如果窗口排在同一队列里，切歌时新歌首段就得等上一首
+  /// 的整轨解码跑完（几秒），又回到「先假后真」。分开跑后新歌首段约 0.5s 就能
+  /// 出真谱，旧任务的结果反正会按 generation 丢弃。
+  final Queue<_Job> _queueUrgent = Queue();
 
   /// 测试/调试用的队列快照（trackKey 顺序，队首在前）。
   List<String> get queueSnapshot => _queue.map((j) => j.trackKey).toList();
@@ -545,6 +202,7 @@ class SpectrumPipeline implements SpectrumSource {
   }) {
     final completer = Completer<SpectrumFrameTable?>();
     _queue.add(_Job(
+      kind: _JobKind.full,
       trackKey: trackKey,
       audioPath: audioPath,
       completer: completer,
@@ -554,6 +212,35 @@ class SpectrumPipeline implements SpectrumSource {
       _queue.addFirst(job);
     }
     _drain();
+    return completer.future;
+  }
+
+  /// 解一段 [startMs, endMs) 的窗口表（不读整轨缓存，直接 trimAudio）。
+  ///
+  /// 窗口任务走紧急通道（见 [_queueUrgent]），与整轨任务、以及与旧曲目尚未
+  /// 结束的旧窗口都并行；[prioritize] 只影响排队顺序（新歌首段排到队首）。
+  @override
+  Future<SpectrumFrameTable?> requestWindow(
+    String trackKey,
+    String audioPath, {
+    required int startMs,
+    required int endMs,
+    bool prioritize = false,
+  }) {
+    final completer = Completer<SpectrumFrameTable?>();
+    _queueUrgent.add(_Job(
+      kind: _JobKind.window,
+      trackKey: trackKey,
+      audioPath: audioPath,
+      completer: completer,
+      startMs: startMs,
+      endMs: endMs,
+    ));
+    if (prioritize && _queueUrgent.length > 1) {
+      final job = _queueUrgent.removeLast();
+      _queueUrgent.addFirst(job);
+    }
+    _drainUrgent();
     return completer.future;
   }
 
@@ -576,7 +263,34 @@ class SpectrumPipeline implements SpectrumSource {
     }
   }
 
-  Future<SpectrumFrameTable?> _runJob(_Job job) async {
+  /// 窗口任务**并发**跑，不排队。
+  ///
+  /// 同一首歌的两段窗口由 [SpectrumState] 顺序 await，正常只跑一个；真正的
+  /// 并发来自「上一首的窗口还没解完，用户已经切歌」——这时新歌首段必须马上
+  /// 开跑，不能排在旧窗口（Windows 上 20s 窗口要 1.7s）后面。
+  void _drainUrgent() {
+    while (_queueUrgent.isNotEmpty) {
+      final job = _queueUrgent.removeFirst();
+      unawaited(_runUrgentJob(job));
+    }
+  }
+
+  Future<void> _runUrgentJob(_Job job) async {
+    SpectrumFrameTable? table;
+    try {
+      table = await _runJob(job);
+    } catch (_) {
+      table = null;
+    }
+    if (!job.completer.isCompleted) job.completer.complete(table);
+  }
+
+  Future<SpectrumFrameTable?> _runJob(_Job job) {
+    if (job.kind == _JobKind.window) return _runWindowJob(job);
+    return _runFullJob(job);
+  }
+
+  Future<SpectrumFrameTable?> _runFullJob(_Job job) async {
     final cacheDir = Directory(cacheDirectory);
     if (!cacheDir.existsSync()) cacheDir.createSync(recursive: true);
 
@@ -594,8 +308,11 @@ class SpectrumPipeline implements SpectrumSource {
       final impl = _audioDecoderOverride ?? defaultSpectrumAudioDecoder;
       await impl(job.audioPath, wavPath);
       // 2) compute isolate：纯计算 WAV → 帧表（compute 回调必须顶层/static；
-      //    只传 wavPath，函数体是纯 IO + 算术，无平台依赖）。
-      final table = await compute(computeSpectrumSync, wavPath);
+      //    只传 Map，函数体是纯 IO + 算术，无平台依赖）。
+      final table = await compute(
+        _computeSpectrumJob,
+        <String, Object?>{'wavPath': wavPath, 'startMs': 0},
+      );
       // 3) 主 isolate：落盘。
       await table.saveTo(cachePath);
       return table;
@@ -607,18 +324,64 @@ class SpectrumPipeline implements SpectrumSource {
       }
     }
   }
+
+  /// 分段重算路径：trimAudio 只解一小段 → compute 算这一段的帧。
+  Future<SpectrumFrameTable?> _runWindowJob(_Job job) async {
+    final startMs = job.startMs;
+    final endMs = job.endMs;
+    if (startMs < 0 || endMs <= startMs) return null;
+    final tmpDir = await Directory.systemTemp.createTemp('lspc-win-');
+    final wavPath = '${tmpDir.path}${Platform.pathSeparator}seg.wav';
+    try {
+      final impl = _trimDecoderOverride ?? defaultSpectrumTrimDecoder;
+      await impl(
+        job.audioPath,
+        wavPath,
+        Duration(milliseconds: startMs),
+        Duration(milliseconds: endMs),
+      );
+      final table = await compute(
+        _computeSpectrumJob,
+        <String, Object?>{'wavPath': wavPath, 'startMs': startMs},
+      );
+      // 空表（读到文件尾之后 / 解码尾段全是缺帧）→ null，调用方判定为末尾。
+      return table.frameCount == 0 ? null : table;
+    } finally {
+      try {
+        tmpDir.deleteSync(recursive: true);
+      } on FileSystemException {
+        // 临时目录清不掉不影响结果。
+      }
+    }
+  }
 }
+
+/// compute 的入口：Map 参数在 isolate 间可安全传递。
+SpectrumFrameTable _computeSpectrumJob(Map<String, Object?> args) {
+  return computeSpectrumSync(
+    args['wavPath']! as String,
+    startMs: (args['startMs'] as int?) ?? 0,
+  );
+}
+
+enum _JobKind { full, window }
 
 class _Job {
   _Job({
+    required this.kind,
     required this.trackKey,
     required this.audioPath,
     required this.completer,
+    this.startMs = 0,
+    this.endMs = 0,
   });
 
+  final _JobKind kind;
   final String trackKey;
   final String audioPath;
   final Completer<SpectrumFrameTable?> completer;
+  final int startMs;
+  final int endMs;
 }
 
 /// audio_decoder 的调用缝：[SpectrumPipeline] 的 convertToWav 走这里。
@@ -647,3 +410,33 @@ void setSpectrumAudioDecoderForTest(SpectrumAudioDecoder? impl) {
 }
 
 SpectrumAudioDecoder? _audioDecoderOverride;
+
+/// 分段解码的调用缝：`trimAudio` 只解 [start, end) 这一段时间。
+///
+/// 与 [SpectrumAudioDecoder] 分开注入：单测要分别验「整轨缓存路径」和
+/// 「分段渐进路径」，一个 fake 管两条路会互相干扰。
+typedef SpectrumTrimDecoder = Future<String> Function(
+  String inputPath,
+  String outputPath,
+  Duration start,
+  Duration end,
+);
+
+/// 真实现：按源采样率/声道输出 16bit WAV。采样率不在这里归一化 ——
+/// [computeSpectrumSync] 会读 WAV 头，按真实采样率算帧步长。
+Future<String> defaultSpectrumTrimDecoder(
+  String inputPath,
+  String outputPath,
+  Duration start,
+  Duration end,
+) {
+  return AudioDecoder.trimAudio(inputPath, outputPath, start, end);
+}
+
+/// 测试注入点：替换 [SpectrumPipeline] 里 trimAudio 的实现
+/// （传 null 恢复真实现）。
+void setSpectrumTrimDecoderForTest(SpectrumTrimDecoder? impl) {
+  _trimDecoderOverride = impl;
+}
+
+SpectrumTrimDecoder? _trimDecoderOverride;

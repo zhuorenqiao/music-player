@@ -22,6 +22,9 @@ dependencies:
   flutter_media_session: ^3.0.9
   crypto: ^3.0.8
   permission_handler: ^12.0.0
+  # Web 端平台层（IndexedDB / Blob URL / localStorage）的 DOM 绑定。
+  # 桌面 / 移动构建不会把这份代码拖进编译图（条件导入）。
+  web: ^1.1.1
   # M3 频谱管线（spec §15 设计表既定）：离线解 PCM + radix-2 FFT。
   audio_decoder: ^0.8.1
   fft: ^0.5.1
@@ -41,10 +44,30 @@ flutter:
   # 家族名带 Lyric 前缀，与 React 版 font-family 的 'Lyric Smiley' / 'Lyric WenKai'
   # 同一套命名，避免和用户系统里装着的同名开源字体打架。
   # 体积：得意黑 2.5MB、文楷 24.7MB（OFL 授权，LICENSE 随包放在同目录）。
+  #
+  # 注意：这两个字体**不要**再写回 `fonts:`。写进 fonts: 会被列进
+  # `assets/FontManifest.json`，而 Flutter Web 引擎会在首帧前把清单里的字体全部
+  # 下载完 —— 文楷 24.7MB，首屏直接白等十几秒。现在按普通 asset 打包，由
+  # `lib/theme/lyric_fonts.dart` 的 `ensureLyricFontLoaded()` 在真正选中时才用
+  # FontLoader 注册（桌面 / 移动端行为不变，只是注册时机从启动推迟到使用时）。
+  assets:
+    - assets/fonts/LyricSmiley.ttf
+    - assets/fonts/LyricWenKai.ttf
+    # Web 韩文兜底：Noto Sans KR 的谚文子集（2.26MB，11172 个现代音节 + 字母 +
+    # ASCII / 常用标点 / 全角，fontTools 裁切，SIL OFL 授权）。同样**不**写进
+    # `fonts:`：首帧前必下完的清单里不该有韩文（多数用户看的是中文歌）。
+    # 由 `lib/theme/fallback_fonts.dart` 的 ensureKoreanFallbackLoaded() 在启动时
+    # 并发注册，注册完再挂到 Web 主题的 fontFamilyFallback 末尾（见 app_theme.dart）。
+    - assets/fonts/LightSansKR.ttf
+  # Web 专用中文兜底：Noto Sans SC 子集（GB2312 全部 6763 字 + 常用标点/全角/拉丁），
+  # 由 fontTools 从 NotoSansSC-Regular.otf 裁到 1.6MB。
+  #
+  # 为什么需要它：Flutter Web 的引擎内置兜底会去 fonts.gstatic.com 拉 Noto 分片，
+  # 国内网络经常连不上 —— 中文要么迟迟不出来，要么一直等超时。把这份挂在
+  # Web 主题的 fontFamilyFallback 上（见 lib/theme/app_theme.dart），常用中文就地
+  # 渲染，只有 GB2312 之外的生僻字才会再去找 gstatic。
+  # 移动端有系统中文字体，不引用这个家族。
   fonts:
-    - family: LyricSmiley
+    - family: LightSans
       fonts:
-        - asset: assets/fonts/LyricSmiley.ttf
-    - family: LyricWenKai
-      fonts:
-        - asset: assets/fonts/LyricWenKai.ttf
+        - asset: assets/fonts/LightSansSC.otf

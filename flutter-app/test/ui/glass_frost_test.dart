@@ -1,7 +1,7 @@
 // test/ui/glass_frost_test.dart
 //
 // 磨砂玻璃层（对译 app.css:449-455 的 `backdrop-filter`）：
-//   blur(calc(16px + frost*26px)) saturate(calc(100% + frost*65%))
+//   blur(calc(16px + frost*34px)) saturate(calc(100% + frost*20%))
 //
 // 这里钉住的是**滤镜真的接上了**，而不只是「代码长得像」：
 // 旧实现把 saturate 写成返回透明色的空占位，模糊之后的饱和度提升实际没有
@@ -40,6 +40,8 @@ void main() {
     );
     expect(find.byKey(const Key('inner')), findsOneWidget);
     expect(find.byType(BackdropFilter), findsNothing);
+    // 色雾也属于磨砂层：frost=0 时整层不挂（CSS 里 opacity 0 等于看不见）
+    expect(find.byKey(const Key('glass-cover-fog')), findsNothing);
   });
 
   testWidgets('frost>0 时 backdrop 是 blur 与 saturate 的组合（saturate 不再是空实现）', (
@@ -63,8 +65,8 @@ void main() {
     // ColorFilter.saturation 的矩阵不是 identity：顶层必须出现 matrix 项。
     expect(desc, contains('matrix'));
 
-    // 逐字核对强度：frost=0.5 → blur 16+13=29、saturate 1+0.325=1.325。
-    expect(desc, contains('29.0'));
+    // 逐字核对强度：frost=0.5 → blur 16+17=33、saturate 1+0.10=1.10。
+    expect(desc, contains('33.0'));
     expect(tester.takeException(), isNull);
   });
 
@@ -83,12 +85,12 @@ void main() {
       return _backdrop(tester).filter.toString();
     }
 
-    // frost=1 → blur 16+26=42。
+    // frost=1 → blur 16+34=50。
     final full = await descAt(1.0);
-    expect(full, contains('42.0'));
-    // frost=0.25 → blur 16+6.5=22.5。
+    expect(full, contains('50.0'));
+    // frost=0.25 → blur 16+8.5=24.5。
     final quarter = await descAt(0.25);
-    expect(quarter, contains('22.5'));
+    expect(quarter, contains('24.5'));
   });
 
   testWidgets('frost 越界值被夹到 [0,1]', (tester) async {
@@ -96,13 +98,13 @@ void main() {
       wrap(
         GlassFrostLayer(
           coverPath: '',
-          frostLevel: 2.5, // 夹成 1.0 → blur 42
+          frostLevel: 2.5, // 夹成 1.0 → blur 50
           child: const SizedBox(width: 100, height: 100),
         ),
       ),
     );
     await tester.pump();
-    expect(_backdrop(tester).filter.toString(), contains('42.0'));
+    expect(_backdrop(tester).filter.toString(), contains('50.0'));
     expect(tester.takeException(), isNull);
   });
 
@@ -199,17 +201,22 @@ void main() {
       final decorStack = (decor as RepaintBoundary).child! as Stack;
       final inner = decorStack.children;
 
-      // 卡面渐变（DecoratedBox）必须排在磨砂膜（CustomPaint）之前 = 更底层
+      // 卡面渐变（`glass-face`）必须排在磨砂膜（CustomPaint）之前 = 更底层。
+      // 卡面现在包在 LayoutBuilder 里（渐变端点要按盒子尺寸算，见
+      // `cssLinearGradientPoints`），所以按 key 找那一层。
       int indexOfDecorated() => inner.indexWhere(
-        (c) => c is Positioned && c.child is DecoratedBox &&
-            (c.child as DecoratedBox).decoration is BoxDecoration &&
-            ((c.child as DecoratedBox).decoration as BoxDecoration).gradient != null,
+        (c) =>
+            c is Positioned &&
+            c.child is LayoutBuilder &&
+            (c.child as LayoutBuilder).key == const Key('glass-face'),
       );
       int indexOfMembrane() => inner.indexWhere(
-        (c) => c is Positioned &&
+        (c) =>
+            c is Positioned &&
             c.child is IgnorePointer &&
             (c.child as IgnorePointer).child is Opacity &&
-            ((c.child as IgnorePointer).child as Opacity).child is RepaintBoundary,
+            ((c.child as IgnorePointer).child as Opacity).child
+                is RepaintBoundary,
       );
       final face = indexOfDecorated();
       final membrane = indexOfMembrane();
@@ -233,18 +240,25 @@ void main() {
       );
       await tester.pump();
       final box = tester.widget<DecoratedBox>(
-        find.byWidgetPredicate(
-          (w) => w is DecoratedBox && w.decoration is BoxDecoration &&
-              (w.decoration as BoxDecoration).gradient != null,
-        ).first,
+        find
+            .byWidgetPredicate(
+              (w) =>
+                  w is DecoratedBox &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration as BoxDecoration).gradient != null,
+            )
+            .first,
       );
-      final gradient = (box.decoration as BoxDecoration).gradient! as LinearGradient;
+      final gradient =
+          (box.decoration as BoxDecoration).gradient! as LinearGradient;
       // card-a = rgba(255,255,255,0.07) → 0.07 * 0.5
       expect(gradient.colors.first.a, closeTo(0.07 * 0.5, 0.001));
       expect(gradient.colors.last.a, closeTo(0.015 * 0.5, 0.001));
     });
 
-    testWidgets('玻璃后封面走 ImageFiltered（blur 44 + 饱和度/亮度矩阵），不是原图直出', (tester) async {
+    testWidgets('玻璃后封面走 ImageFiltered（blur 64 + 饱和度/亮度矩阵），不是原图直出', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         wrap(
           const GlassFrostLayer(
@@ -260,11 +274,53 @@ void main() {
       final filtered = tester.widget<ImageFiltered>(find.byType(ImageFiltered));
       final desc = filtered.imageFilter.toString();
       expect(desc, contains('blur'));
-      expect(desc, contains('44.0'), reason: '--frost-cover-filter 的 blur(44px)');
+      expect(
+        desc,
+        contains('64.0'),
+        reason: '--frost-cover-filter 的 blur(64px)',
+      );
       expect(desc, contains('matrix'), reason: 'saturate/brightness 合成进颜色矩阵');
-      // 外扩 124%（CSS inset:-12%），否则 44px 模糊会把四边糊成透明
+      // 外扩 132%（CSS inset:-16%），否则 64px 模糊会把四边糊成透明
       final scale = tester.widget<Transform>(find.byType(Transform).first);
-      expect(scale.transform.getMaxScaleOnAxis(), closeTo(1.24, 0.001));
+      expect(scale.transform.getMaxScaleOnAxis(), closeTo(1.32, 0.001));
+    });
+
+    testWidgets('空封面（无曲目）也画色雾：默认封面当底图，方图按 cover 铺满', (tester) async {
+      // React 的 `.glass-frost <img>` 在空态仍指向 DEFAULT_COVER（黑胶上那张
+      // 「LOCAL TRACK」音符图）—— 放大到整卡 124% 再 blur(44px)，就是
+      // 「背景里有个巨大音符轮廓」。Flutter 的 coverPath 空态是 ''，旧实现
+      // 直接跳过整层，卡背后只剩平滑渐变（用户截图里的差别）。
+      await tester.pumpWidget(
+        wrap(
+          const GlassFrostLayer(
+            coverPath: '',
+            frostLevel: 0.5,
+            colorA: Color(0x12FFFFFF),
+            colorB: Color(0x04FFFFFF),
+            child: SizedBox(width: 320, height: 200),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final fog = find.byKey(const Key('glass-cover-fog'));
+      expect(fog, findsOneWidget, reason: 'CSS 的 .glass-frost 空态也有 src');
+      // 没有封面文件 → 不加载图片，走矢量默认封面
+      expect(
+        find.descendant(of: fog, matching: find.byType(Image)),
+        findsNothing,
+      );
+      // 方图铺满 = CSS 的 object-fit: cover（宽卡上按宽放大、上下裁掉）
+      final fitted = tester.widget<FittedBox>(
+        find.descendant(of: fog, matching: find.byType(FittedBox)),
+      );
+      expect(fitted.fit, BoxFit.cover);
+      // opacity = frost * --frost-cover-opacity(1.0)
+      final opacity = tester.widget<Opacity>(
+        find.descendant(of: fog, matching: find.byType(Opacity)).first,
+      );
+      expect(opacity.opacity, closeTo(0.5 * 1.0, 0.001));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('顶部 1px 高光：alpha = frost * 0.22', (tester) async {

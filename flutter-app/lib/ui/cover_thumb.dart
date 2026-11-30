@@ -12,10 +12,9 @@
 //   - 音柱在「播放中」才建动画对象（一秒一轮，三根各延迟 0/180/360ms，高度
 //     4→13px）；静止时直接给 CSS 的 5 / 9 / 6 三档固定高度。
 //     `MediaQuery.disableAnimations`（系统「减少动态效果」）下连动画对象都不建。
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
+import '../core/platform_files.dart';
 import '../cover/generated_cover.dart';
 import '../theme/app_tokens.dart';
 import 'generated_cover_view.dart';
@@ -51,13 +50,25 @@ class CoverThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final hasFile = path.isNotEmpty && _existsCached(path);
+    // 平台层给图源：桌面 = 磁盘文件（同步判存在），Web = 内存图片。
+    final provider = path.isNotEmpty && _existsCached(path)
+        ? platformImageProvider(path)
+        : null;
+    final hasFile = provider != null;
     final useGenerated = !hasFile && fallbackArtist.isNotEmpty;
     final fallback = Icon(
       Icons.music_note,
       size: size * 0.4,
       color: tokens.textFaint,
     );
+    // 缩略图按**显示尺寸的 2 倍**解码，别把 500×500 的原图整幅塞进
+    // 记忆缓存再缩到 44 逻辑像素画：解码开销、内存与每帧的采样成本
+    // 都按面积走，列表一滚就是几十张。设备像素比高时 2× 仍是清晰
+    // 上限，再大肉眼也看不出来。
+    //
+    // Image.file 的 cacheWidth/Height 由 ResizeImage 等价替代：它是
+    // ImageProvider 的包装，解码尺寸进缓存键，效果同参数版。
+    final decodePx = _decodePx(context, size);
     return Container(
       width: size,
       height: size,
@@ -68,15 +79,9 @@ class CoverThumb extends StatelessWidget {
         color: tokens.progressTrack,
       ),
       child: hasFile
-          ? Image.file(
-              File(path),
+          ? Image(
+              image: ResizeImage(provider, width: decodePx, height: decodePx),
               fit: BoxFit.cover,
-              // 缩略图按**显示尺寸的 2 倍**解码，别把 500×500 的原图整幅塞进
-              // 记忆缓存再缩到 44 逻辑像素画：解码开销、内存与每帧的采样成本
-              // 都按面积走，列表一滚就是几十张。设备像素比高时 2× 仍是清晰
-              // 上限，再大肉眼也看不出来。
-              cacheWidth: _decodePx(context, size),
-              cacheHeight: _decodePx(context, size),
               // 切歌时保留上一帧，避免缩略图闪成白块
               gaplessPlayback: true,
               errorBuilder: (imageContext, error, stack) => fallback,
@@ -107,7 +112,7 @@ final Map<String, bool> _existsMemo = <String, bool>{};
 bool _existsCached(String path) {
   final known = _existsMemo[path];
   if (known == true) return true;
-  final exists = File(path).existsSync();
+  final exists = platformExistsSync(path);
   if (exists) _existsMemo[path] = true;
   return exists;
 }

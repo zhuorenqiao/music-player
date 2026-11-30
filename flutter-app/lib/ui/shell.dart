@@ -14,9 +14,13 @@
 //
 // 两档共用一条宽度上限，分三档放宽：`.app { max-width: 1180px }`，大屏
 // 抬到 1360（≥1280）、1680（≥1680）—— 原版「大屏适配」那一段就是为了
-// 避免 1920 窗口两侧留下两三百像素空场。封顶加在 padding **里面**，边距量的是
-// 窗口而不是内容框 —— 1920 的窗口里内容 1680 居中，1200 的窗口里内容仍占满
-// 1200-56 且 24/28/28 的边距不变。
+// 避免 1920 窗口两侧留下两三百像素空场。
+//
+// 这个数数的是**整页盒**（`max-width` 落在 `.app` 上，而全局
+// `* { box-sizing: border-box }`），所以它**含**左右内边距：1920 满宽档
+// 1680 里卡片只有 1680 - 32×2 = 1616，两侧各留 (1920-1680)/2 + 32 = 152。
+// Flutter 这边 Padding 在 ConstrainedBox 外面，因此约束要把内边距扣掉
+// （见 build 里的 `contentMax`）—— 从前只封 1680，卡片比 React 端整整宽 64。
 //
 // 沉浸模式（完整歌词页）在大屏（≥1280）把列表面板放回左列，与右列那张播放卡
 // 同住一张融合卡（`body.is-lyrics-page .panel`，app.css:5003-5018）；中小屏仍是
@@ -30,9 +34,11 @@ import '../core/breakpoints.dart';
 import 'fused_card.dart';
 import 'player_card.dart';
 
-/// 内容最大宽度：`.app { max-width: 1180px }`（配合 `margin: 0 auto` 居中）。
+/// 窄屏的内容最大宽度：`.app { max-width: 1180px }`（配合 `margin: 0 auto` 居中）。
 ///
-/// 大屏两档由 `contentMaxWidth()` 逐级放宽到 1360 / 1680（见 [Breaks]）。
+/// 窄屏档 `.app { padding: 0 }`，所以整页盒与内容同宽，直接拿这个数当约束。
+/// 桌面档由 `contentMaxWidth()` 逐级放宽到 1360 / 1680，且**要在外层 Padding
+/// 之外**扣掉左右边距（border-box，见文件头）。
 const double kMaxContentWidth = 1180;
 
 /// 桌面外层边距：`padding: 24px 28px 28px`。
@@ -164,6 +170,19 @@ class HomeLayout extends StatelessWidget {
                 Expanded(child: player),
               ],
             );
+        // 外层边距与版心宽度：`.app { max-width: 1180 / 1360 / 1680 }` 是
+        // **border-box**（全局 `* { box-sizing: border-box }`，app.css:349-353），
+        // 那个数**含**左右内边距 —— 1920 满宽档 1680 里内容其实只有
+        // 1680 - 32 × 2 = 1616。这里 Padding 在外、ConstrainedBox 在内，所以必须
+        // 把两侧内边距扣掉；照原样只封 1680 的话卡片会比 React 端宽 64
+        // （1744 对 1680，两侧各多 32 —— 2026-11-26 用户报的「最外层卡片宽度不一致」）。
+        final outerPadding = ultra
+            ? kUltraPadding
+            : (desktop ? kDesktopPadding : kNarrowPadding);
+        final contentMax = desktop
+            ? contentMaxWidth(MediaQuery.sizeOf(context).width) -
+                  outerPadding.horizontal
+            : kMaxContentWidth;
         // 安全区：桌面档整块让出（窗口里的 insets 通常为 0，只当装饰性边距）；
         // **窄屏不让位** —— 卡面要铺到屏幕四边（状态栏 / 手势条底下也是卡面），
         // 内缩交给 [PlayerCard.contentInsets] 与右上角那颗 ⋯（见下面的
@@ -174,16 +193,10 @@ class HomeLayout extends StatelessWidget {
           left: desktop,
           right: desktop,
           child: Padding(
-            padding: ultra
-                ? kUltraPadding
-                : (desktop ? kDesktopPadding : kNarrowPadding),
+            padding: outerPadding,
             child: Center(
               child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: desktop
-                      ? contentMaxWidth(MediaQuery.sizeOf(context).width)
-                      : kMaxContentWidth,
-                ),
+                constraints: BoxConstraints(maxWidth: contentMax),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

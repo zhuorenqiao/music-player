@@ -142,6 +142,8 @@ class Stage extends StatelessWidget {
       glassLevel: context.watch<ThemeState?>()?.glassLevel,
       // M3 T13：播放态（黑胶旋转 / 唱臂 / 光晕呼吸由 StagePreview 内消化）。
       playing: playing,
+      // 换曲目时碟面旋转归零：曲目 id 就是「这是哪张唱片」的身份。
+      spinResetKey: track?.id,
       // 标题行尾部：只有非中文歌词才出「双语」开关（原版组件里那句
       // `if (!translatable) return null`，由调用方判 —— 见 bilingual_toggle.dart）。
       titleTrailing: bilingual != null && bilingual.translatable
@@ -237,10 +239,7 @@ class _StageLyrics extends StatelessWidget {
     }
     return Column(
       mainAxisSize: inPlayerCard ? MainAxisSize.max : MainAxisSize.min,
-      children: [
-        ?statusLine,
-        lyricsArea,
-      ],
+      children: [?statusLine, lyricsArea],
     );
   }
 }
@@ -263,6 +262,7 @@ class StagePreview extends StatelessWidget {
     this.onOpenLyrics,
     this.glassLevel,
     this.playing = false,
+    this.spinResetKey,
     super.key,
   });
 
@@ -325,6 +325,10 @@ class StagePreview extends StatelessWidget {
   /// 播放中（M3 T13）：黑胶旋转、唱臂落针、光晕呼吸的驱动信号。
   final bool playing;
 
+  /// 曲目身份（M3 后续修）：换歌时碟面旋转相位置回 0° —— 新唱片从 12 点方向
+  /// 重新转起，而不是接着上一张停下的角度。null = 纯展示调用点，不跟踪换歌。
+  final Object? spinResetKey;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
@@ -368,6 +372,8 @@ class StagePreview extends StatelessWidget {
               size: coverSize,
               // M3 T13：播放中旋转（暂停冻角）；空态不转。
               spinning: playing && title != kIdleStageTitle,
+              // 换曲目时旋转相位置回 0°（换一张唱片从头转）。
+              spinResetKey: spinResetKey,
               // M2b T10：无封面文件时碟面画生成卡（resolver 第 4 级）。
               // 只有空态（没有曲目，歌手是占位文案）才没有派生源、保留音符占位碟；
               // 有曲目就一律画 —— 歌手为空的曲目同样画 'unknown' 种子那张，
@@ -377,14 +383,16 @@ class StagePreview extends StatelessWidget {
             ),
             // 唱臂（M3 T13）：覆盖在碟面之上（原版 .stage__tonearm
             // position:absolute inset:0，:836-843），pointer-events none。
-            if (title != kIdleStageTitle)
-              IgnorePointer(
-                child: SizedBox(
-                  width: coverSize,
-                  height: coverSize,
-                  child: Tonearm(spinning: playing, size: coverSize),
-                ),
+            // 空态也画 —— React 的 VinylPlatter 无条件带唱臂（App.tsx:525-566），
+            // 没在播时摆到 -45° 的暂停位；从前这里按空态整根藏掉，于是空态碟面
+            // 比 React 少一截（见 docs 的对照图）。
+            IgnorePointer(
+              child: SizedBox(
+                width: coverSize,
+                height: coverSize,
+                child: Tonearm(spinning: playing, size: coverSize),
               ),
+            ),
           ],
         ),
       ),
@@ -413,7 +421,13 @@ class StagePreview extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13.5, color: tokens.textDim),
+              // 暗色主题歌手名跟歌名一起纯白；浅色保持原来的次级灰。
+              style: TextStyle(
+                fontSize: 13.5,
+                color: tokens.brightness == Brightness.dark
+                    ? Colors.white
+                    : tokens.textDim,
+              ),
             ),
             if (album.isNotEmpty) ...[
               const SizedBox(height: 4),
@@ -422,7 +436,13 @@ class StagePreview extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.5, color: tokens.textFaint),
+                // 暗色主题专辑名也跟歌手 / 歌名一起纯白；浅色保持原来的次级灰。
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: tokens.brightness == Brightness.dark
+                      ? Colors.white
+                      : tokens.textFaint,
+                ),
               ),
             ],
             // `.stage__lyrics` 与信息区的间距：stage 的 `gap: 16px`（:757），
@@ -434,7 +454,12 @@ class StagePreview extends StatelessWidget {
             // 桌面档再套一道宽度上限（`.stage__lyrics { max-width }`，见
             // [stageLyricsMaxWidth]）：原版那一列居中、不随卡片一起摊宽。
             inPlayerCard
-                ? Expanded(child: _capLyricsWidth(context, lyrics ?? const _LyricsSlot()))
+                ? Expanded(
+                    child: _capLyricsWidth(
+                      context,
+                      lyrics ?? const _LyricsSlot(),
+                    ),
+                  )
                 : _capLyricsWidth(context, lyrics ?? const _LyricsSlot()),
           ],
         ),
@@ -538,10 +563,7 @@ class StagePreview extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.center,
-                  child: SizedBox(
-                    width: constraints.maxWidth,
-                    child: content,
-                  ),
+                  child: SizedBox(width: constraints.maxWidth, child: content),
                 ),
               ),
               timeLine,
@@ -617,7 +639,10 @@ class StagePreview extends StatelessWidget {
               fontSize: _titleFontSize(context),
               fontWeight: FontWeight.w700,
               letterSpacing: 0.2,
-              color: tokens.text,
+              // 暗色主题歌名纯白；浅色沿用原来的深墨色。
+              color: tokens.brightness == Brightness.dark
+                  ? Colors.white
+                  : tokens.text,
             ),
           ),
         ),
@@ -711,7 +736,11 @@ class _TimeLine extends StatelessWidget {
     Widget line(String totalText) {
       final source = position;
       if (source == null) {
-        return Text('$elapsed / $totalText', textAlign: TextAlign.center, style: style);
+        return Text(
+          '$elapsed / $totalText',
+          textAlign: TextAlign.center,
+          style: style,
+        );
       }
       return ValueListenableBuilder<double>(
         valueListenable: source,

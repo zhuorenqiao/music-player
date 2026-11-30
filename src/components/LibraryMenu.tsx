@@ -9,6 +9,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Drawer, EXIT_MS } from './Drawer';
 import { ThemeDrawer } from './ThemeDrawer';
+import { SleepTimerDrawer, SleepTimerIcon } from './SleepTimerDrawer';
+import { usePageAnim } from '../state/page-anim';
+import { useSleepTimerOptional } from '../state/sleep-timer';
+import { useCompactLayout } from '../lib/compact-layout';
 
 const MoreIcon = () => (
   <svg viewBox="0 0 24 24" className="icon" fill="currentColor" aria-hidden="true">
@@ -39,21 +43,49 @@ const PaletteIcon = () => (
   </svg>
 );
 
-export function LibraryMenu({ onAdd, onClear, showLibraryActions = true, className = '' }: {
+/** 「页面切换动画」那一行的图标：一个圆 + 圆心那一点 —— 圆是铺开的，点是手指按下的地方 */
+const RevealIcon = () => (
+  <svg viewBox="0 0 24 24" className="icon" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="7.4" />
+    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export function LibraryMenu({ onAdd, onClear, showLibraryActions = true, showSleepTimer = false, className = '' }: {
   /** 打开本地文件选择（音频 / .lrc）；只在 `showLibraryActions` 时用到 */
   onAdd?: () => void;
   /** 清空播放列表（内部还有一次确认）；只在 `showLibraryActions` 时用到 */
   onClear?: () => void;
   /** 是否展示添加音乐 / 清空播放列表两条曲库操作。电台页只留「换肤」 */
   showLibraryActions?: boolean;
+  /** 是否展示「睡眠定时器」入口。2026-11-29 起音乐页控制条那排不再挂闹钟，
+   *  这一行是音乐页的唯一定时器入口；电台 / 休眠页页头自带一颗，不重复放。 */
+  showSleepTimer?: boolean;
   /** 额外的按钮类名：电台页的顶栏要比音乐页那排按钮再矮一档 */
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
+  const [timerOpen, setTimerOpen] = useState(false);
+  /** 倒计时跑着时「睡眠定时器」行尾显示的剩余 mm:ss（没有 Provider 时为空） */
+  const timer = useSleepTimerOptional();
+  /** 整页切换的圆形过渡开关（状态在 state/page-anim.tsx，写 localStorage）。
+      小屏档缺省开、大屏档缺省关 —— 抽屉里这一行显示**当前屏档**的值，点了只改
+      当前那档，所以「手机开着、电脑关着」不会互相覆盖。 */
+  const compact = useCompactLayout();
+  const { valueFor: pageAnimFor, toggle: togglePageAnim } = usePageAnim();
+  const pageAnim = pageAnimFor(compact);
   /** 一级抽屉收完再弹二级的定时器（卸载时清掉）。 */
   const themeTimer = useRef(0);
-  useEffect(() => () => window.clearTimeout(themeTimer.current), []);
+  /** 「睡眠定时器」也走同一套：一级收完再弹二级（与换肤同序）。 */
+  const timerTimer = useRef(0);
+  useEffect(
+    () => () => {
+      window.clearTimeout(themeTimer.current);
+      window.clearTimeout(timerTimer.current);
+    },
+    [],
+  );
 
   return (
     <>
@@ -102,6 +134,32 @@ export function LibraryMenu({ onAdd, onClear, showLibraryActions = true, classNa
             </>
           )}
 
+          {/* 睡眠定时器：2026-11-29 起从控制条上那排（T / 水滴 / 闹钟）收进菜单。
+              与「换肤」同一套二级时序：先收一级、等它收完再弹二级，两层不叠。
+              计时中行尾显示剩余 mm:ss —— 入口搬进菜单后，这是全页唯一能一眼
+              看到倒计时的地方。 */}
+          {showSleepTimer && (
+            <button
+              className="menu-row menu-row--sub"
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setOpen(false);
+                window.clearTimeout(timerTimer.current);
+                timerTimer.current = window.setTimeout(
+                  () => setTimerOpen(true),
+                  EXIT_MS + 20,
+                );
+              }}
+            >
+              <span className="menu-row__icon" aria-hidden="true"><SleepTimerIcon /></span>
+              <span className="menu-row__title">睡眠定时器</span>
+              {timer && timer.deadline !== null && (
+                <span className="menu-row__value">剩余 {timer.remainingText}</span>
+              )}
+            </button>
+          )}
+
           {/* 二级入口：再点一下才弹换肤抽屉，一级菜单里不混主题选项。
               **先收一级、等它收完再弹二级**：两层抽屉叠着会让 Esc / 遮罩的语义
               变糊（关掉二级还剩一级挡着，点遮罩也说不清关的是哪层）。
@@ -122,10 +180,30 @@ export function LibraryMenu({ onAdd, onClear, showLibraryActions = true, classNa
             <span className="menu-row__icon" aria-hidden="true"><PaletteIcon /></span>
             <span className="menu-row__title">换肤</span>
           </button>
+
+          {/* 页面切换动画：进 / 出电台、休眠页时，新页铺不铺那个圆。
+              整行可点（热区 54px），右侧是开关本体。小屏档缺省开、大屏档缺省关，
+              这一行显示的是**当前屏档**的值。 */}
+          <button
+            className="menu-row menu-row--switch"
+            type="button"
+            role="switch"
+            aria-checked={pageAnim}
+            onClick={() => togglePageAnim(compact)}
+          >
+            <span className="menu-row__icon" aria-hidden="true"><RevealIcon /></span>
+            <span className="menu-row__title">页面切换动画</span>
+            <span className="menu-row__switch" aria-hidden="true">
+              <span className="menu-row__knob" />
+            </span>
+          </button>
         </div>
       </Drawer>
 
       <ThemeDrawer open={themeOpen} onClose={() => setThemeOpen(false)} />
+      {showSleepTimer && (
+        <SleepTimerDrawer open={timerOpen} onClose={() => setTimerOpen(false)} />
+      )}
     </>
   );
 }

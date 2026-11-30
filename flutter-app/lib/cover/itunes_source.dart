@@ -24,6 +24,7 @@
 //   Uri.replace(queryParameters:) 等价提供（空格成 +，服务端两侧都接受）。
 import '../lyrics/upstream.dart'
     show HttpJsonClient, JsonOk, CancelToken, RequestAborted;
+import 'cover_sizes.dart' show CoverSizes, CoverSourceKind, coverUrlAt;
 
 /// 上游根（music-api.ts 的 ITUNES_SEARCH）。
 final Uri _upstream = Uri.parse('https://itunes.apple.com/search');
@@ -179,13 +180,14 @@ ScoreResult scoreItem(Map<String, Object?> item, CoverQuery query) {
 Map<String, Object?>? pickBest(List<Object?> results, CoverQuery query) =>
     pickBestScored(results, query)?.item;
 
-/// 把 iTunes 的 100x100 缩略图地址换成 600x600 大图
-/// （cover-source.js:139-141 逐字；锚定 $ 的非全局替换 —— Dart 的
-/// replaceFirst 不展开 `$1`，须用 replaceFirstMapped 显式回引捕获组）。
-String artworkBig(String artworkUrl) => artworkUrl.replaceFirstMapped(
-      RegExp(r'/\d+x\d+bb\.(\w+)$'),
-      (match) => '/600x600bb.${match[1]}',
-    );
+/// 把 iTunes 的 100x100 缩略图地址换成 full 档大图。
+///
+/// 与 React 版 cover-source.js 的 `artworkBig` 同口径：都走 cover_sizes.dart 的
+/// [coverUrlAt]，尺寸不再写死 600。显式声明 [CoverSourceKind.itunes]：来源是确定的
+///（iTunes Search 的 artworkUrl100），不该靠域名反推 —— 那样会受 CDN 换域名影响。
+/// 没有 `/100x100bb.<ext>` 后缀时原样返回（锚定 `$` 的正则保证）。
+String artworkBig(String artworkUrl) =>
+    coverUrlAt(artworkUrl, CoverSizes.full, CoverSourceKind.itunes);
 
 /// 组一区请求的 URL。CN 区带 `country=CN`，美区默认不带 country 参数
 ///（music-api.ts:687-690 的两组 URLSearchParams 逐字）。

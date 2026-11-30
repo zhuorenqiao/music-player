@@ -40,9 +40,10 @@ import 'state/sleep_timer_state.dart';
 import 'state/spectrum_state.dart';
 import 'state/toast_state.dart';
 import 'lyrics/upstream.dart' show HttpJsonClient, HttpJsonClientImpl;
-import 'wave/spectrum_pipeline.dart' show SpectrumFrameTable, SpectrumSource;
+import 'wave/spectrum.dart';
 import 'theme/app_theme.dart';
 import 'theme/app_tokens.dart';
+import 'theme/fallback_fonts.dart';
 import 'theme/theme_state.dart';
 import 'ui/autoplay_gate.dart';
 import 'ui/home_page.dart';
@@ -207,7 +208,7 @@ class AppBootstrap {
   /// `buildBootstrap` 挂在 `LyricsPageController` 上的可见性联动回调引用。
   final VoidCallback onSpectrumVisibilityChanged;
 
-  /// 睡眠定时器：到点暂停播放。控制条上的闹钟按钮与这一份读同一处状态。
+  /// 睡眠定时器：到点暂停播放。三页「更多」里的定时器抽屉与这一份读同一处状态。
   final SleepTimerState sleepTimer;
 
   /// 播放期间保持屏幕常亮的绑定（`buildBootstrap` 建；测试直接 new
@@ -302,6 +303,15 @@ class _LightMusicAppState extends State<LightMusicApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Web：韩文兜底字体是启动后并发注册的（见 theme/fallback_fonts.dart）。
+    // 到货时整树重建一次 —— 首帧之前就排好版的段落（例如还原出来的歌名、
+    // 播放卡上的歌词）才会按新家族重新排一次，不留方块。
+    kFallbackFontEpoch.addListener(_onFallbackFontReady);
+  }
+
+  /// 韩文兜底字体注册完成：重建一次树（[kFallbackFontEpoch] 那一声）。
+  void _onFallbackFontReady() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -319,6 +329,7 @@ class _LightMusicAppState extends State<LightMusicApp>
 
   @override
   void dispose() {
+    kFallbackFontEpoch.removeListener(_onFallbackFontReady);
     WidgetsBinding.instance.removeObserver(this);
     // 不 await：`State.dispose` 是同步契约，而 [AppBootstrap.dispose] 只是把
     // 关闭排在探测队列的尾部（它自己绝不抛）。真等到原生 Player 释放完再返回
@@ -416,7 +427,7 @@ class _LightMusicAppState extends State<LightMusicApp>
         // D.3：实时频谱帧表调度。歌词页的 WaveStrip 从这里取表；
         // ChangeNotifier 只在「表到货 / 被清掉」时通知，不随进度 tick 重建。
         ChangeNotifierProvider<SpectrumState>.value(value: bootstrap.spectrum),
-        // 睡眠定时器：控制条、电台页与休眠页页头的闹钟按钮读这一份；到点暂停音乐，
+        // 睡眠定时器：三页「更多」抽屉里的定时器读这一份；到点暂停音乐，
         // 并通过 `onExpire` 把电台与休眠也停下来（接线见上面的 SleepState provider）。
         ChangeNotifierProvider<SleepTimerState>.value(
           value: bootstrap.sleepTimer,

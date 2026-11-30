@@ -49,7 +49,7 @@ void main() {
     await pump(tester, harness);
     expect(find.text('播放列表'), findsOneWidget);
     expect(find.text('最近'), findsOneWidget);
-    expect(find.text('2 首 · 总时长 07:32'), findsOneWidget);
+    expect(find.text('2 首 · 总时长 7:32'), findsOneWidget);
     expect(find.text('十年'), findsOneWidget);
   });
 
@@ -278,7 +278,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(recentListText('十年'), findsOneWidget);
     expect(recentListText('白玫瑰'), findsOneWidget);
-    expect(find.text('2 首 · 总时长 07:32'), findsOneWidget);
+    expect(find.text('2 首 · 总时长 7:32'), findsOneWidget);
 
     // 第四种空态：有记录但关键词全没命中（文案与播放列表的搜索空态相同）
     await tester.enterText(searchField(), 'zzz');

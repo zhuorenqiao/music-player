@@ -1,15 +1,23 @@
 /**
- * lyrics-relay —— 线上静态网页的歌词中转（CloudBase HTTP 云函数）。
+ * lyrics-relay —— 线上网页的歌词中转（CloudBase HTTP 云函数）。
  *
- * 浏览器拿不到汽水/酷狗的响应，因为上游没有 CORS 头；这个函数把这两家跑在
- * 服务端，只对浏览器暴露 `/api/lyrics`。网易云与 LRCLIB 仍由浏览器直连，
- * 所以这里查不到时返回 `fallback: true`，客户端继续走原来的直连链路。
+ * 浏览器拿不到汽水 / 酷狗 / 网易云的响应，因为上游都没有 CORS 头；这个函数把
+ * 酷狗 + 汽水 跑在服务端，只对浏览器暴露 `/api/lyrics`。中文歌由中转先跑（酷狗优先），
+ * 西文歌仍由客户端先直连 LRCLIB，中转只负责「LRCLIB 没词时」那一段。
  *
+ * 网易云**不进中转**（2026-11-26 决定）：它在浏览器里同样没有 CORS 头，但补进来
+ * 只多一家兜底、要额外维护一次部署；现阶段先维持「酷狗 + 汽水」两家。
+ *
+ * 两家**并行**发出、按语言裁决：中文歌 酷狗 → 汽水，西文歌 汽水 → 酷狗。
+ * 串行最坏是 16s + 12s = 28s，已经超过客户端的 25s 预算；并行的上限只有最慢的一家。
+ *
+ * 查不到时返回 `fallback: true`，客户端据此继续走自己的链路，不能把整条截断。
  * 纯 fetch、无本地磁盘缓存，冷启动不依赖任何文件。
  */
 
 import http from 'node:http';
-import { fetchKugouLyrics, fetchQishuiLyrics, type ProviderLyrics } from '../../../src/server/lyrics-providers';
+import { isChineseTrack } from '../../../src/lib/netease-match';
+import { fetchKugouLyrics, fetchQishuiLyrics } from '../../../src/server/lyrics-providers';
 
 type LyricsPayload = {
   status: 'ok' | 'not-found';
@@ -27,30 +35,18 @@ async function findLyrics(
   artistName: string,
   duration: number,
 ): Promise<LyricsPayload> {
-  const qishuiJob = fetchQishuiLyrics(trackName, artistName.trim(), duration).catch(() => null);
-  const kugouJob = fetchKugouLyrics(trackName, artistName.trim(), duration).catch(() => null);
+  // 两家并行：任何一家抛错（超时 / 限流）都只是「这家没词」，不影响另一家。
+  const [qishui, kugou] = await Promise.all([
+    fetchQishuiLyrics(trackName, artistName.trim(), duration).catch(() => null),
+    fetchKugouLyrics(trackName, artistName.trim(), duration).catch(() => null),
+  ]);
 
-  let qishui: ProviderLyrics | null = null;
-  try {
-    qishui = await qishuiJob;
-  } catch {
-    qishui = null;
+  // 裁决顺序与客户端直连时一致：中文歌 酷狗 → 汽水，西文歌 汽水 → 酷狗。
+  const hit = isChineseTrack(trackName, artistName) ? kugou ?? qishui : qishui ?? kugou;
+  if (hit) {
+    return hit;
   }
-  if (qishui) {
-    return qishui;
-  }
-
-  let kugou: ProviderLyrics | null = null;
-  try {
-    kugou = await kugouJob;
-  } catch {
-    kugou = null;
-  }
-  if (kugou) {
-    return kugou;
-  }
-
-  // 这两家都没有：让客户端继续直连网易云 → LRCLIB，不能把整个链路截断。
+  // 两家都没有：让客户端继续走自己的链路（LRCLIB 直连等），不能把整个链路截断。
   return { status: 'not-found', fallback: true };
 }
 

@@ -67,10 +67,11 @@ void main() {
     expect(transport.bottom, closeTo(panel.bottom, 1));
     // 桌面外层 padding 底部 28
     expect(panel.bottom, closeTo(800 - 28, 0.5));
-    // 1200 还没到 1180 + 56 的封顶线：内容按窗口铺满，24/28/28 的边距不被上限吃掉
+    // `.app` 的 max-width 是 border-box：1200 窗口下整页盒仍是 1180，
+    // 内容 = 1180 - 28×2 = 1124，两侧各留 (1200-1180)/2 = 10 + 28 的边距。
     expect(header.top, closeTo(24, 0.5));
-    expect(panel.left, closeTo(28, 0.5));
-    expect(stage.right, closeTo(1200 - 28, 0.5));
+    expect(panel.left, closeTo(38, 0.5));
+    expect(stage.right, closeTo(1200 - 38, 0.5));
   });
 
   testWidgets('桌面双栏融合：只有一张整卡、一层磨砂，子卡不再自带卡面', (tester) async {
@@ -88,18 +89,19 @@ void main() {
     expect(find.byKey(const Key('fused-divider')), findsNothing);
   });
 
-  testWidgets('超宽 1920：内容封顶 1680 且水平居中', (tester) async {
+  testWidgets('超宽 1920：整卡封顶 1680（内容 1616）且水平居中', (tester) async {
     await pumpAt(tester, 1920, 1080);
 
     final stage = tester.getRect(find.byKey(const Key('stage')));
     final panel = tester.getRect(find.byKey(const Key('panel')));
 
-    // 原版 `.app { max-width: 1180px }` 在大屏抬到 1680
-    // （`@media (min-width: 1680px)`，app.css:5059-5064）：
-    // 1920 窗口两侧各留 120，而不是原先的 370。
-    expect(stage.right - panel.left, closeTo(1680, 0.5));
-    // 左右余量相等 ⇒ 居中（而不是贴着左边）
-    expect(panel.left, closeTo(1920 - stage.right, 0.5));
+    // 原版 `.app { max-width: 1680px }`（`@media (min-width: 1680px)`，
+    // app.css:5069-5072）数的是 **border-box**：1680 里含 28/32/32 的左右边距，
+    // 卡片本身只有 1680 - 32×2 = 1616（React 端 1912 窗口下的实拍值 1615）。
+    expect(stage.right - panel.left, closeTo(1616, 0.5));
+    // 整页盒 1680 居中 ⇒ 卡片左右各 (1920-1680)/2 + 32 = 152
+    expect(panel.left, closeTo(152, 0.5));
+    expect(1920 - stage.right, closeTo(152, 0.5));
   });
 
   testWidgets('窄屏 420 宽：只有一张播放卡（stage + transport），列表收进弹层', (tester) async {

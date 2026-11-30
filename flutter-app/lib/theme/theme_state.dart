@@ -54,6 +54,9 @@ class ThemeState extends ChangeNotifier {
   final AppPrefs _prefs;
   final bool Function() _platformDark;
 
+  /// 随包字体的加载是异步的，回来时 provider 可能已经 dispose。
+  bool _disposed = false;
+
   ThemeModeSetting _mode = ThemeModeSetting.system;
   ThemeColorSetting _color = ThemeColorSetting.mint;
   int _transparency = 0;
@@ -143,6 +146,18 @@ class ThemeState extends ChangeNotifier {
     _lyricScale = storedScale?.round() ?? kLyricScaleDefault;
     // 字体清单可能增删过，存下来的 id 未必还在：findLyricFont 会兜回默认那条。
     _lyricFontId = findLyricFont(await _prefs.readString(StorageKeys.lyricFont)).id;
+    // 复古用户：存的是得意黑 / 霞鹜文楷，就先把那份字体挂上（异步，不挡首帧）。
+    unawaited(_ensureBundledFont(_lyricFontId));
+  }
+
+  /// 随包字体按需注册（见 `lyric_fonts.dart` 的说明：不写进 FontManifest）。
+  /// 注册完成后重画一次，让已经渲染的歌词从 fallback 字体切到目标字体。
+  Future<void> _ensureBundledFont(String id) async {
+    final font = findLyricFont(id);
+    if (!isBundledLyricFont(font.family)) return;
+    final ready = await ensureLyricFontLoaded(font);
+    if (!ready || _disposed || _lyricFontId != id) return;
+    notifyListeners();
   }
 
   Future<int> _readNumber(String key, {required int fallback}) async {
@@ -272,5 +287,13 @@ class ThemeState extends ChangeNotifier {
     _lyricFontId = safe;
     unawaited(_prefs.writeString(StorageKeys.lyricFont, safe));
     notifyListeners();
+    // 得意黑 / 霞鹜文楷是随包 asset，用到时才注册（Web 上按需下载）。
+    unawaited(_ensureBundledFont(safe));
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

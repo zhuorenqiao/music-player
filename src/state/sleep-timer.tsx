@@ -164,3 +164,13 @@ export function useSleepTimer(): SleepTimerContextValue {
   }
   return context;
 }
+
+/**
+ * 拿不到 Provider 时返回 null（不抛）。
+ *
+ * 「更多」菜单只在音乐页挂这一行、且只用来显示「剩余 mm:ss」，不该因为
+ * 纯展示的环境（单测 / 静态渲染）里少了一层 Provider 就整块炸掉。
+ */
+export function useSleepTimerOptional(): SleepTimerContextValue | null {
+  return useContext(SleepTimerContext);
+}

@@ -29,6 +29,12 @@ abstract final class StorageKeys {
   static const String recent = 'recent';
   static const String bilingual = 'bilingual';
 
+  /// 整页切换的圆形扩散动画，小屏档（<900）；'0' = 关掉，即时换页。缺省开
+  static const String pageAnim = 'pageAnim';
+
+  /// 同一开关的大屏档（>=900）；'1' = 打开，缺省关。与 React 端同键名
+  static const String pageAnimWide = 'pageAnimWide';
+
   /// Flutter 专属的一次性迁移标记：更新后给「时长仍缺失」的旧曲目补探一轮
   /// （React 没有这条历史包袱，不参与这个键）。
   static const String durationRepair = 'durationRepair';

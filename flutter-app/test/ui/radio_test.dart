@@ -89,7 +89,7 @@ void main() {
       final radio = RadioState(engine: engine);
       addTearDown(radio.dispose);
 
-      await radio.tune(_station('net-star'));
+      await radio.tune(_station('net-morning'));
       await Future<void>.delayed(Duration.zero);
       expect(radio.playing, isFalse);
       expect(radio.loading, isFalse);
@@ -207,7 +207,7 @@ void main() {
         reconnectDelay: (_) => Duration.zero,
       );
       addTearDown(radio.dispose);
-      final station = _station('net-xiangsheng');
+      final station = _station('net-liangguang');
 
       await radio.tune(station);
       await Future<void>.delayed(Duration.zero);
@@ -617,7 +617,7 @@ void main() {
   });
 
   group('电台页', () {
-    testWidgets('三个页签都在，缺省落在音乐台，卡片写着所属分类', (tester) async {
+    testWidgets('五个页签都在，缺省落在音乐台，卡片写着所属分类', (tester) async {
       _setViewport(tester, const Size(1200, 900));
       final radio = RadioState(engine: FakeRadioEngine());
       addTearDown(radio.dispose);
@@ -650,6 +650,12 @@ void main() {
         );
       }
 
+      // 五类抽屉：音乐 / 交通 / 新闻 / 文艺 / 网络，缺一类页签就少一个
+      expect(radioTabs(), hasLength(5));
+      for (final category in RadioCategory.values) {
+        expect(radioStationsOf(category), isNotEmpty);
+      }
+
       // 缺省：音乐台 8 行，交通台的行不在
       expect(
         find.byKey(const Key('radio-row-fm-beijing-music')),
@@ -661,6 +667,11 @@ void main() {
       );
       // 卡片上写的是第一台 + 它的所属分类
       expect(find.text('传统 FM · 音乐台'), findsOneWidget);
+      // 大卡第三行是这台的一句话简介（页签扩到五类之后，光靠台名分不出味道）
+      expect(
+        find.text(radioStationsOf(RadioCategory.music).first.intro),
+        findsOneWidget,
+      );
     });
 
     testWidgets('切到交通台：台表换掉，页签仍只有一行', (tester) async {
@@ -676,8 +687,9 @@ void main() {
         ),
       );
 
+      // 换页是「翻书」：旧台表会留在场上转出去（见 tab_flip.dart），得等翻完
       await tester.tap(find.byKey(const Key('radio-tab-traffic')));
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       expect(
         find.byKey(const Key('radio-row-fm-beijing-traffic')),
@@ -700,9 +712,12 @@ void main() {
         ),
       );
 
+      // 滑的是**台表**那一叠纸，不是页签条：窄屏上五个页签放不下，页签条自己
+      // 是横向滚动的，那一串手势归它（与 Web 的 `.radio-tabs { overflow-x }` 同口径）。
+      //
       // 音乐台是最左一页：右滑没有上一页，原地不动
       await tester.drag(
-        find.byKey(const Key('radio-tab-music')),
+        find.byKey(const Key('radio-row-fm-beijing-music')),
         const Offset(80, 0),
       );
       await tester.pumpAndSettle();
@@ -713,7 +728,7 @@ void main() {
 
       // 左滑 → 交通台
       await tester.drag(
-        find.byKey(const Key('radio-tab-music')),
+        find.byKey(const Key('radio-row-fm-beijing-music')),
         const Offset(-80, 0),
       );
       await tester.pumpAndSettle();
@@ -725,7 +740,7 @@ void main() {
 
       // 右滑 → 回音乐台
       await tester.drag(
-        find.byKey(const Key('radio-tab-traffic')),
+        find.byKey(const Key('radio-row-fm-beijing-traffic')),
         const Offset(80, 0),
       );
       await tester.pumpAndSettle();
@@ -737,6 +752,180 @@ void main() {
         find.byKey(const Key('radio-row-fm-beijing-traffic')),
         findsNothing,
       );
+    });
+
+    testWidgets('轻甩（flick）：短距离快甩就翻页，慢慢挪不翻', (tester) async {
+      _setViewport(tester, const Size(390, 844));
+      final radio = RadioState(engine: FakeRadioEngine());
+      addTearDown(radio.dispose);
+      await tester.pumpWidget(
+        _themed(
+          ChangeNotifierProvider<RadioState>.value(
+            value: radio,
+            child: RadioPage(onBack: () {}),
+          ),
+        ),
+      );
+
+      // 30px 的快甩：位移只有 30（不到 56px 的慢推阈值），但 800px/s 的速度够了
+      await tester.fling(
+        find.byKey(const Key('radio-row-fm-beijing-music')),
+        const Offset(-30, 0),
+        800,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('radio-row-fm-beijing-traffic')),
+        findsOneWidget,
+        reason: '甩一下就翻：不要求推够 56px',
+      );
+
+      // 同样 30px，但慢慢挪 600ms（速度只有 50px/s）：不够位移、也没有速度 → 退回
+      await tester.timedDrag(
+        find.byKey(const Key('radio-row-fm-beijing-traffic')),
+        const Offset(30, 0),
+        const Duration(milliseconds: 600),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('radio-row-fm-beijing-traffic')),
+        findsOneWidget,
+        reason: '慢慢推不到位移阈值就原地退回',
+      );
+    });
+
+    testWidgets('横滑切换：滑的过程中两页并排同场，滑完只剩新页', (tester) async {
+      _setViewport(tester, const Size(390, 844));
+      final radio = RadioState(engine: FakeRadioEngine());
+      addTearDown(radio.dispose);
+      await tester.pumpWidget(
+        _themed(
+          ChangeNotifierProvider<RadioState>.value(
+            value: radio,
+            child: RadioPage(onBack: () {}),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('radio-tab-traffic')));
+      // 起滑：旧台表往左出画、新台表从右边进来，两页同场
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(
+        find.byKey(const Key('radio-row-fm-beijing-music')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('radio-row-fm-beijing-traffic')),
+        findsOneWidget,
+      );
+
+      // 是横向平移、不是 3D 侧转：旧页的变换矩阵里 x 方向仍是 1（没有 cos 收缩），
+      // 位置被 translate 推离了原处
+      final moving = find.ancestor(
+        of: find.byKey(const Key('radio-row-fm-beijing-music')),
+        matching: find.byType(Transform),
+      );
+      expect(moving, findsWidgets);
+      final matrix = tester.widget<Transform>(moving.first).transform;
+      expect(matrix.entry(0, 0), closeTo(1, 0.001), reason: '不该有 3D 侧转');
+      expect(matrix.entry(0, 3), lessThan(-1), reason: '旧页该被横向推走');
+
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('radio-row-fm-beijing-music')), findsNothing);
+      expect(
+        find.byKey(const Key('radio-row-fm-beijing-traffic')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('往右滑回上一类：推走的是当前这张表，目标表在左边等着', (tester) async {
+      _setViewport(tester, const Size(390, 844));
+      final radio = RadioState(engine: FakeRadioEngine());
+      addTearDown(radio.dispose);
+      await tester.pumpWidget(
+        _themed(
+          ChangeNotifierProvider<RadioState>.value(
+            value: radio,
+            child: RadioPage(onBack: () {}),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('radio-tab-traffic')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('radio-row-fm-beijing-traffic')),
+        findsOneWidget,
+      );
+
+      // 按住交通台那张表往右拖 100px（不松手）：被推走的是它，音乐台在左边等。
+      // 分两次 move：第一次刚过 touch slop（被识别器吃掉），第二次才是跟手的位移。
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('radio-row-fm-beijing-traffic'))),
+      );
+      await gesture.moveBy(const Offset(30, 0));
+      await gesture.moveBy(const Offset(70, 0));
+      await tester.pump();
+
+      // from（交通台）跟着手指往右走；to（音乐台）停在左边界外。
+      // 两页同一条轨道，所以看的是各自的**全局**位置，不是各自的变换矩阵。
+      final trafficLeft = tester
+          .getTopLeft(find.byKey(const Key('radio-row-fm-beijing-traffic')))
+          .dx;
+      final musicLeft = tester
+          .getTopLeft(find.byKey(const Key('radio-row-fm-beijing-music')))
+          .dx;
+      expect(trafficLeft, greaterThan(20), reason: '手指底下这张表该跟着手指走，不能当场换成隔壁那一类');
+      expect(musicLeft, lessThan(-20), reason: '目标那类在左边等着进来');
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('radio-row-fm-beijing-music')),
+        findsOneWidget,
+        reason: '右滑过阈就该回到音乐台',
+      );
+      expect(
+        find.byKey(const Key('radio-row-fm-beijing-traffic')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('从第一个点最后一个：最后那类从右边进来，不往回退', (tester) async {
+      _setViewport(tester, const Size(390, 844));
+      final radio = RadioState(engine: FakeRadioEngine());
+      addTearDown(radio.dispose);
+      await tester.pumpWidget(
+        _themed(
+          ChangeNotifierProvider<RadioState>.value(
+            value: radio,
+            child: RadioPage(onBack: () {}),
+          ),
+        ),
+      );
+
+      // 缺省在音乐台（第 1 个），点最右的「网络电台」（第 5 个）。
+      // 页签是一行有限的条目，不是环：点最右端就该继续往左走，最后那类从
+      // **右边**进来。按「环上最短」算会判成往回退，那类从左边飘进来 —— 方向反。
+      await tester.ensureVisible(find.byKey(const Key('radio-tab-net')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('radio-tab-net')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+
+      final musicLeft = tester
+          .getTopLeft(find.byKey(const Key('radio-row-fm-beijing-music')))
+          .dx;
+      final netLeft = tester
+          .getTopLeft(find.byKey(const Key('radio-row-net-classical')))
+          .dx;
+      expect(musicLeft, lessThan(-20), reason: '当前那类往左出画');
+      expect(netLeft, greaterThan(20), reason: '点的是最右的页签：目标那类该在右边等着进来，不能从左边飘');
+
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('radio-row-net-classical')), findsOneWidget);
+      expect(find.byKey(const Key('radio-row-fm-beijing-music')), findsNothing);
     });
 
     testWidgets('竖滑只滚页面，不切页签', (tester) async {
@@ -827,8 +1016,9 @@ void main() {
         ),
       );
 
+      // 先等翻页收尾：翻的过程中新台表压在旧台表底下，点不到（见 tab_flip.dart）
       await tester.tap(find.byKey(const Key('radio-tab-traffic')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('radio-row-fm-beijing-traffic')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
@@ -941,8 +1131,13 @@ void main() {
         tester.getSize(find.byKey(const Key('menu-button'))),
         const Size(32, 32),
       );
+      // 五个页签在 390 宽里放不下：先把「网络电台」滚进视口再点（页签条自己是
+      // 横向滚动的那一层）。
+      await tester.ensureVisible(find.byKey(const Key('radio-tab-net')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('radio-tab-net')));
-      await tester.pump();
+      // 点页签也走同一段翻页（380ms），等它翻完再看新台表
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('radio-row-net-classical')), findsOneWidget);
     });
 
@@ -1097,10 +1292,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(DrawerMenu), findsOneWidget);
       expect(find.text('换肤'), findsOneWidget);
-      // 电台页的「更多」不掺曲库操作：添加 / 清空两条都不出现
+      // 电台页的「更多」不掺曲库操作：添加 / 清空两条都不出现；
+      // 睡眠定时器 2026-11-29 起从页头收进这里（与音乐页同一行 / 同一个二级抽屉）
       expect(find.text('添加音乐'), findsNothing);
       expect(find.text('添加整个文件夹'), findsNothing);
       expect(find.text('清空播放列表'), findsNothing);
+      expect(find.text('睡眠定时器'), findsOneWidget);
 
       // 换肤是二级抽屉：一级先收完再弹二级
       await tester.tap(find.text('换肤'));

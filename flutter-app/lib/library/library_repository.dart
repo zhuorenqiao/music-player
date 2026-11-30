@@ -1,10 +1,11 @@
 // lib/library/library_repository.dart
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../core/library_storage.dart';
+import '../core/library_storage_api.dart';
 import '../playback/play_mode.dart';
 import '../playback/track.dart';
 
@@ -115,11 +116,22 @@ class LibrarySnapshot {
 /// 唯一例外：上次 [load] 发现正式文件解析不了（回退过 `.bak`）时，正式文件是脏的，
 /// 把它轮转进 `.bak` 会顶掉唯一一份好存档——这种保存只写 `.tmp` 再就位，
 /// 不碰 `.bak`；正式文件被修好后恢复常规轮转。
+///
+/// **存储介质是抽象的**（[LibraryStorage]）：桌面上是目录里的真实文件，Web 上是
+/// localStorage 的键。上面的 tmp / bak 轮转语义在两种介质上完全一致 —— 只是
+/// 「rename」用 copy + delete 模拟（localStorage 没有原子改名，也不需要）。
 class LibraryRepository {
-  LibraryRepository({required this.directory, this.fileName = 'library.json'});
+  LibraryRepository({
+    required this.directory,
+    this.fileName = 'library.json',
+    LibraryStorage? storage,
+  }) : storage = storage ?? createLibraryStorage(directory);
 
   final String directory;
   final String fileName;
+
+  /// 真正的读写出口（桌面 = 文件，Web = localStorage）。
+  final LibraryStorage storage;
 
   static const String _tmpSuffix = '.tmp';
   static const String _bakSuffix = '.bak';
@@ -138,25 +150,25 @@ class LibraryRepository {
   @visibleForTesting
   Future<void> Function()? beforeRename;
 
-  String get _path => '$directory/$fileName';
-  String get _bakPath => '$_path$_bakSuffix';
-  String get _tmpPath => '$_path$_tmpSuffix';
+  String get _name => fileName;
+  String get _bakName => '$_name$_bakSuffix';
+  String get _tmpName => '$_name$_tmpSuffix';
 
   /// 写入闸门：同一实例上的 save 严格串行，rename 不会交叉。
   Completer<void>? _writing;
 
   Future<LibrarySnapshot> load() async {
     _corrupted = false;
-    final primaryPresent = await _exists(_path);
-    final primary = await _readJson(_path);
+    final primaryPresent = await _exists(_name);
+    final primary = await _readJson(_name);
     final loaded = primary == null ? null : _parse(primary);
     if (loaded != null) {
       _primaryKnownBad = false;
       return loaded;
     }
 
-    final backupPresent = await _exists(_bakPath);
-    final backup = await _readJson(_bakPath);
+    final backupPresent = await _exists(_bakName);
+    final backup = await _readJson(_bakName);
     final fallback = backup == null ? null : _parse(backup);
     // 盘上有文件却用不上 = 脏存档；连文件都没有（首次启动）不算
     _corrupted = primaryPresent || backupPresent;
@@ -209,39 +221,36 @@ class LibraryRepository {
       // 快照里有序列化不了的值（脏 handle 之类），这次不写，也不留半截文件
       return;
     }
-    final tmp = File(_tmpPath);
     // 快照：本次写入要不要轮转备份，只由进入时已知的状态决定
     final primaryKnownBad = _primaryKnownBad;
     try {
-      await Directory(directory).create(recursive: true);
-      await tmp.writeAsString(content, flush: true);
+      await storage.writeText(_tmpName, content);
       await beforeRename?.call();
-      final primary = File(_path);
       // 已知脏的正式文件绝不轮转：那会把 `.bak` 里唯一的好存档删掉
-      if (!primaryKnownBad && await primary.exists()) {
-        await _rotateBackup(primary);
+      if (!primaryKnownBad && await storage.exists(_name)) {
+        await _rotateBackup();
       }
-      if (await _promote(tmp)) {
+      if (await _promote()) {
         _primaryKnownBad = false; // 正式文件已换成新内容，脏标记作废
       }
       await _ensureBackup();
     } catch (_) {
       // 目录不可写、配额不足、文件被占用……静默放弃本次保存
     } finally {
-      await _deleteQuietly(tmp);
+      await _deleteQuietly(_tmpName);
     }
   }
 
-  /// 正式文件 → `.bak`：先删旧备份再 rename；rename 不成就退化为复制，
+  /// 正式文件 → `.bak`：先删旧备份再搬；搬家不成就退化为复制，
   /// 无论如何都尽力把「上一份」留下来。
-  Future<void> _rotateBackup(File primary) async {
+  Future<void> _rotateBackup() async {
     try {
-      final backup = File(_bakPath);
-      if (await backup.exists()) await backup.delete();
-      await primary.rename(_bakPath);
+      await storage.delete(_bakName);
+      await storage.copy(_name, _bakName);
+      await storage.delete(_name);
     } catch (_) {
       try {
-        await primary.copy(_bakPath);
+        await storage.copy(_name, _bakName);
       } catch (_) {
         // 备份是 best effort：连复制都失败也继续写正式文件
       }
@@ -249,19 +258,12 @@ class LibraryRepository {
   }
 
   /// 正式文件就位；成功返回 true（`_write` 据此决定能不能清掉「正式文件已知脏」）。
-  Future<bool> _promote(File tmp) async {
+  Future<bool> _promote() async {
     try {
-      await tmp.rename(_path);
+      await storage.copy(_tmpName, _name);
       return true;
     } catch (_) {
-      // 个别平台 rename 不能覆盖已存在的目标：退回复制，
-      // 临时文件由 `_write` 的 finally 清理
-      try {
-        await tmp.copy(_path);
-        return true;
-      } catch (_) {
-        return false;
-      }
+      return false;
     }
   }
 
@@ -269,19 +271,17 @@ class LibraryRepository {
   /// 否则第一次崩溃就无档可回退。已有 `.bak` 时绝不动它（那是上一代）。
   Future<void> _ensureBackup() async {
     try {
-      if (await File(_bakPath).exists()) return;
-      await File(_path).copy(_bakPath);
+      if (await storage.exists(_bakName)) return;
+      await storage.copy(_name, _bakName);
     } catch (_) {
       // 同上，best effort
     }
   }
 
-  Future<Map<String, Object?>?> _readJson(String path) async {
+  Future<Map<String, Object?>?> _readJson(String name) async {
     try {
-      final file = File(path);
-      if (!await file.exists()) return null;
-      final text = await file.readAsString();
-      if (text.trim().isEmpty) return null;
+      final text = await storage.readText(name);
+      if (text == null || text.trim().isEmpty) return null;
       final decoded = jsonDecode(text);
       if (decoded is! Map) return null;
       return decoded.cast<String, Object?>();
@@ -299,17 +299,17 @@ class LibraryRepository {
     }
   }
 
-  Future<bool> _exists(String path) async {
+  Future<bool> _exists(String name) async {
     try {
-      return await File(path).exists();
+      return await storage.exists(name);
     } catch (_) {
       return false;
     }
   }
 
-  Future<void> _deleteQuietly(File file) async {
+  Future<void> _deleteQuietly(String name) async {
     try {
-      if (await file.exists()) await file.delete();
+      await storage.delete(name);
     } catch (_) {
       // 临时文件删不掉不影响正确性：下次写入会覆盖它
     }

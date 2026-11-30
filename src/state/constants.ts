@@ -40,6 +40,10 @@ export const STORAGE_KEYS = Object.freeze({
   themeColor: 'themeColor',
   /** 老版本的单值主题键，只用于迁移读取 */
   theme: 'theme',
+  /** 整页切换的圆形扩散动画，小屏档（<=899px）；false = 即时换页。缺省开 */
+  pageAnim: 'pageAnim',
+  /** 同一开关的大屏档（>=900px）；缺省关，用户可以自己打开 */
+  pageAnimWide: 'pageAnimWide',
 });
 
 /** 方向键快进/快退步长（秒）。 */

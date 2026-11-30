@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="流光音乐 —— 把此刻，交给声音">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="流光音乐">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>流光音乐</title>
+  <link rel="manifest" href="manifest.json">
+
+  <!--
+    首帧之前的加载占位：只放品牌小标 + 一条走动的细线，**不是**开屏动画。
+    这里的职责只有一件 —— 让「点开链接」到「Flutter 第一帧」之间一直有画面，
+    然后把画面**平滑地交出去**给 lib/ui/splash_gate.dart 的 2 秒开屏。
+
+    两条时间线（见下面的脚本）：
+      1. 引擎（flutter_bootstrap.js → main.dart.js 3.5MB + canvaskit 5~7MB）
+         不在 <head> 里同步加载，而是等这一屏真的绘制出来之后再拉 ——
+         移动端浏览器上如果让它抢在前面，主线程会被下载 / 编译占满，
+         表现就是「先黑屏几秒，然后占位屏和开屏一起挤进来」；
+      2. 首帧到了也不立刻撤，先让开屏的品牌行起势 0.32s，再用 0.46s 淡出 ——
+         淡出的这段时间正好盖住开屏「几乎全黑的第一段」，不会再一闪而过。
+  -->
+  <style>
+    html, body { margin: 0; height: 100%; background: #0B0E0D; }
+
+    #boot {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0B0E0D;
+      color: #F4F1E9;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC",
+        "Microsoft YaHei", "Segoe UI", sans-serif;
+      opacity: 1;
+      transition: opacity 0.46s ease;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #boot.is-out { opacity: 0; }
+
+    .boot-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .boot-tile {
+      width: 40px;
+      height: 40px;
+      border-radius: 3.6px;
+      background: #102223;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3.1px;
+    }
+
+    .boot-tile span {
+      display: block;
+      width: 2.4px;
+      border-radius: 0.7px;
+      background: #2DE6A8;
+    }
+
+    .boot-name {
+      font-size: 15px;
+      line-height: 1.1;
+      font-weight: 600;
+      letter-spacing: 0.6px;
+    }
+
+    .boot-bar {
+      width: 96px;
+      height: 2px;
+      margin-top: 2px;
+      border-radius: 1px;
+      background: rgba(244, 241, 233, 0.10);
+      overflow: hidden;
+    }
+
+    /* 只用 transform 动画（合成线程），主线程再忙也不会跳帧。 */
+    .boot-bar i {
+      display: block;
+      width: 34%;
+      height: 2px;
+      border-radius: 1px;
+      background: rgba(45, 230, 168, 0.65);
+      animation: bootSlide 1.05s ease-in-out infinite;
+      will-change: transform;
+    }
+
+    @keyframes bootSlide {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(300%); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .boot-bar i { animation: none; width: 100%; opacity: 0.5; }
+      #boot { transition-duration: 0.01s; }
+    }
+  </style>
+</head>
+<body>
+  <div id="boot">
+    <div class="boot-inner" role="status" aria-live="polite">
+      <div class="boot-tile" aria-hidden="true">
+        <span style="height: 6.2px"></span>
+        <span style="height: 18.7px"></span>
+        <span style="height: 31.5px"></span>
+        <span style="height: 18.7px"></span>
+        <span style="height: 6.2px"></span>
+      </div>
+      <div class="boot-name">流光音乐</div>
+      <div class="boot-bar" aria-hidden="true"><i></i></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var boot = document.getElementById('boot');
+
+      // 交接的三个常数（毫秒）。放在一起，调手感只改这里。
+      var MIN_VISIBLE = 720;      // 占位屏至少完整露脸这么久，避免「刚看到就被切走」
+      var HOLD_AFTER_FRAME = 320; // 首帧后再盖一会儿，让开屏的品牌行先起势
+      var FADE = 460;             // 与开屏品牌行（0→0.52s）同一档，淡出不突兀
+      var GIVE_UP = 16000;        // 兜底：首帧事件没来也不要把占位屏永远盖在上面
+
+      var shownAt = 0;            // 占位屏真正上屏的时刻
+      var handled = false;
+
+      function stampShown() {
+        if (!shownAt) shownAt = performance.now();
+      }
+      // 两个 rAF 之后才算上屏：第一帧排版、第二帧提交。
+      if (window.requestAnimationFrame) {
+        requestAnimationFrame(function () {
+          requestAnimationFrame(stampShown);
+        });
+      } else {
+        stampShown();
+      }
+
+      function removeBoot() {
+        if (boot && boot.parentNode) boot.parentNode.removeChild(boot);
+      }
+
+      function fadeOut() {
+        if (!boot) return;
+        boot.classList.add('is-out');
+        setTimeout(removeBoot, FADE + 40);
+      }
+
+      function onFirstFrame() {
+        if (handled) return;
+        handled = true;
+        var now = performance.now();
+        var elapsed = now - (shownAt || now);
+        // 占位屏上来得太晚时（首屏资源慢），也要保证它被完整看一眼再走。
+        var stay = Math.max(0, MIN_VISIBLE - elapsed);
+        setTimeout(fadeOut, HOLD_AFTER_FRAME + stay);
+      }
+
+      window.addEventListener('flutter-first-frame', onFirstFrame);
+
+      // 兜底：事件缺失 / 引擎异常时，到点也把画面交出去。
+      setTimeout(onFirstFrame, GIVE_UP);
+
+      // 先把这一屏画出来，再去拉引擎。canvas / 编译都在主线程上，
+      // 抢在第一次绘制之前就会把首屏绘制一起推迟 —— 移动端最明显。
+      var engineStarted = false;
+
+      function startEngine() {
+        if (engineStarted) return;
+        engineStarted = true;
+        clearTimeout(kick);
+        var s = document.createElement('script');
+        s.src = 'flutter_bootstrap.js';
+        s.async = true;
+        document.body.appendChild(s);
+      }
+
+      function afterPaint() {
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            setTimeout(startEngine, 0);
+          });
+        });
+      }
+
+      // 后台标签页里 rAF 会被节流到几乎不跑，所以再挂一条纯计时的兜底，
+      // 保证引擎一秒钟内一定开始启动（用户从别的 App 里「新标签打开」时很常见）。
+      var kick = setTimeout(startEngine, 1000);
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', afterPaint, { once: true });
+      } else {
+        afterPaint();
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,7 +1,10 @@
 // test/ui/tool_buttons_test.dart
 //
-// 三颗工具按钮（「T」歌词高亮色 / 水滴 卡面毛玻璃 / 闹钟 睡眠定时器）的位置：
-// 简约与沉浸模式都排在控制条里、音谱条上方，面板统一向上弹。
+// 两颗工具按钮（「T」歌词高亮色 / 水滴 卡面毛玻璃）的位置：简约与沉浸模式都排在
+// 控制条里、音谱条上方，面板统一向上弹。
+//
+// 第三颗「闹钟」（睡眠定时器）2026-11-29 起收进了顶栏「更多」菜单，
+// 那一行的渲染与打开时序见 `sleep_timer_drawer_test.dart`。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_music/core/app_prefs.dart';
@@ -14,20 +17,18 @@ import 'package:light_music/theme/app_theme.dart';
 import 'package:light_music/theme/app_tokens.dart';
 import 'package:light_music/theme/theme_state.dart';
 import 'package:light_music/ui/glass_control.dart';
-import 'package:light_music/ui/sleep_timer_button.dart';
 import 'package:light_music/ui/tool_panel.dart';
 import 'package:light_music/ui/transport.dart';
 import 'package:light_music/ui/wave_strip.dart';
 import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
 
-/// 三颗按钮的读屏名（生产代码里的 Semantics label）。
+/// 两颗按钮的读屏名（生产代码里的 Semantics label）。
 ///
 /// 「T」那颗用**正则**：Flutter 会把外层 `Semantics(label:)` 与子 `Text('T')`
 /// 合成一个节点，标签变成 "歌词高亮颜色\nT"，字符串精确匹配就找不到了。
 final RegExp kTLabel = RegExp('歌词高亮颜色');
 const String kGlassLabel = '卡面透明度与毛玻璃';
-const String kSleepLabel = '睡眠定时器';
 
 /// 控制条贴底摆好，视口按逻辑像素。
 Future<void> pumpTransport(
@@ -88,7 +89,7 @@ void main() {
   ];
 
   group('沉浸模式（控制条）', () {
-    testWidgets('三颗按钮在音谱条上方，尺寸 26×26', (tester) async {
+    testWidgets('两颗按钮在音谱条上方，尺寸 26×26', (tester) async {
       final semantics = tester.ensureSemantics();
       try {
         final state = await setup();
@@ -100,17 +101,16 @@ void main() {
 
         expect(find.bySemanticsLabel(kTLabel), findsOneWidget);
         expect(find.bySemanticsLabel(kGlassLabel), findsOneWidget);
-        expect(find.bySemanticsLabel(kSleepLabel), findsOneWidget);
+        // 闹钟不在这一排了（收进了「更多」菜单）
+        expect(find.bySemanticsLabel('睡眠定时器'), findsNothing);
 
         final t = tester.getRect(find.bySemanticsLabel(kTLabel));
         final glass = tester.getRect(find.bySemanticsLabel(kGlassLabel));
-        final sleep = tester.getRect(find.bySemanticsLabel(kSleepLabel));
         final wave = tester.getRect(find.byType(WaveStrip));
 
         expect(glass.left, greaterThan(t.right));
-        expect(sleep.left, greaterThan(glass.right));
-        expect(sleep.bottom, lessThan(wave.top), reason: '整组在音谱条上方');
-        for (final rect in [t, glass, sleep]) {
+        expect(glass.bottom, lessThan(wave.top), reason: '整组在音谱条上方');
+        for (final rect in [t, glass]) {
           expect(rect.width, closeTo(26, 0.01));
           expect(rect.height, closeTo(26, 0.01));
           expect(rect.top, closeTo(t.top, 0.01));
@@ -132,7 +132,6 @@ void main() {
         );
 
         final glass = tester.getRect(find.bySemanticsLabel(kGlassLabel));
-        final sleep = tester.getRect(find.bySemanticsLabel(kSleepLabel));
 
         void expectIconCentered(Rect trigger, Icon icon, String name) {
           final rect = tester.getRect(find.byWidget(icon));
@@ -146,18 +145,13 @@ void main() {
           matching: find.byType(Icon),
         ));
         expectIconCentered(glass, glassIcon, '水滴');
-        final sleepIcon = tester.widget<Icon>(find.descendant(
-          of: find.byType(SleepTimerButton),
-          matching: find.byType(Icon),
-        ));
-        expectIconCentered(sleep, sleepIcon, '闹钟');
 
         final chromes = find.byType(ToolTriggerChrome);
-        expect(chromes, findsNWidgets(3));
+        expect(chromes, findsNWidgets(2));
         final boxes = tester.widgetList<Container>(
           find.descendant(of: chromes, matching: find.byType(Container)),
         ).toList();
-        expect(boxes, hasLength(3));
+        expect(boxes, hasLength(2));
         for (final box in boxes) {
           expect(box.decoration, isNull, reason: '只留图标：没有描边 / 底色 / 圆角');
           expect(box.constraints!.maxWidth, 26);
@@ -200,7 +194,7 @@ void main() {
   });
 
   group('简约模式（控制条）', () {
-    testWidgets('三颗按钮留在控制条左端', (tester) async {
+    testWidgets('两颗按钮留在控制条左端', (tester) async {
       final semantics = tester.ensureSemantics();
       try {
         final state = await setup(immersive: false);
@@ -223,7 +217,7 @@ void main() {
       }
     });
 
-    testWidgets('歌词页开着时三颗按钮仍在，并与频谱同框', (tester) async {
+    testWidgets('歌词页开着时两颗按钮仍在，并与频谱同框', (tester) async {
       final semantics = tester.ensureSemantics();
       try {
         final state = await setup();

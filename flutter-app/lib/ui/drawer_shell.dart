@@ -30,6 +30,29 @@ import '../theme/app_tokens.dart';
 /// 面板外边距：CSS `margin: 12px` / `max-width: calc(100% - 24px)`。
 const double kDrawerMargin = 12;
 
+/// 遮罩色：直接取 `--scrim`（[AppTokens.scrim]）—— 与 React
+/// `.drawer__scrim { background: var(--scrim) }`（app.css:3190-3199）同源。
+///
+/// 深色三套 `rgba(4, 8, 12, 0.66)`（粉/蓝是 0.68）、浅色三套
+/// `rgba(28, 42, 56, 0.3)`（app.css:82/:190/:294/:336），都是**压暗**背景。
+///
+/// 不要再用 `tokens.bg.withValues(alpha: .66)` 派生：浅色主题的 `--bg` 是近白色，
+/// 派生出来是一层 66% 的「白纱」—— 背景被提亮、正文几乎糊掉，和原版把页面
+/// 推远的观感正好相反（弹层一开，整页像被漂白过）。
+Color scrimColor(AppTokens tokens) => tokens.scrim;
+
+/// 菜单卡描边（`.menu-row { border: 1px solid var(--border) }`）。
+///
+/// 深色主题的 `--border` 是 7% 白，落在深底上 1px 线会被抗锯齿摊成一条
+/// 半透明的软边 —— 截图上几乎看不出来，和 Web 端 1px 实线一眼就能看出
+/// 「这是一张卡」的观感对不上。这里取 `--border` 与 `--border-strong`
+/// 的中间档（深色薄荷 ≈ 11.5% 白），线条才立得住，又不到 hover 那么亮。
+///
+/// 浅色主题本来就是深色描边（12% 深蓝），压在近白底上很清楚，不加浓。
+Color menuCardBorder(AppTokens tokens) => tokens.brightness == Brightness.light
+    ? tokens.border
+    : Color.lerp(tokens.border, tokens.borderStrong, 0.5)!;
+
 /// 抽屉外壳：底色 + 主题色晕 + 1px 强描边 + `--shadow-pop` 投影，内含抬头与内容。
 ///
 /// 尺寸规则与 CSS 同一套：宽度 `min([baseWidth], [viewportFraction] * 视口宽, 视口宽 - 24)`，
@@ -190,7 +213,7 @@ class DrawerPanel extends StatelessWidget {
   }
 }
 
-/// 抽屉抬头：圆点 + 标题 + 说明 + 正圆关闭钮（`.drawer__head`）。
+/// 抽屉抬头：标题 + 说明 + 正圆关闭钮（`.drawer__head`）。
 class DrawerHead extends StatelessWidget {
   const DrawerHead({
     required this.title,
@@ -220,22 +243,6 @@ class DrawerHead extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    // `.drawer__title::before`：6px 强调色圆点 + `0 0 10px` 光晕
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: tokens.accent,
-                        boxShadow: [
-                          BoxShadow(
-                            color: tokens.accent.withValues(alpha: 0.85),
-                            blurRadius: 10,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
                     Flexible(
                       child: Text(
                         title,
@@ -253,8 +260,8 @@ class DrawerHead extends StatelessWidget {
                 ),
                 if (hint != null)
                   Padding(
-                    // `margin: 4px 0 0 14px`
-                    padding: const EdgeInsets.only(top: 4, left: 14),
+                    // `margin: 4px 0 0`
+                    padding: const EdgeInsets.only(top: 4),
                     child: Text(
                       hint!,
                       style: TextStyle(fontSize: 12, color: tokens.textFaint),

@@ -1,9 +1,11 @@
 /**
- * t-lyrics-remote.mjs —— 线上绝对代理下的 LRCLIB 第一优先
+ * t-lyrics-remote.mjs —— 线上绝对代理下的按语言源顺序
  *
  * 与 t-lyrics.mjs 分开跑：LOCAL_PROXY 在模块加载时就定死，必须在 import 之前
- * 设 window.__LIGHT_MUSIC_LYRICS_PROXY__。线上中转只跑汽水、酷狗，LRCLIB
- * 必须由客户端先直连，本文件钉住这条顺序。
+ * 设 window.__LIGHT_MUSIC_LYRICS_PROXY__。线上中转只跑酷狗、汽水：
+ * - 中文歌：中转（酷狗优先）→ LRCLIB → 网易云；
+ * - 西文歌：LRCLIB → 中转（汽水优先）→ 网易云。
+ * 本文件把两条顺序都钉住。
  */
 
 const root = new URL('../', import.meta.url);
@@ -21,8 +23,9 @@ Object.defineProperty(globalThis, 'navigator', {
   configurable: true,
 });
 
-const V4 = 'light-music.lyrics-cache.v4';
-let proxyMode = 'fallback'; // 'fallback' | 'qishui'
+const V6 = 'light-music.lyrics-cache.v6';
+const V5 = 'light-music.lyrics-cache.v5';
+let proxyMode = 'fallback'; // 'fallback' | 'qishui' | 'kugou'
 let neteaseHit = false;
 let lrclibHit = null;
 let lrclibStatus = 404;
@@ -56,6 +59,14 @@ global.fetch = async (url) => {
         source: '汽水音乐',
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
+    if (proxyMode === 'kugou') {
+      return new Response(JSON.stringify({
+        status: 'ok',
+        syncedLyrics: '[00:01]酷狗词',
+        plainLyrics: '',
+        source: '酷狗音乐',
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     return new Response(JSON.stringify({ status: 'not-found', fallback: true }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -63,7 +74,7 @@ global.fetch = async (url) => {
   }
   if (href.startsWith('https://music.163.com/api/search/get')) {
     return new Response(JSON.stringify({
-      result: { songs: neteaseHit ? [{ id: 9, name: 'Zzz 不存在的歌', artists: [{ name: 'Nobody' }] }] : [] },
+      result: { songs: neteaseHit ? [{ id: 9, name: 'Zzz Unknown Song', artists: [{ name: 'Nobody' }] }] : [] },
     }), { status: 200, headers: { 'content-type': 'application/json' } });
   }
   if (href.startsWith('https://music.163.com/api/song/lyric')) {
@@ -97,57 +108,75 @@ const reset = () => {
   lrclibStatus = 404;
 };
 
-const track = { id: 'r1', title: '十年', artist: '陈奕迅', duration: 300, lyrics: '', lyricsPlain: '' };
+const chineseTrack = { id: 'r1', title: '十年', artist: '陈奕迅', duration: 300, lyrics: '', lyricsPlain: '' };
+const westernTrack = { id: 'r0', title: 'Yellow', artist: 'Coldplay', duration: 266, lyrics: '', lyricsPlain: '' };
 
-// 1) LRCLIB 首命中：代理一次都不该被请求
+// 1) 西文歌 LRCLIB 首命中：代理一次都不该被请求
 reset();
 lrclibStatus = 200;
 lrclibHit = { syncedLyrics: '[00:15.54]LRCLIB 词', plainLyrics: '' };
-const first = await matchLyrics(track);
-check('LRCLIB 首命中 → ok', first.status === 'ok' && first.source === 'LRCLIB', JSON.stringify(first));
-check('LRCLIB 是第一个请求源', calls[0]?.includes('lrclib.net'), calls[0]);
-check('LRCLIB 命中后不请求代理', !calls.some((href) => href.includes('relay.example.com')));
-const v4 = JSON.parse(store.get(V4));
-check('v4 缓存记下 LRCLIB 来源', v4['十年|陈奕迅|300']?.src === 'LRCLIB', JSON.stringify(v4));
+const first = await matchLyrics(westernTrack);
+check('西文歌 LRCLIB 首命中 → ok', first.status === 'ok' && first.source === 'LRCLIB', JSON.stringify(first));
+check('西文歌 LRCLIB 是第一个请求源', calls[0]?.includes('lrclib.net'), calls[0]);
+check('西文歌 LRCLIB 命中后不请求代理', !calls.some((href) => href.includes('relay.example.com')));
+const v6 = JSON.parse(store.get(V6));
+check('v6 缓存记下 LRCLIB 来源', v6['yellow|coldplay|266']?.src === 'LRCLIB', JSON.stringify(v6));
 
-// 2) LRCLIB 没词 → 代理（汽水/酷狗）→ 网易云
+// 2) 中文歌：中转先跑，酷狗命中后 LRCLIB / 网易云都不该被请求
+reset();
+proxyMode = 'kugou';
+const chineseFirst = await matchLyrics(chineseTrack);
+check('中文歌 → 中转酷狗命中', chineseFirst.status === 'ok' && chineseFirst.source === '酷狗音乐', JSON.stringify(chineseFirst));
+check('中文歌中转是第一个请求源', calls[0]?.includes('relay.example.com'), calls[0]);
+check('中文歌酷狗命中后不请求 LRCLIB', !calls.some((href) => href.includes('lrclib.net')));
+check('中文歌酷狗命中后不请求网易云', !calls.some((href) => href.includes('music.163.com')));
+
+// 3) 中文歌中转没词 → LRCLIB 接棒，且排在网易云前面
+reset();
+lrclibStatus = 200;
+lrclibHit = { syncedLyrics: '[00:15.54]LRCLIB 中文词', plainLyrics: '' };
+neteaseHit = true;
+const chineseFallback = await matchLyrics(chineseTrack);
+check('中文歌中转没词 → LRCLIB 接棒', chineseFallback.status === 'ok' && chineseFallback.source === 'LRCLIB', JSON.stringify(chineseFallback));
+check(
+  '中文歌线上顺序 中转 → LRCLIB → 网易云',
+  calls[0]?.includes('relay.example.com') &&
+    calls.findIndex((href) => href.includes('relay.example.com')) <
+      calls.findIndex((href) => href.includes('lrclib.net')),
+);
+check('中文歌 LRCLIB 命中后不请求网易云', !calls.some((href) => href.includes('music.163.com')));
+
+// 4) 西文歌 LRCLIB 没词 → 中转 → 网易云
 reset();
 proxyMode = 'fallback';
 neteaseHit = true;
-const second = await matchLyrics({ ...track, id: 'r2', title: 'Zzz 不存在的歌', artist: 'Nobody', duration: 222 });
-check('LRCLIB 没词 → 网易云补位', second.status === 'ok' && second.source === '网易云音乐', JSON.stringify(second));
+const westernFallback = await matchLyrics({ ...westernTrack, id: 'r4', title: 'Zzz Unknown Song', artist: 'Nobody', duration: 222 });
+check('西文歌 LRCLIB 没词 → 网易云兜底', westernFallback.status === 'ok' && westernFallback.source === '网易云音乐', JSON.stringify(westernFallback));
 check(
-  '线上顺序 LRCLIB → 代理 → 网易云',
+  '西文歌线上顺序 LRCLIB → 中转 → 网易云',
   calls[0]?.includes('lrclib.net') &&
     calls.findIndex((href) => href.includes('relay.example.com')) <
       calls.findIndex((href) => href.includes('music.163.com')),
 );
 
-// 3) LRCLIB 没词、中转命中汽水：不再问网易云
-reset();
-proxyMode = 'qishui';
-const third = await matchLyrics({ ...track, id: 'r3', title: '晴天', artist: '周杰伦', duration: 269 });
-check('LRCLIB 没词 → 中转汽水命中', third.status === 'ok' && third.source === '汽水音乐', JSON.stringify(third));
-check('中转命中后不请求网易云', !calls.some((href) => href.includes('music.163.com')));
-
-// 4) LRCLIB 明确失败 → 补位都没词时，保留错误而不是「未找到」
+// 5) LRCLIB 明确失败 → 补位都没词时，保留错误而不是「未找到」
 reset();
 lrclibStatus = 500;
-const fourth = await matchLyrics({ ...track, id: 'r4', title: 'Zzz 不存在的歌', artist: 'Nobody', duration: 222 });
-check('LRCLIB 失败不被改写成 not-found', fourth.status === 'error' && /限流|不可用|超时|连接/.test(fourth.message), JSON.stringify(fourth));
+const failedLrclib = await matchLyrics({ ...westernTrack, id: 'r5', title: 'Zzz Unknown Song', artist: 'Nobody', duration: 222 });
+check('LRCLIB 失败不被改写成 not-found', failedLrclib.status === 'error' && /限流|不可用|超时|连接/.test(failedLrclib.message), JSON.stringify(failedLrclib));
 
-// 5) v4 缓存命中后不再联网
+// 6) v6 缓存命中后不再联网
 reset();
 lrclibStatus = 200;
 lrclibHit = { syncedLyrics: '[00:15.54]LRCLIB 词', plainLyrics: '' };
-const cachedFirst = await matchLyrics({ ...track, id: 'r5', title: '十年', artist: '陈奕迅', duration: 300 });
+const cachedFirst = await matchLyrics(westernTrack);
 const cachedCalls = calls.length;
-const cachedSecond = await matchLyrics({ ...track, id: 'r5', title: '十年', artist: '陈奕迅', duration: 300 });
-check('二次匹配走 v4 缓存', cachedSecond.status === 'ok' && cachedSecond.syncedLyrics === cachedFirst.syncedLyrics);
+const cachedSecond = await matchLyrics(westernTrack);
+check('二次匹配走 v6 缓存', cachedSecond.status === 'ok' && cachedSecond.syncedLyrics === cachedFirst.syncedLyrics);
 check('二次匹配不再联网', calls.length === cachedCalls);
 
 clearLyricsCache();
-check('clearLyricsCache 清 v4', !store.has(V4));
+check('clearLyricsCache 清 v5 + v6', !store.has(V5) && !store.has(V6));
 
 if (failed > 0) {
   console.error(`\n${failed} 条失败`);

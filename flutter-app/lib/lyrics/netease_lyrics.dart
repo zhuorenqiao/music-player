@@ -89,13 +89,8 @@ class NetEaseLyrics implements LyricsProvider {
   }
 
   Future<LyricsRecord?> _lookup(LyricsQuery query, CancelToken? cancel) async {
-    final candidates = <TranslateCandidate>[
-      ...translatePairs(query.trackName, query.artistName),
-      // 歌手字段写成「A / B」「feat. X」时，只搜曲名常常才是对的；
-      // 追加发生在去重之后是译文侧的原版语义，歌词侧照抄（重复时多搜一次）。
-      if (query.artistName.isNotEmpty)
-        TranslateCandidate(name: query.trackName, artist: '', strict: false),
-    ];
+    // 候选表含「剥掉内嵌歌手」「对调」「歌名拆段」与「只搜曲名」四条来源，四源共用。
+    final candidates = lyricsCandidates(query.trackName, query.artistName);
 
     // 已经取过词的曲目 id：纯音乐 / 未收录会被多个候选反复认到，别重复请求。
     final tried = <int>{};

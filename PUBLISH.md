@@ -4,6 +4,8 @@
 - 应用 ID：`app_17j7001a83g`（类型 `modern_html`，应用名取自产物目录，暂叫 publish）
 - 产物目录：`publish/`（静态站点，不进 git 也无所谓，重新构建即可覆盖）
 
+> 线上同时挂着两个应用：上面这个是 React 版（主站），Flutter Web 版是另一个独立应用，见下半篇「Flutter Web 版」。改一端不影响另一端，别把两套发布命令弄混。
+
 ## 重新发布
 
 ```powershell
@@ -11,7 +13,7 @@
 npx vite build --base=./ --outDir publish --emptyOutDir
 
 # 2. 去掉发布用不着的 sourcemap（省 1MB）
-Remove-Item -LiteralPath publish\assets\*.js.map
+Remove-Item publish\assets\*.js.map -Force
 
 # 3. 整目录发布，沿用同一个应用
 Set-Location -LiteralPath publish
@@ -44,8 +46,9 @@ python -m http.server 5123 --bind 127.0.0.1
 
 ## 线上歌词中转（汽水 / 酷狗）
 
-线上静态站不能直连汽水、酷狗（两家都没有 CORS 头），`src/lib/lyrics-source.js` 在
-production 构建里会自动把 `api/lyrics` 换成 CloudBase 中转：
+线上静态站不能直连汽水、酷狗（两家都没有 CORS 头），`src/lib/lyrics-source.js`
+在 production 构建里会自动把 `api/lyrics` 换成 CloudBase 中转；Flutter Web 也走同一个中转
+（`flutter-app/lib/lyrics/relay_lyrics.dart`，仅 web 装配；安卓 / Windows 仍直连四源）。
 
 ```
 https://caidan-1-d9glqugbu5be15778-1316655607.ap-shanghai.app.tcloudbase.com/api/lyrics
@@ -54,9 +57,195 @@ https://caidan-1-d9glqugbu5be15778-1316655607.ap-shanghai.app.tcloudbase.com/api
 - CloudBase 环境：`caidan-1-d9glqugbu5be15778`，函数 `lyrics-relay-v2`，网关路由 `/api`；
 - 网关路由必须 `enableSafeDomain=false`（关掉网关自己的跨域校验），由函数返回
   `Access-Control-Allow-Origin: *`；两边同时写会变成 `origin,*`，浏览器会判为非法多值；
-- 线上四源顺序是 `LRCLIB → 汽水 → 酷狗 → 网易云`：LRCLIB 有 CORS，由浏览器先直连；
-  中转只查汽水、酷狗，没词时返回 `{status:'not-found', fallback:true}`，客户端继续直连网易云；
+- 中转里**只有汽水和酷狗**，两家并行（串行最坏 16s + 12s = 28s，超过客户端 25s 预算）；
+  中文歌按 `酷狗 → 汽水` 裁决，西文歌按 `汽水 → 酷狗` 裁决；没词时返回
+  `{status:'not-found', fallback:true}`，客户端继续自己的链路；
+- 网易云**没进中转**（2026-11-26 决定）：它在浏览器里同样没有 CORS 头，补进来只多一家兜底、
+  却要再维护一次部署。线上四源实际是：中文 `中转（酷狗 / 汽水）→ LRCLIB`，西文
+  `LRCLIB → 中转（汽水 / 酷狗）`；网易云只在安卓 / Windows 上直连生效；
+- 现网仍是旧版包（`汽水 → 酷狗` 串行）。仓库里的并行 + 按语言裁决版已经打好包：
+  `cloudfunctions/lyrics-relay-v3.zip`（6185 B，`index.js` + `scf_bootstrap`）。
+  CloudBase MCP 当前是 cloud mode，没有 `secretId/secretKey`，函数代码上传会被
+  `InvalidAccessKeyId` / `assume role failed` 拒绝；更新时走 CloudBase 控制台，或先
+  `tcb login` 再部署：
+  ```powershell
+  Set-Location -LiteralPath cloudfunctions
+  node ..\node_modules\esbuild\bin\esbuild lyrics-relay/src/index.ts --bundle --platform=node `
+    --format=cjs --target=node18 --minify `
+    "--alias:opencc-js/t2cn=./lyrics-relay/opencc-shim.cjs" --outfile=lyrics-relay/index.js
+  Copy-Item lyrics-relay/index.js lyrics-relay-package/index.js -Force
+  python build_relay_zip.py lyrics-relay-v3.zip    # index.js + scf_bootstrap，权限位继承旧包
+  ```
+  然后在控制台把该 zip 作为代码包上传到函数 `lyrics-relay-v2`（重新部署）。上传前可以先在
+  本地跑一遍核对：`cd lyrics-relay; node index.js`，再
+  `curl "http://127.0.0.1:9000/api/lyrics?track_name=孤勇者&artist_name=陈奕迅&duration=256"`；
+- 时长参数要准：汽水认歌卡「时长差 ≤20s」，`孤勇者` 传 272 会被判成别的版本而查不到，
+  传 256 才有词。客户端传的是曲目真实时长，不用额外处理；
 - 本地开发仍走 Vite 的 `api/lyrics`；需要临时改地址可设 `window.__LIGHT_MUSIC_LYRICS_PROXY__`。
+
+## 线上中文译文（双语）
+
+人工译文（网易云 `song/lyric?tv=1`）同样没有 CORS 头，浏览器直连必失败；CloudBase 上没有
+`/api/translate`，所以 **Flutter Web 与 React 静态版都改用机翻兜底**：
+
+- 客户端顺序不变：先按原有候选认歌链路走网易云；异常时（web 上必然异常）再逐行机翻；
+- 机翻接口 `https://api.mymemory.translated.net/get`（CORS `*`），单包 ≤450 字符、按行换行发送，
+  行数对不上就拆成逐行重试；结果按原歌词的时间轴回填（纯文本歌词按行号造等距时间戳）；
+- `langpair` 按字符集判源语言（`ja|zh-CN`、`ko|zh-CN`、`ru|zh-CN`，其余 `en|zh-CN`）。
+  **不要**改回 React 的 `Autodetect|zh-CN`：实测它会原样返回源文，等于没翻；
+- 来源标注「机器翻译 · MyMemory」，界面上一眼能区分人工译文；
+- Flutter 侧开关：`TranslateSource.machineFallback`，只在 `kIsWeb` 装配时开启
+  （`flutter-app/lib/main.dart`），安卓 / Windows 不改行为。
+
+## Flutter Web 版（独立应用）
+
+- 线上地址：https://xcnmgeke1pja.doubao.link/app/app_17jrhp9mqyf
+- 应用 ID：`app_17jrhp9mqyf`（应用名「流光音乐 Flutter」，类型 `modern_html`）
+- 源码目录：`flutter-app/`，构建产物在 `flutter-app/build/web/`
+
+### 重新发布
+
+```powershell
+Set-Location -LiteralPath flutter-app
+
+# 1. 先按本地 base 构建（发布脚本会复制一份、把 base 改成应用子路径）
+flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --base-href "/" --pwa-strategy=none
+
+# 2. 裁掉 skwasm/wimp/symbols，并生成线上快照 build/web-app
+pwsh -File tool\prepare_web_deploy.ps1
+
+# 3. 进快照目录，用相对路径发布
+Set-Location -LiteralPath build\web-app
+lark-cli apps +deploy --dir . --app-id app_17jrhp9mqyf
+
+# 4. 轮询到 finished 才算上线
+lark-cli apps +release-get --app-id app_17jrhp9mqyf --release-id <上一步返回的 release_id>
+```
+
+`build/web` 的 base 始终是 `/`，本地 8899 静态服务直接可用，不用再手改；`build/web-app` 是带应用子路径的线上快照，只用来发布，源码再改后它就过期。
+
+### 首屏加载（2026-11-25 治过一次「白屏十秒」）
+
+问题现象：线上点开先白屏约 10s，之后才看到开屏页。原因是首帧前要下的东西太多：
+
+- CanvasKit 默认从 `https://www.gstatic.com/flutter-canvaskit/<engineRevision>/` 拉，国内经常几分钟都下不来（Chrome 走 `chromium/canvaskit.wasm`，5.2MB）；
+- 两款随包歌词字体当时写在 `pubspec.yaml` 的 `fonts:` 里，会被列进 `assets/FontManifest.json`，而 Flutter Web **会在首帧前把清单里的字体全部下载完** —— 光是霞鹜文楷就 24.7MB；
+- 主包 `main.dart.js` 3.5MB。
+
+现在三条都治了：
+
+1. 构建加 `--no-web-resources-cdn`，`flutter_bootstrap.js` 里会写 `"useLocalCanvasKit":true`，canvaskit 从应用自己的 `canvaskit/chromium/` 取；
+2. 两款歌词字体改成普通 `assets:`（不再进 FontManifest），由 `lib/theme/lyric_fonts.dart` 的 `ensureLyricFontLoaded()` 在**选中或恢复预置**时才用 `FontLoader` 注册 —— 不选就用不到，首屏零成本；
+3. `web/index.html` 里放了一层纯 HTML 的**加载占位**（品牌小标 + 名字 + 一条走动的细线，只用 transform 动画，跑在合成线程上），收到 `flutter-first-frame` 就淡出（约 250ms），把画面交给 Flutter 的 2 秒开屏（`lib/ui/splash_gate.dart`，Web 与移动 / 桌面一致）。这样首帧前有反馈、不白屏；**开屏动画只播一次，而且由引擎渲染** —— 首屏还在解 JS / wasm 时主线程再忙也不会掉帧。别再让 HTML 层去复刻开屏动画：CSS 动画在主线程繁忙时会「先出字、几秒后才出细线、然后被切掉」，2026-11-25 晚就是因为这个被否掉过一次。
+
+还有一层藏在引擎里：Flutter Web 的中文字形兜底会去 `fonts.gstatic.com` 拉 Noto Sans SC 分片，国内网络连不上就一直等。解法是随包一份 **Noto Sans SC 的 GB2312 子集**（`assets/fonts/LightSansSC.otf`，1.58MB，由 fontTools 从 `NotoSansSC-Regular.otf` 裁出 7933 个字形，覆盖 ASCII / 拉丁 / 常用标点 / 全角 / GB2312 6763 汉字），在 pubspec 里注册成 `LightSans`，`lib/theme/app_theme.dart` 把它挂到 **Web 主题的 `fontFamilyFallback`** 上：拉丁仍走 Roboto（排版不变），常用中文就地渲染；`lib/theme/lyric_fonts.dart` 与 `lib/cover/generated_cover.dart` 的字体链也补了这个家族。移动端有系统字体，不挂。
+
+实测（本机静态服务、回环地址）：首帧 `data-first-frame-ms` ≈ 1.2s；启动网络只有 `flutter_bootstrap.js`、`canvaskit/chromium/*`、`main.dart.js`、`FontManifest.json`、`LightSansSC.otf`（1.6MB）、图标字体、本地 Roboto，**`fonts.gstatic.com` 请求数为 0**，**没有任何歌词字体**。构建目录 50.3MB（含各渲染器与两份歌词字体），发布 zip 24MB。
+
+2026-11-25 补的一档：Web 上又**主动**往 FontManifest 里放了一份 `LightSans`（Noto Sans SC 的 GB2312 子集，1.58MB），用来替掉引擎运行时从 `fonts.gstatic.com` 现拉的中文兜底 —— 那份兜底没下完时中文先画方块，歌词一进播放器就「乱码几百毫秒再恢复」。这份字体的取舍：首帧前多下 1.58MB（有浏览器缓存、启动屏盖着），换来中文（含歌词、歌名、封面字）从第一帧起就地渲染。**再大就别这么干了**，照第 3 条走按需注册。
+
+2026-11-26 补的韩文一档（`LightSansKR`，Noto Sans KR 的**谚文子集**）：线上反馈韩语歌词「一行里有的字正常、有的方块」（`가▢ 아파하는 너를...`）。原因是 GB2312 子集里一个谚文都没有，韩文只能落到引擎兜底 —— 它按 unicode-range 从 `fonts.gstatic.com` 拉 Noto Sans KR 分片，国内网络拉不全，就出现「同一行两种结果」。现在随包 `assets/fonts/LightSansKR.ttf`（2.26MB，fontTools 从 Noto Sans KR Regular 裁出：U+AC00–D7A3 全部 11172 个音节 + 谚文字母 + ASCII / 常用标点 / 全角，丢掉 GSUB/GPOS；SIL OFL，LICENSE 同目录），家族名 `LightSansKR`，挂在 `LightSans` 之后（中文子集没有谚文，引擎逐字降级时自然分流）。
+
+- **不进 `fonts:`**：2.26MB 塞进 FontManifest 就是首帧前必下完，多数用户看的是中文歌，不值。按普通 `assets:` 打包，由 `lib/theme/fallback_fonts.dart` 的 `ensureKoreanFallbackLoaded()` 在 `main()` 里 unawaited 注册（与 prefs / 曲库还原并行，不挡首帧），注册成功后 `kFallbackFontEpoch` 加一、`app.dart` 监听它整树重建一次，把已经排过版的段落重新排一遍。
+- 只在 Web 注册（`platformIsWeb` 守卫）：桌面 / 移动有系统韩文字体，不多背这份常驻内存。字体本身进了 APK（`assets:` 是无条件的），2.26MB / 91MB 无所谓，安卓侧没引用它。
+- 失效兜底：`FontLoader` 失败只记一条 `debugPrint`，歌词照常沿 fallback 链降级（韩文可能仍是方块），下次调用重试；不抛、不阻断渲染。
+
+### 开屏（2026-11-25 晚：改成「加载占位 → Flutter 开屏」）
+
+HTML 层不再复刻开屏，只做加载占位：居中 40px 品牌标 + 15px「流光音乐」+ 一条 `transform` 动画的细线，`flutter-first-frame` 一到立即淡出 250ms。开屏动画交回 `lib/ui/splash_gate.dart` / `splash_page.dart`，Web 与移动端一样播 2 秒 —— 引擎渲染，不会因为首屏解包占着主线程而掉帧。
+
+版式同时对齐首页头部（此前是 12.5px 品牌字配 152px「听」，用户嫌上小下大）：
+
+- logo 40（原 38）、品牌名 15 / w600 / 字距 0.6（原 12.5 / w500 / 1.4）、右上英文 10 / 字距 1.7（原 7.5 / 1.9）；
+- `scale = (width / 334).clamp(0.86, 1.0)`，上限从 1.16 收到 1.0，桌面端「听」不再顶到 176px；
+- 时序不变（2s 归一化：品牌 0→0.26、大字 0.08→0.44、细线 0.32→0.55、光点 0.50→0.64、底部短线 0.46→0.64、文案 0.54→0.74），播完在终态停 0.5s 再切首页，不会「一闪而过」。
+
+实测：本机首帧 ~1.0s、到首页 ~3.4s；线上冷启动首帧 ~4.9s（`canvaskit.wasm` 2.6s、`main.dart.js` 2.3s 并发下载），加开屏约 7.3s。首帧期间加载占位一直盖着，不会再出现白屏或空白。
+
+### 大屏开屏（2026-11-26：1920 上一片黑，改海报版式）
+
+现象：1920×981 打开，整屏只有一枚 152px 的「听」挤在左中，右侧与上下全是黑，用户反馈「太空」。
+
+现在 `lib/ui/splash_page.dart` 分两套版式，断点沿用 `Breaks.desktop = 900`（另加高度 ≥480，避免横条窗口被硬套）：
+
+- **窄屏（<900）**：原移动端版一动不动 —— 品牌行 / 大字 / 竖线光点 / 底部文案；页边距仍是 `SafeArea(minimum: 28,22,28,26)`，别改成「SafeArea + Padding」叠加，刘海机上会变成双倍边距。
+- **大屏（≥900）**：海报构图。页边距按档位给（≥1680 用 64/40/52，否则 48/32/40）；logo 56/52；品牌字 `logoSize*0.34`；「听」取 `min(内容高 58%, 内容宽 36%, 720)`（上限别再收紧到 520 左右，2560×1440 上会缩得比 1080p 还小），底边压在 y=72% 的声波线上；右侧一根从品牌行垂到光点的竖线，文案块（LISTEN + 把此刻，交给声音）贴竖线放在右半幅中段；左下角一行 `LIGHT MUSIC PLAYER`。一条 `_SoundFlowPainter` 的正弦声波从大字右缘横贯到右页边，线上有一段薄荷绿高光沿线跑过，末端是呼吸的光点 —— 原来那根竖线搬到大屏解决不了横向空白，这里换成横线。
+- **正中间那圈唱片纹**：`_GroovePainter` 画 9 圈同心圆（半径 `min(内容高 27%, 232)`，圆心 `(内容宽 57%, 内容高 43%)`），越外圈越淡，外圈带一小段会轻微摆动的薄荷绿弧、圆心一颗小点。圆心定在 43% 是为了让外圈正好和声波线相切 —— 落在 45% 时最外一圈会被声波线切一刀。1920 上只有这一块「面」能压住中部的黑，删掉就又回到「一个大字 + 一片空」。
+- **大字必须按表意基线落位**：`computeDistanceToActualBaseline(TextBaseline.ideographic)` + 0.06em 的下伸补偿。按西文基线或文本框底对齐，Noto 的中文字形会整体低 0.2em 左右，声波线会横在字腰上（本版第一稿就是这个毛病）。
+- **底光要铺满整屏**：那层 5% 薄荷绿径向渐变放在全屏 Stack 里，别塞进带页边距的 Stack —— 否则会在页边处露出一个色块矩形边界。
+- 时序仍按 2s 归一化：品牌 0–0.26、大字 0.08–0.44、竖线 0.40–0.68、声波绘制 0.30–0.64、高光 0.52–1.0、光点 0.66–0.82、文案 0.50–0.72；手机版时序完全未改。
+
+版式核对用 `flutter test` 临时 golden（1920×981 / 1440×900 / 1366×768 / 390×844，`FontLoader('LightSans')` 载入随包字体），核对完即删，不留在仓库。
+
+### 首屏交接（2026-11-26：治手机浏览器「黑屏几秒 + 占位屏一闪而过」）
+
+现象：手机浏览器打开线上地址，先全黑几秒，然后加载占位屏（品牌小标 + 走动细线）出现，不到一秒就被切走，直接进开屏。
+
+原因两条，都是 2026-11-25 那版的实现细节：
+
+1. **引擎脚本跟着文档解析就开跑**。手机上大文件一旦命中缓存（托管只给 `last-modified`，浏览器走启发式缓存），`main.dart.js` 的解析 / 编译会在**第一次绘制之前**把主线程占满 3~5s，首屏绘制被推到编译之后 —— 于是「先黑」。桌面端网络慢（2~3s 才下完），编译反倒排在绘制之后，所以本地和桌面复现不出来。
+2. **占位屏撤得太早、太干脆**。`flutter-first-frame` 一到就 250ms 淡出，而 Flutter 开屏的头 0.5s 几乎是一屏空的（品牌行 0→0.52s 才淡入），交接那一刻看起来就是「闪一下」。
+
+现在的做法（`web/index.html`，常数在脚本顶部）：
+
+- **先上屏，再拉引擎**：占位屏在两个 `rAF` 之后才注入 `flutter_bootstrap.js`，保证第一次绘制已经提交；另挂一条 1s 纯计时兜底，防后台标签页 rAF 被节流导致引擎不启动（用户从别的 App「新标签打开」时常见）。
+- **交接留出余量**：首帧到达后再盖 `HOLD_AFTER_FRAME=320ms`，且占位屏至少完整露脸 `MIN_VISIBLE=720ms`，然后用 `FADE=460ms` 淡出 —— 淡出的这段正好盖住开屏「几乎全黑的第一段」，落点是品牌行已就位、大字正在升起的画面。
+- **删掉「看到 flutter-view 就撤」的 120ms 轮询兜底**：它会在首帧之前就把占位屏撤掉，留下一段真黑屏（弱机器上实测提前 3s）。改成 16s 兜底，事件缺失才交画面。
+
+实测（本机静态服务 + 手机尺寸 390×844 + 4G 节流 1.5MB/s）：首绘 0.4~0.6s，首帧 8.7s，占位屏一直盖到首帧后 ~0.8s 才淡出，淡出期间开屏已成型；`local + 6x CPU` 模拟弱机时旧版会在首帧前 3s 撤屏（黑屏 3s），新版不会。**别再把 `flutter_bootstrap.js` 写回 `<script src>` 静态标签，也别把占位屏的撤出改回「首帧即撤」。**
+
+### 刷新为什么还要重下（2026-11-25 排查）
+
+线上连续刷新两次实测：`main.dart.js` 各 2.1~3.5s、`canvaskit.wasm` 各 2.6~3.1s，说明**每次都走网络**。原因不在包，在托管：
+
+- 平台把每个资源 302 到 `lf-miaoda-compiled-static.feishucdn.com/app_17jrhp9mqyf/<版本>/...?t=...&X-Tos-Expires=600` 的签名地址；
+- 最终响应只有 `last-modified`，没有 `Cache-Control` / `ETag`，也没有 `gzip` / `br`（`main.dart.js` 实测 `content-length: 3,662,475`，明文）；
+- 所以每次刷新都要重拉 `main.dart.js` 3.66MB + `canvaskit.wasm` 5.18MB + `LightSansSC.otf` 1.58MB ≈ **10.4MB**，首帧 5~7s。
+
+试过自建 Service Worker 缓存：本地 `localhost` 有效（第二次首帧 1.3s，两个大文件命中缓存后 36~54ms），但**线上注册直接被拒**：
+
+```
+SecurityError: The script resource is behind a redirect, which is disallowed.
+```
+
+`sw.js` 同样会被 302 到 CDN，而 Service Worker 脚本不允许重定向 —— 这条路在现有托管上走不通，已撤掉（`web/sw.js` 不再存在，发布脚本也不再注入构建号）。
+
+真要压到「刷新几乎零下载」，只有两条路：
+
+1. **平台侧**给静态资源加长缓存 + 压缩（`Cache-Control: public, max-age=31536000, immutable` + gzip/br），并且别每次 302 到新的签名地址；
+2. **换静态托管**（例如 CloudBase / 自建 CDN），自己配 headers：gzip 后 10.4MB → 约 3.5MB，二次访问接近 0。
+
+只做包体瘦身（`deferred components` 拆非首屏模块、字体子集从 GB2312 缩到常用 3500 字）大约能省 1~2MB、首帧快 1s 左右，但换不来「刷新不下载」。
+
+### 四个坑（都是踩过的）
+
+**1. `--base-href` 必须 `/` 开头、`/` 结尾。**
+写 `./` 会被直接拒掉（`--base-href should start and end with /`）。所以 Flutter 版不能像 React 那样用相对 base，只能把应用子路径写死；应用 ID 变了就得重新构建。
+
+**2. 加 `--pwa-strategy=none`，别让 service worker 缓存住旧包。**
+Flutter Web 默认生成 `flutter_service_worker.js`，线上更新后用户仍会被旧缓存命中，看到上一版界面。
+
+**3. 大字体不要写回 `pubspec.yaml` 的 `fonts:`。**
+写进 `fonts:` = 进 FontManifest = 首帧前必然下载完。得意黑 2.5MB 还能忍，霞鹜文楷 24.7MB 就是十几秒白屏。两个歌词字体现在是 `assets:`，靠 `ensureLyricFontLoaded()` 按需注册；新增大字体也照这个路子。
+
+**4. `+deploy` 报的「missing reference」是误报。**
+现在报三条：
+```
+/fonts/MaterialIcons-Regular.otf
+/assets/fonts/LightSansSC.otf
+/fonts/fallback/Roboto-Regular.ttf
+```
+发布工具按站点根去查，但 Flutter 实际放在 `build/web/assets/`（FontManifest 里的 asset 字段是相对 `assets/` 的，于是字体落在 `build/web/assets/assets/fonts/`），运行时按 `<base>` 拼路径取。核对：`Get-ChildItem build\web\assets -Recurse -File -Filter *.otf`，图标字体 9.8KB、LightSans 1.58MB、Roboto 168KB，都在包里；线上 GET `<base>/assets/assets/fonts/LightSansSC.otf` 是 200（HEAD 不支持，会回 404，别拿 HEAD 判）。
+
+### 其他注意
+
+- `--dir` 只认相对当前目录的路径，绝对路径会被拒。
+- `build/web/` 里别留临时文件（测试音频、截图、zip），`--dir` 会原样打进包。
+- `buildConfig` 只声明了 canvaskit 渲染器，发布前可以删掉用不上的 `canvaskit/skwasm*.{js,wasm}`、`wimp*.{js,wasm}` 和 `*.symbols`，包体从 68.8MB 降到 48.6MB，不影响运行。
+- 判断成败同样看返回 JSON 的 `ok`，发布后别拿浏览器访问 `online_url` 判断可用性（可能没登录态）。
+- Flutter Web 的音频字节落 `light_music_audio` 这个 IndexedDB 库（按曲目懒读，不预热），刷新后点一下就能继续播；频谱 `.bin` 缓存在 `light_music_assets`，刷新后仍是真频谱。**旧版本网页导入的曲目没有音频落库**，升级后需要重新选一次同一个文件（id 由引用派生，不会新增重复曲目），之后刷新都能播。
+- 常见中文已随包：`assets/fonts/LightSansSC.otf`（Noto Sans SC 的 GB2312 子集，1.58MB，FontManifest 里叫 `LightSans`），由主题的 `fontFamilyFallback` 与 `applyLyricFont()` 兜底链引用。只有 GB2312 之外的字（生僻字、Emoji 等）才仍会去 `fonts.gstatic.com` 拉引擎的 Noto 分片，那些字会先画一下方块。往后不要再往 `fonts:` 里塞大字体（首帧前必下完，见下一条）。
+
 
 ## 注意
 

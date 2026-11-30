@@ -27,6 +27,12 @@ class SplashGate extends StatefulWidget {
 }
 
 class _SplashGateState extends State<SplashGate> {
+  /// 开屏由这里播完整一遍（Web 端也一样）。
+  ///
+  /// Web 首帧之前的时间交给 `web/index.html` 的**加载占位**（品牌小标 + 一条
+  /// 走动的细线），它一看到首帧就淡出，不参与开屏动画 —— 所以不会出现
+  /// 「启动屏播一次、这里再播一次」的重复感；动画由 Flutter 引擎渲染，
+  /// 首屏解 JS / wasm 时主线程再忙也不会掉帧。
   bool _showChild = false;
 
   void _reveal() {

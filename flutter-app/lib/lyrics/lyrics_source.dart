@@ -6,21 +6,26 @@
 // 纯 Dart + 注入接缝：网络走 HttpJsonClient、退避走注入的 sleep、冷却闸可注入，
 // 不依赖 Flutter UI，测试不碰真网络也不靠真时间。
 //
-// 2026-11-23 起是**四源**：LRCLIB 优先，汽水次之，酷狗第三，网易云兜底。
-// qishui / kugou / netease 都可空 —— 为空时只剩 LRCLIB（单测都按这个形态钉），
-// 生产装配（main.dart）总会给。LRCLIB 没词 / 上游失败时静默落到后三家：它们只是
-// 「补位」，挂了不该把整体结论改写成网络错误；但 LRCLIB 若是明确失败且三家都没词，
+// 2026-11-26 起按语言分链：**中文歌 酷狗 → 汽水 → LRCLIB → 网易云**，
+// 西文歌仍是 LRCLIB → 汽水 → 酷狗 → 网易云。qishui / kugou / netease 都可空 ——
+// 为空时只剩 LRCLIB（单测都按这个形态钉），生产装配（main.dart）总会给。
+// 中文歌先把酷狗 / 汽水跑在前面，这两家没词才落到 LRCLIB；它们只是「补位」时，
+// 挂了不该把整体结论改写成网络错误；但 LRCLIB 若是明确失败且其余几家都没词，
 // 最终仍报那条失败（限流 / 超时不能说成「未找到」）。
 //
-// 缓存纪元：新结果写在 `v4|` 前缀的键下（索引键与磁盘 sha1 的输入都带前缀）。
-// v3（四源时代）、v2（网易云时代）与 v1（LRCLIB 时代）的键仍然读，但只当**兜底**：
+// 2026-11-26 追加 web 中转：浏览器里汽水 / 酷狗 / 网易云都没有 CORS 头，直连必然
+// 被拦；web 装配把这三家换成 relay（CloudBase lyrics-relay），中文歌也是中转最先
+// （服务端按语言裁决，中文歌酷狗优先），西文歌仍 LRCLIB → 中转。
+//
+// 缓存纪元：新结果写在 `v6|` 前缀的键下（索引键与磁盘 sha1 的输入都带前缀）。
+// v5（曲名内嵌歌手 + LRCLIB 优先）、v4、v3、v2 与 v1 的键仍然读，但只当**兜底**：
 // 命中后不会立刻返回，而是先问一遍新源；新源有词就用新词，没有才把老结果拿出来。
-// 这样「LRCLIB 优先」对已经缓存过的歌也生效，离线时又不会因为换了源而丢掉手里的歌词。
+// v6 换代是为了作废按旧顺序留下的「未找到」——它们会挡住新的中文优先链路。
 // 旧的「未找到」缓存（miss）不再挡路 —— 它们正是前几个时代留下的负结论，必须让新源有机会翻案。
 //
 // 移植时守住的非显而易见语义（每条都有用例钉，见 test/lyrics/lyrics_source_test.dart）：
-// * job 顺序即优先级：原方向（带时长 get → 不带时长 get）→ 对调方向（同）→ 1 条 search，
-//   全部并行、全部等完再裁决，绝不短路（eagerError: false 的语义）；
+// * job 顺序即优先级：候选表第 1 条（带时长 get → 不带时长 get）→ 第 2 条 → ……（最多 4 条）
+//   → 2 条 search，全部并行、全部等完再裁决，绝不短路（eagerError: false 的语义）；
 // * 裁决顺序 synced getHit → synced searchHit → 任意 getHit → worstFailure(getErrors)
 //   → searchHit → worstFailure(errors) → not-found：get 是权威那一路，它一次都没跑通时
 //   宁可报错，也不把限流 / 超时说成「未找到」；
@@ -28,7 +33,7 @@
 // * 打分用双向 contains（`name.includes(want) || want.includes(name)`），歌手权重只在
 //   wantArtist 非空时参与；时长评分只在拿到有限数值时参与（React 里 Number(undefined)
 //   是 NaN，此处 null / 非数字同样视作「不参与」）；
-// * 「v4 索引命中」优先于一切网络，且命中时不碰冷却闸；旧纪元（v3/v2/v1）的命中
+// * 「v5 索引命中」优先于一切网络，且命中时不碰冷却闸；旧纪元（v4/v3/v2/v1）的命中
 //   只当兜底，先让新源说话；miss 的 source 是「缓存」，ok 命中的 source 取条目自己的；
 // * 只有真正发请求的那条路才动冷却（T6 的策略函数内部 note / clear），
 //   上游失败结果**不写**缓存；
@@ -43,7 +48,7 @@ import 'dart:async';
 
 import 'lyrics_cache.dart';
 import 'lyrics_provider.dart';
-import 'opencc/converter.dart';
+import 'netease_match.dart';
 import 'query.dart';
 import 'script_fold.dart';
 import 'upstream.dart';
@@ -68,9 +73,12 @@ const String _sourceLabel = '歌词库';
 /// 这里改成「条目自己的 source + 后缀」，LRCLIB 条目结果仍逐字相同）。
 const String _staleSuffix = '（离线缓存）';
 
-/// 缓存纪元前缀：v4 起 LRCLIB 是第一优先（LRCLIB → 汽水 → 酷狗 → 网易云），
+/// 缓存纪元前缀：v6 起中文歌先问酷狗 / 汽水，西文歌仍 LRCLIB 优先。
+///
+/// 换代的唯一原因是来源顺序变了：旧表里按旧顺序留下的「未找到」会把中文歌
+/// 挡在酷狗 / 汽水前面（`刀馬旦 - 李玟` 这类歌以前还会被整串搜索拖死）。
 /// 旧键只读不写（见文件头的说明）。
-const String _cacheEpoch = 'v4';
+const String _cacheEpoch = 'v6';
 
 /// 索引命中「未找到」时的 source（lyrics-source.js 的 readCached）。
 const String _cacheMissSource = '缓存';
@@ -141,6 +149,7 @@ class LyricsSource implements LyricsMatcher {
     required this.client,
     required this.disk,
     this.index,
+    this.relay,
     this.qishui,
     this.kugou,
     this.netease,
@@ -157,13 +166,17 @@ class LyricsSource implements LyricsMatcher {
   /// 索引层可空：只为「没有 prefs」的场景留门，生产装配总会给。
   final LyricsIndexCache? index;
 
-  /// 汽水音乐（第二优先）。可空：单测按「只有 LRCLIB」的老形态钉行为。
+  /// Web 中转（web 装配时排在最前面，见 relay_lyrics.dart）。可空：安卓 / 桌面直连
+  /// 酷狗 / 汽水 / 网易云，不需要它；web 装配时另外三家为 null。
+  final LyricsProvider? relay;
+
+  /// 汽水音乐（中文歌第二优先，西文歌第三优先）。可空：单测按「只有 LRCLIB」的老形态钉行为。
   final LyricsProvider? qishui;
 
-  /// 酷狗音乐（第三优先）。可空。
+  /// 酷狗音乐（中文歌第一优先，西文歌第三优先）。可空。
   final LyricsProvider? kugou;
 
-  /// 网易云歌词源（第四优先 / 兜底）。可空：单测按「只有 LRCLIB」的老形态钉行为。
+  /// 网易云歌词源（最后兜底）。可空：单测按「只有 LRCLIB」的老形态钉行为。
   final LyricsProvider? netease;
 
   /// 限流冷却闸；不注入时自建一个（单实例装配，等价于 React 的模块级状态）。
@@ -211,7 +224,7 @@ class LyricsSource implements LyricsMatcher {
           source: cached.isOk ? cached.source : _cacheMissSource,
         );
       }
-      // 旧纪元（v3 → v2 → v1）的命中只留作兜底，先让新源有机会说话。
+      // 旧纪元（v4 → v3 → v2 → v1）的命中只留作兜底，先让新源有机会说话。
       // 旧的「未找到」不兜底：那是换源前的负结论，会挡住新源。
       legacy = await _readLegacyIndex(effectiveQuery);
     }
@@ -219,47 +232,94 @@ class LyricsSource implements LyricsMatcher {
     final abandoned = _AbandonGuard();
     UpstreamFailure? lrclibFailure;
     final lrclibSkipped = useCache && gate.isLimited;
+    final chinese = isChineseTrack(effectiveQuery.trackName, effectiveQuery.artistName);
+
+    /// LRCLIB 这一路：西文歌排第一，中文歌排在酷狗 / 汽水之后。
+    Future<LyricsRecord?> tryLrclib() async {
+      if (lrclibSkipped) {
+        return null;
+      }
+      try {
+        final record = await _fetch(
+          effectiveQuery,
+          rawQuery: rawQuery,
+          cancel: cancel,
+          abandoned: abandoned,
+        );
+        if (cancel?.isCancelled ?? false) {
+          throw const RequestAborted();
+        }
+        // not-found 是正常结果：把机会留给后面的源。
+        return record.isOk ? record : null;
+      } on UpstreamFailure catch (failure) {
+        lrclibFailure = failure;
+        // 总预算到点：后面的源也不再继续，交给外层做过期缓存 / 报错。
+        if (abandoned.isAbandoned) {
+          rethrow;
+        }
+        return null;
+      }
+    }
+
     try {
-      // 1) LRCLIB 第一优先。冷却期内不自动发请求，手动重试（useCache: false）旁路。
-      if (!lrclibSkipped) {
-        try {
-          final record = await _fetch(
-            effectiveQuery,
-            rawQuery: rawQuery,
-            cancel: cancel,
-            abandoned: abandoned,
-          );
-          if (cancel?.isCancelled ?? false) {
-            throw const RequestAborted();
-          }
-          if (record.isOk) {
-            return await _accept(effectiveQuery, record, abandoned);
-          }
-          // not-found 是正常结果：继续往下问汽水 / 酷狗 / 网易云。
-        } on UpstreamFailure catch (failure) {
-          lrclibFailure = failure;
-          // 总预算到点：后三家也不再继续，交给外层做过期缓存 / 报错。
-          if (abandoned.isAbandoned) {
-            rethrow;
-          }
+      // 1) 西文歌：LRCLIB 第一优先。中文歌跳过这一步，先问酷狗 / 汽水。
+      //    冷却期内不自动发请求，手动重试（useCache: false）旁路。
+      if (!chinese) {
+        final record = await tryLrclib();
+        if (record != null) {
+          return await _accept(effectiveQuery, record, abandoned);
         }
       }
 
-      // 2) 补位链：汽水 → 酷狗 → 网易云。命中就停，前一家不受后一家限流影响。
-      final qishuiHit = await qishui?.lookup(effectiveQuery, cancel: cancel);
+      // 2) 补位链：
+      //    中文歌 酷狗 → 汽水 → LRCLIB → 网易云；
+      //    西文歌 中转 → 汽水 → 酷狗 → 网易云（LRCLIB 已在第 1 步跑过）。
+      //    中转只在 web 装配（酷狗 / 汽水 / 网易云都没 CORS 头），服务端同样按语言裁决。
+      final relayHit = await relay?.lookup(effectiveQuery, cancel: cancel);
       if (cancel?.isCancelled ?? false) {
         throw const RequestAborted();
       }
-      if (qishuiHit != null) {
-        return await _accept(effectiveQuery, qishuiHit, abandoned);
+      if (relayHit != null) {
+        return await _accept(effectiveQuery, relayHit, abandoned);
       }
 
-      final kugouHit = await kugou?.lookup(effectiveQuery, cancel: cancel);
-      if (cancel?.isCancelled ?? false) {
-        throw const RequestAborted();
-      }
-      if (kugouHit != null) {
-        return await _accept(effectiveQuery, kugouHit, abandoned);
+      if (chinese) {
+        final kugouHit = await kugou?.lookup(effectiveQuery, cancel: cancel);
+        if (cancel?.isCancelled ?? false) {
+          throw const RequestAborted();
+        }
+        if (kugouHit != null) {
+          return await _accept(effectiveQuery, kugouHit, abandoned);
+        }
+
+        final qishuiHit = await qishui?.lookup(effectiveQuery, cancel: cancel);
+        if (cancel?.isCancelled ?? false) {
+          throw const RequestAborted();
+        }
+        if (qishuiHit != null) {
+          return await _accept(effectiveQuery, qishuiHit, abandoned);
+        }
+
+        final record = await tryLrclib();
+        if (record != null) {
+          return await _accept(effectiveQuery, record, abandoned);
+        }
+      } else {
+        final qishuiHit = await qishui?.lookup(effectiveQuery, cancel: cancel);
+        if (cancel?.isCancelled ?? false) {
+          throw const RequestAborted();
+        }
+        if (qishuiHit != null) {
+          return await _accept(effectiveQuery, qishuiHit, abandoned);
+        }
+
+        final kugouHit = await kugou?.lookup(effectiveQuery, cancel: cancel);
+        if (cancel?.isCancelled ?? false) {
+          throw const RequestAborted();
+        }
+        if (kugouHit != null) {
+          return await _accept(effectiveQuery, kugouHit, abandoned);
+        }
       }
 
       final netEaseHit = await netease?.lookup(effectiveQuery, cancel: cancel);
@@ -272,8 +332,9 @@ class LyricsSource implements LyricsMatcher {
 
       // 3) 全都跑完仍没词 / LRCLIB 明确失败：
       // LRCLIB 的失败原因更接近「这次为什么没拿到」，优先于冷却闸的泛化文案。
-      if (lrclibFailure != null) {
-        throw lrclibFailure;
+      final lrclibError = lrclibFailure;
+      if (lrclibError != null) {
+        throw lrclibError;
       }
       if (lrclibSkipped) {
         if (legacy != null) {
@@ -315,6 +376,8 @@ class LyricsSource implements LyricsMatcher {
           await disk.read(_primaryKey(effectiveQuery), allowStale: true) ??
           await disk.read(_legacyDiskKey(effectiveQuery), allowStale: true) ??
           await disk.read(_legacy2DiskKey(effectiveQuery), allowStale: true) ??
+          await disk.read(_legacy3DiskKey(effectiveQuery), allowStale: true) ??
+          await disk.read(_legacy4DiskKey(effectiveQuery), allowStale: true) ??
           await disk.read(_oldestDiskKey(effectiveQuery), allowStale: true);
       if (stale != null) {
         return LyricsMatch(
@@ -345,23 +408,31 @@ class LyricsSource implements LyricsMatcher {
 
   // -- 内部 ---------------------------------------------------------------
 
-  /// 新纪元的索引键（`v4|曲名|歌手|时长`，检索前已折简体）。
+  /// 新纪元的索引键（`v6|曲名|歌手|时长`，检索前已折简体）。
   String _indexKey(LyricsQuery query) => '$_cacheEpoch|${query.key}';
 
-  /// 上一纪元的索引键（v3 四源时代）：只读，供换源后的兜底。
-  String _legacyIndexKey(LyricsQuery query) => 'v3|${query.key}';
+  /// 上一纪元的索引键（v5 曲名内嵌歌手 + LRCLIB 优先时代）：只读，供换代后的兜底。
+  String _legacyIndexKey(LyricsQuery query) => 'v5|${query.key}';
 
-  /// 更早纪元的索引键（v2 网易云时代）：同样只读。
-  String _legacy2IndexKey(LyricsQuery query) => 'v2|${query.key}';
+  /// 更早纪元的索引键（v4 LRCLIB 优先时代）：同样只读。
+  String _legacy2IndexKey(LyricsQuery query) => 'v4|${query.key}';
 
-  /// 最老纪元的索引键（v1 LRCLIB 时代）：同样只读。
+  /// 再早一个纪元（v3 四源时代）。
+  String _legacy3IndexKey(LyricsQuery query) => 'v3|${query.key}';
+
+  /// 再早一个纪元（v2 网易云时代）。
+  String _legacy4IndexKey(LyricsQuery query) => 'v2|${query.key}';
+
+  /// 最老纪元的索引键（v1 LRCLIB 时代，键上没有前缀）：同样只读。
   String _oldestIndexKey(LyricsQuery query) => query.key;
 
-  /// 依次读 v3 → v2 → v1，只接受有词的旧条目。
+  /// 依次读 v5 → v4 → v3 → v2 → v1，只接受有词的旧条目。
   Future<LyricsRecord?> _readLegacyIndex(LyricsQuery query) async {
     for (final key in [
       _legacyIndexKey(query),
       _legacy2IndexKey(query),
+      _legacy3IndexKey(query),
+      _legacy4IndexKey(query),
       _oldestIndexKey(query),
     ]) {
       final record = await index?.read(key);
@@ -379,21 +450,35 @@ class LyricsSource implements LyricsMatcher {
     '${query.duration}',
   );
 
-  /// 上一纪元的磁盘键（v3；对调方向的旧键不单独试：主方向的旧条目最常用）。
+  /// 上一纪元的磁盘键（v5；对调方向的旧键不单独试：主方向的旧条目最常用）。
   String _legacyDiskKey(LyricsQuery query) => LyricsDiskCache.keyFor(
+    'v5|${query.trackName}',
+    query.artistName,
+    '${query.duration}',
+  );
+
+  /// 更早纪元的磁盘键（v4）。
+  String _legacy2DiskKey(LyricsQuery query) => LyricsDiskCache.keyFor(
+    'v4|${query.trackName}',
+    query.artistName,
+    '${query.duration}',
+  );
+
+  /// 再早一个纪元的磁盘键（v3）。
+  String _legacy3DiskKey(LyricsQuery query) => LyricsDiskCache.keyFor(
     'v3|${query.trackName}',
     query.artistName,
     '${query.duration}',
   );
 
-  /// 更早纪元的磁盘键（v2）。
-  String _legacy2DiskKey(LyricsQuery query) => LyricsDiskCache.keyFor(
+  /// 再早一个纪元的磁盘键（v2）。
+  String _legacy4DiskKey(LyricsQuery query) => LyricsDiskCache.keyFor(
     'v2|${query.trackName}',
     query.artistName,
     '${query.duration}',
   );
 
-  /// 最老纪元的磁盘键。
+  /// 最老纪元的磁盘键（v1，无前缀）。
   String _oldestDiskKey(LyricsQuery query) => LyricsDiskCache.keyFor(
     query.trackName,
     query.artistName,
@@ -535,9 +620,22 @@ class LyricsSource implements LyricsMatcher {
 
   List<_Job> _buildJobs(LyricsQuery query, CancelToken? cancel) {
     final jobs = <_Job>[];
-    for (final (name, artist) in _pairs(query.trackName, query.artistName)) {
-      final base = <String, String>{'track_name': name};
-      if (artist.isNotEmpty) base['artist_name'] = artist;
+    /// 候选不再只有「原方向 + 对调」：`刀馬旦 - 李玟` 这种曲名必须拆出
+    /// `刀馬旦` 才查得到，候选表与四源共用（netease_match 的 lyricsCandidates），
+    /// 只取前 4 条，避免下载站的标签把请求数放大。
+    ///
+    /// 去掉「只搜曲名」那条：LRCLIB 的 `get` 逐字匹配，缺 artist_name 时会返回
+    /// 同名但别的歌手的条目，而 get 是并行发出的、没有「先看结果再决定」的机会。
+    final candidates = lyricsCandidates(query.trackName, query.artistName)
+        .where(
+          (candidate) =>
+              candidate.artist.isNotEmpty || query.artistName.isEmpty,
+        )
+        .take(4)
+        .toList(growable: false);
+    for (final candidate in candidates) {
+      final base = <String, String>{'track_name': candidate.name};
+      if (candidate.artist.isNotEmpty) base['artist_name'] = candidate.artist;
       // 带时长的那一路命中率最高，排在前面。
       if (query.duration != 0) {
         final withDuration = <String, String>{
@@ -548,12 +646,16 @@ class LyricsSource implements LyricsMatcher {
       }
       jobs.add((kind: _kindGet, run: () => _runGet(base, cancel)));
     }
-    // 口袋查询：曲名与歌手拼成一段（music-api.ts:323）。
-    final loose = [
-      query.trackName,
-      query.artistName,
-    ].where((part) => part.isNotEmpty).join(' ');
-    jobs.add((kind: _kindSearch, run: () => _runSearch(loose, query, cancel)));
+    // 口袋查询（search）：原候选 + 剥掉歌手的候选各一条，再多会放大请求数。
+    for (final candidate in candidates.take(2)) {
+      final loose = [candidate.name, candidate.artist]
+          .where((part) => part.isNotEmpty)
+          .join(' ');
+      if (loose.isEmpty) {
+        continue;
+      }
+      jobs.add((kind: _kindSearch, run: () => _runSearch(loose, query, cancel)));
+    }
     return jobs;
   }
 
@@ -686,11 +788,15 @@ LyricsRecord _toLyricsRecord(Object? json) {
   );
 }
 
-/// 从搜索结果里挑最合适的一条（逐字对译 music-api.ts:253-286）。
+/// 从搜索结果里挑最合适的一条（对译 music-api.ts:253-286）。
 ///
-/// 打分：有时间轴 50 / 歌名全等 30 / 歌名包含 12 / 歌手全等 25 / 歌手包含 10 /
+/// 打分：有时间轴 50 / 歌名全等 30 / 拆出的片段全等 24 / 歌名包含 12 /
+/// 歌手全等 25 / 歌手模糊命中 18 / 歌手包含 10 /
 /// 时长差 ≤2s 30、≤6s 12、>25s −25；只在 `score > bestScore` 时替换，
 /// `bestScore` 初值 0（所以全场非正的候选一条都不选）。
+///
+/// 片段命中是 2026-11 追加的：`刀馬旦 - 李玟` 在 LRCLIB 里只会被存成 `刀馬旦`，
+/// 整串比较永远差一截；片段仍靠歌手 / 时长兜底，且是**全等**比较，不放宽前缀门槛。
 Object? _pickBestLyrics(
   Object? items,
   String wantName,
@@ -698,9 +804,14 @@ Object? _pickBestLyrics(
   int duration,
 ) {
   if (items is! List || items.isEmpty) return null;
-  // 曲名/歌手折到简体再比：上游候选可能写成繁体，逐字比会白丢分
-  final wantTitle = toSimplified(wantName).toLowerCase();
-  final wantArtistName = toSimplified(wantArtist).toLowerCase();
+  // 曲名/歌手折到简体（再去空白标点）再比：上游候选可能写成繁体，逐字比会白丢分
+  final aliases = [for (final alias in titleAliases(wantName)) normText(alias)];
+  final wantTitle = aliases.isEmpty ? '' : aliases.first;
+  final parts = [
+    for (final alias in aliases.skip(1))
+      if (alias.length >= 2) alias,
+  ];
+  final wantArtistName = normText(wantArtist);
   final wantDuration = duration > 0 ? duration : 0;
 
   Map<Object?, Object?>? best;
@@ -709,17 +820,25 @@ Object? _pickBestLyrics(
     final item = raw is Map ? raw : const <Object?, Object?>{};
     var score = 0;
     if (_str(item['syncedLyrics']).trim().isNotEmpty) score += 50;
-    final name = toSimplified(_str(item['trackName'] ?? item['name'])).toLowerCase();
-    if (name.isNotEmpty && name == wantTitle) {
+    final name = normText(_str(item['trackName'] ?? item['name']));
+    if (name.isEmpty) continue;
+    if (name == wantTitle) {
       score += 30;
-    } else if (name.isNotEmpty &&
+    } else if (parts.any((part) => name == part)) {
+      score += 24;
+    } else if (wantTitle.isNotEmpty &&
         (name.contains(wantTitle) || wantTitle.contains(name))) {
       score += 12;
     }
-    final artist = toSimplified(_str(item['artistName'])).toLowerCase();
+    final artist = normText(_str(item['artistName']));
     if (wantArtistName.isNotEmpty && artist == wantArtistName) {
       score += 25;
-    } else if (wantArtistName.isNotEmpty && artist.contains(wantArtistName)) {
+    } else if (wantArtistName.isNotEmpty &&
+        artistHitText(_str(item['artistName']), wantArtistName)) {
+      score += 18;
+    } else if (wantArtistName.isNotEmpty &&
+        artist.isNotEmpty &&
+        artist.contains(wantArtistName)) {
       score += 10;
     }
     final itemDuration = _finiteNumber(item['duration']);

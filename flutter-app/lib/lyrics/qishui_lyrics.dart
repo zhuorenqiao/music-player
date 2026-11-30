@@ -81,15 +81,22 @@ class QishuiLyrics implements LyricsProvider {
     final candidates = <_QishuiCandidate>[];
     final seen = <String>{};
 
-    // 先用「曲名 + 歌手」搜，再只用曲名补一次：汽水的建议词对歌手写法很敏感。
-    final keywords = <String>[
-      if (query.artistName.isNotEmpty) '${query.trackName} ${query.artistName}',
-      query.trackName,
-    ];
+    /// 搜索词按候选表逐条试（剥掉内嵌歌手的曲名优先），再多拿一条裸曲名补一次：
+    /// 汽水的建议词对「刀馬旦 - 李玟 周杰伦、方文山」这种整串极不感冒，
+    /// 干净曲名才搜得到。
+    final searches = lyricsCandidates(query.trackName, query.artistName)
+        .take(3)
+        .toList(growable: false);
 
-    for (final keyword in keywords) {
+    for (final search in searches) {
       if (candidates.length >= _maxCandidates) {
         break;
+      }
+      final keyword = [search.name, search.artist]
+          .where((part) => part.isNotEmpty)
+          .join(' ');
+      if (keyword.isEmpty) {
+        continue;
       }
       List<String> ids;
       try {
@@ -108,7 +115,11 @@ class QishuiLyrics implements LyricsProvider {
         }
         _QishuiCandidate? candidate;
         try {
-          candidate = await _loadCandidate(id, candidates.length + 1, cancel: cancel);
+          candidate = await _loadCandidate(
+            id,
+            candidates.length + 1,
+            cancel: cancel,
+          );
         } on RequestAborted {
           rethrow;
         } catch (_) {
@@ -124,31 +135,42 @@ class QishuiLyrics implements LyricsProvider {
       return null;
     }
 
-    final picked = pickTranslatableSong(
-      [for (final candidate in candidates) candidate.song],
-      trackName: query.trackName,
-      artistName: query.artistName,
-      duration: query.duration,
-      // 有歌手就必须对得上：汽水里满是「十年（陈奕迅）」这种翻唱，
-      // 只靠时长会把别人的词贴上来。
-      strict: query.artistName.isNotEmpty,
-    );
-    if (picked == null) {
-      return null;
-    }
-    for (final candidate in candidates) {
-      if (candidate.song.id == picked.id) {
-        // 同名同歌手的翻唱 / DJ 版在汽水里很常见，strict 只校验歌手，
-        // 拦不住「孤勇者（陈奕迅 / DJ 阿柯）」这种 175 秒的版本。
-        // 时长差超过 20 秒就让给酷狗，别把别人的词贴到当前曲目上。
-        final candidateSeconds = candidate.song.durationMs / 1000;
-        if (query.duration > 0 &&
-            candidateSeconds > 0 &&
-            (candidateSeconds - query.duration).abs() > 20) {
-          return null;
-        }
-        return candidate.record;
+    /// 候选顺序即优先级：逐条试着认，第一条认到的就是答案。
+    for (final search in searches) {
+      final picked = pickTranslatableSong(
+        [for (final candidate in candidates) candidate.song],
+        trackName: search.name,
+        artistName: search.artist,
+        duration: query.duration,
+        // 有歌手（原标签或候选里带的）就必须对得上：汽水里满是
+        // 「十年（陈奕迅）」这种翻唱，只靠时长会把别人的词贴上来。
+        strict: search.strict ||
+            search.artist.isNotEmpty ||
+            query.artistName.isNotEmpty,
+      );
+      if (picked == null) {
+        continue;
       }
+      _QishuiCandidate? match;
+      for (final candidate in candidates) {
+        if (candidate.song.id == picked.id) {
+          match = candidate;
+          break;
+        }
+      }
+      if (match == null) {
+        continue;
+      }
+      // 同名同歌手的翻唱 / DJ 版在汽水里很常见，strict 只校验歌手，
+      // 拦不住「孤勇者（陈奕迅 / DJ 阿柯）」这种 175 秒的版本。
+      // 时长差超过 20 秒就让给酷狗，别把别人的词贴到当前曲目上。
+      final candidateSeconds = match.song.durationMs / 1000;
+      if (query.duration > 0 &&
+          candidateSeconds > 0 &&
+          (candidateSeconds - query.duration).abs() > 20) {
+        continue;
+      }
+      return match.record;
     }
     return null;
   }

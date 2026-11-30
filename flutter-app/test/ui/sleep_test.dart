@@ -37,7 +37,10 @@ class _NoRecent implements RecentRecorder {
 Track _track() => Track(id: 't1', src: '/t1.flac', title: '歌', duration: 100);
 
 /// 不落盘的缓存替身：只返回一个稳定的假路径。
-class _FakeCache extends SleepAudioCache {
+///
+/// 用 `implements` 而不是 `extends`：正式类现在是**接口**（桌面 / Web 两套
+/// 实现由平台层条件导出），只有 factory 构造，没法被继承。
+class _FakeCache implements SleepAudioCache {
   @override
   Future<String> fileFor(SleepTrack track) async => '/fake/${track.id}.wav';
 }
@@ -241,7 +244,9 @@ void main() {
 
   group('休眠页', () {
     testWidgets('三个页签、首曲夜色卡、点行起播', (tester) async {
-      _setViewport(tester, const Size(1280, 900));
+      // 取 900~1279 这一档：版心是 760（≥1280 会放开到整页内容宽，见
+      // breakpoints.dart 的 longPageMaxWidth）
+      _setViewport(tester, const Size(1200, 900));
       final h = _Harness();
       addTearDown(h.dispose);
 
@@ -258,12 +263,12 @@ void main() {
       expect(
         tester.getSize(find.byKey(const Key('sleep-art-card'))).width,
         760,
-        reason: '桌面版心 760，与 React `.sleep-page` max-width 一致',
+        reason: '900~1279 版心 760，与 React `.sleep-page` 的 max-width 一致',
       );
       final cardTopLeft = tester.getTopLeft(
         find.byKey(const Key('sleep-art-card')),
       );
-      expect(cardTopLeft.dx, 260, reason: '760 版心居中后左边距');
+      expect(cardTopLeft.dx, 220, reason: '1200 视口下 760+56 的版心居中');
       expect(cardTopLeft.dy, closeTo(182, 2), reason: '页头 + 问候 + 24 间距');
       expect(find.byKey(const Key('sleep-row-sleep-ocean')), findsOneWidget);
       expect(find.text('晚安，好梦。'), findsOneWidget);
@@ -319,15 +324,16 @@ void main() {
         );
       }
 
+      // 换页是「翻书」：旧页会留在场上转出去，得等翻完（见 tab_flip.dart）
       await tester.tap(find.byKey(const Key('sleep-tab-lullaby')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('sleep-row-sleep-lullaby')), findsOneWidget);
       expect(find.byKey(const Key('sleep-row-sleep-musicbox')), findsOneWidget);
       expect(find.byKey(const Key('sleep-row-sleep-nocturne')), findsOneWidget);
       expect(find.byKey(const Key('sleep-row-sleep-rain')), findsNothing);
 
       await tester.tap(find.byKey(const Key('sleep-tab-noise')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('sleep-row-sleep-noise')), findsOneWidget);
       expect(
         find.byKey(const Key('sleep-row-sleep-waterfall')),
@@ -392,8 +398,10 @@ void main() {
       );
       await tester.pump();
 
-      // 四颗（定时器 26 + 三颗 32）与品牌块同处一行也不挤爆
+      // 三颗（统一 32）与品牌块同处一行也不挤爆
       expect(tester.takeException(), isNull);
+      // 2026-11-29 起页头撤掉那颗闹钟（收进「更多」抽屉），只剩三颗 32
+      expect(find.byKey(const Key('sleep-timer-trigger')), findsNothing);
       // 落位与 Web 的 right: 90 / 50 / 10 同构（390 - 16 内缩 + 6 只挪绘制）
       // 纵向 = 三页统一口径：按钮上缘 12（图标中心 28）
       expect(
@@ -423,6 +431,13 @@ void main() {
         ),
       );
       expect((notePaint.painter! as MusicNotePainter).color, tokens.textDim);
+
+      // 定时器入口在「更多」里（与音乐页 / 电台页同一行、同一个二级抽屉）；
+      // 这一页的「更多」不掺曲库动作
+      await tester.tap(find.byKey(const Key('menu-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('睡眠定时器'), findsOneWidget);
+      expect(find.text('添加音乐'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   });

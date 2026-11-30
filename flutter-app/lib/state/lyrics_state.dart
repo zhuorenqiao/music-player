@@ -45,8 +45,8 @@
 // * 匹配回来的 ok 只有「当前不是 manual 且两个字段都空」才写回活对象（:418）——
 //   请求期间用户可能手动导入了 .lrc，手动优先级最高；
 // * cues / plain 是转简体后的（manual 不转，:116 / :121）；lyricsText 是**原始**
-//   文本（判语种与做译文指纹用，:145），translatable = displayLines 非空 &&
-//   needsTranslation(原始文本)；
+//   文本（只做译文指纹用，:145），translatable = displayLines 非空 &&
+//   needsTranslation(上屏行拼起来的文本)——不拿原始文本判语种，理由见 :645；
 // * 落库走注入的 onChanged —— 状态机自己不碰 DB / prefs（原版由外层 store 落盘）。
 import 'dart:async';
 
@@ -640,9 +640,17 @@ class LyricsState extends ChangeNotifier {
               LyricLine(time: double.nan, text: text),
           ];
 
-    // lyricsText 取**原始**文本（不转简体），判语种与做指纹用（lyrics.tsx:145）。
+    // lyricsText 取**原始**文本（不转简体），做译文指纹 / 缓存键用（lyrics.tsx:145）。
     _lyricsText = track.lyrics.isNotEmpty ? track.lyrics : track.lyricsPlain;
-    _translatable = _displayLines.isNotEmpty && needsTranslation(_lyricsText);
+    // 「要不要配中文译文」只看**实际上屏的行**（lyrics.tsx:146）：
+    // 原始文本里常带着不显示的尾巴——没打时间轴的译文块、下载站英文页脚、
+    // 只进 meta 的署名。按原文判时这些拉丁字符会把中文歌的比例压到阈值以下，
+    // 于是白跑一次译文请求，歌词页顶上多出一句「译文库没匹配到这首歌」。
+    // 转简体不改变汉字 / 假名 / 拉丁的计数，不影响 needsTranslation 的判定。
+    _translatable = _displayLines.isNotEmpty &&
+        needsTranslation(
+          [for (final line in _displayLines) line.text].join('\n'),
+        );
   }
 
   /// 归一化查询参数。track.duration 未知时是 NaN，normalizeQuery 自己会退成 0。

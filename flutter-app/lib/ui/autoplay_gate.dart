@@ -49,6 +49,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../state/player_state.dart';
+import 'pointer_origin.dart';
 
 /// 被拦状态下的手势重试宿主：包住应用内容即可，不需要任何参数。
 class AutoplayGestureGate extends StatefulWidget {
@@ -97,6 +98,9 @@ class _AutoplayGestureGateState extends State<AutoplayGestureGate> {
   }
 
   void _onPointerDown(PointerDownEvent event) {
+    // 整页切换的圆形扩散要从这一下按下去的地方长出来（见 page_reveal.dart）：
+    // 这里顺手记一笔，几个入口按钮就不必各自上报位置了。
+    PointerOrigin.record(event.position);
     final pointer = event.pointer;
     // 整轮命中测试走完（区域认领与顺序无关）之后才决定。
     scheduleMicrotask(() {
@@ -137,7 +141,10 @@ class _AutoplayGestureGateState extends State<AutoplayGestureGate> {
       // 认领表只在网关自己那条微任务里出栈，漏进去的 id 由这两条收摊（M5）。
       onPointerUp: _releasePointer,
       onPointerCancel: _releasePointer,
-      child: _GestureClaimScope(claim: _claimedPointers.add, child: widget.child),
+      child: _GestureClaimScope(
+        claim: _claimedPointers.add,
+        child: widget.child,
+      ),
     );
   }
 }
@@ -177,9 +184,7 @@ class _GestureClaimScope extends InheritedWidget {
   final void Function(int pointer) claim;
 
   static void Function(int pointer)? controllerOf(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<_GestureClaimScope>()
-          ?.claim;
+      context.dependOnInheritedWidgetOfExactType<_GestureClaimScope>()?.claim;
 
   @override
   bool updateShouldNotify(_GestureClaimScope oldWidget) =>

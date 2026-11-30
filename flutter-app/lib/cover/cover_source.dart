@@ -1,9 +1,8 @@
 // lib/cover/cover_source.dart
 //
 // 取图字节接缝与生产实现（matchCover / matchArtistImage 编排是 Task 5 的活，
-// 本文件先立接缝）。对译 React 服务端 music-api.ts:705-718 的封面图片下载：
-// Flutter 侧直连 iTunes 的 artworkUrl600，不经过 api/cover 代理（M2a 同款
-// 裁定）。字节下载与 JSON 查询分开两条接缝：响应是二进制、上限逻辑不同
+// 本文件先立接缝）。封面源有两级：iTunes → 网易云（见 netease_cover.dart）。
+// Flutter 侧直连上游，不经过 api/cover 代理（M2a 同款裁定）。字节下载与 JSON 查询分开两条接缝：响应是二进制、上限逻辑不同
 //（8MB 防内存打爆），共用 HttpJsonClient 的 outcome 风格但状态集不一样。
 // 纯 Dart + package:http，无 Flutter 依赖；IO 经 ImageBytesClient 接缝注入，
 // 测试不碰真网络。
@@ -27,7 +26,9 @@ import '../lyrics/query.dart' show LyricsQuery, normalizeQuery;
 import '../lyrics/upstream.dart'
     show HttpJsonClient, RequestAborted;
 import 'cover_disk_cache.dart';
+import 'cover_sizes.dart' show CoverScene, CoverSourceKind, coverSizeFor, coverUrlAt;
 import 'itunes_source.dart' show CoverMatch, itunesSearch;
+import 'netease_cover.dart' show neteaseCoverSearch;
 
 /// 下载字节上限（task 3 指令）：Content-Length 超限或累计超限都当失败。
 const int kCoverDownloadLimitBytes = 8 * 1024 * 1024;
@@ -142,13 +143,23 @@ typedef CoverTrackLike = ({String title, String artist, double duration});
 
 /// matchCover 的完整编排。永不抛错；失败一律以 [CoverMatch.status] 表达。
 ///
+/// 两级源，**先便宜后贵**：
 /// * 空查询（`normalizeQuery` 归一后 [LyricsQuery.trackName] 为空）→
 ///   `empty-query`，不发请求；
 /// * [useCache] 且 [index] 命中（TTL 内）→ 直接返回缓存里的落盘路径；
-/// * 未命中 → [itunesSearch] 两区搜索；ok → [CoverDiskStore.saveFromUrl]
-///   落盘 → 索引写 `{p: 路径}` → 返回 ok+路径；**下载 / 落盘失败按
-///   not-found 处理**（索引写 miss）—— 不返回半成品；
-/// * 搜索 not-found → 索引写 miss；error / aborted 不写缓存。
+/// * 未命中 → 第一级 [itunesSearch] 两区搜索；ok → [CoverDiskStore.saveFromUrl]
+///   落盘 → 索引写 `{p: 路径, src: 'iTunes'}` → 返回 ok+路径；
+/// * iTunes 未命中 / 出错 / 图下载失败 → 第二级 [neteaseCoverSearch]（华语曲库
+///   覆盖远比 iTunes 全）→ 落盘 → 索引写 `{p: 路径, src: 'Netease'}`；
+/// * 两级都拿不到 → 索引写 miss，返回 `not-found`；
+/// * iTunes 返回 `aborted` → 直接返回，不再拿第二级去拖延取消；
+/// * 落盘失败不返回半成品：宁可当未命中，让显示层降级到写真 / 生成卡。
+///
+/// 两个「换一张图」用的开关：
+/// * [only] 只跑指定源，**不回落** —— 用户点重刷就是想换掉当前这张，
+///   回落到原来那家等于白点（对齐 React `matchCover({source})`）。
+/// * [saver] 省流量：落盘档位封顶到 card（320），比 full 省七成字节，
+///   显示层降采样后观感几乎无差（见 cover_sizes.dart 的 [coverSizeFor]）。
 Future<CoverMatch> matchCover(
   CoverTrackLike track, {
   required HttpJsonClient json,
@@ -156,6 +167,8 @@ Future<CoverMatch> matchCover(
   required CoverDiskStore diskStore,
   CoverIndexCache? index,
   bool useCache = true,
+  CoverSourceKind? only,
+  bool saver = false,
 }) async {
   final query = normalizeQuery(
     title: track.title,
@@ -174,35 +187,69 @@ Future<CoverMatch> matchCover(
     }
   }
   try {
-    final searched = await itunesSearch(
-      query: (
-        trackName: query.trackName,
-        artistName: query.artistName,
-        duration: query.duration.toDouble(),
-      ),
-      client: json,
-    );
-    if (searched.status == 'ok' && (searched.url?.isNotEmpty ?? false)) {
+    // 落盘档位：正常 full(600)；saver（弱网 / 省流量）封顶 card(320)。
+    // 只有一处口径，两个源都按它取图 —— 别在下面各自写死尺寸。
+    final targetSize = coverSizeFor(CoverScene.full, saver: saver);
+
+    // 第一级：iTunes（CN → 美区两区搜索）。only=netease 时整级跳过。
+    if (only != CoverSourceKind.netease) {
+      final searched = await itunesSearch(
+        query: (
+          trackName: query.trackName,
+          artistName: query.artistName,
+          duration: query.duration.toDouble(),
+        ),
+        client: json,
+      );
+      final itunesUrl = searched.url ?? '';
+      if (searched.status == 'ok' && itunesUrl.isNotEmpty) {
+        final path = await diskStore.saveFromUrl(
+          // itunesSearch 给的是 600x600，saver 时改成 320x320 再下载。
+          url: coverUrlAt(itunesUrl, targetSize),
+          id: CoverDiskStore.cacheId(query.key),
+          bytes: bytes,
+        );
+        if (path != null) {
+          final record = CoverRecord(status: 'ok', path: path);
+          await index?.write(query.key, record);
+          return CoverMatch(status: 'ok', url: path, source: 'iTunes');
+        }
+        // 图下载 / 落盘失败：不直接放弃，继续往下试网易云。iTunes 给的图可能是
+        // 一张被 CDN 限流的 302，换一家常常就好了。
+      } else if (searched.status == 'aborted') {
+        // 取消是用户意图，不能拿「再试一个源」来拖延。
+        return searched;
+      }
+    }
+
+    // 指定只跑 iTunes：到此为止，不回落 —— 回落等于「换源」白点。
+    if (only == CoverSourceKind.itunes) {
+      await index?.write(query.key, const CoverRecord(status: 'not-found'));
+      return const CoverMatch(status: 'not-found');
+    }
+
+    // 第二级：网易云。iTunes 未命中（not-found）或出错（error）都要试 ——
+    // 华语曲库里 iTunes 覆盖不到的那一大块正是这里补上的。
+    final fallback = await neteaseCoverSearch(query: query, client: json, saver: saver);
+    final neteaseUrl = fallback.url ?? '';
+    if (fallback.status == 'ok' && neteaseUrl.isNotEmpty) {
       final path = await diskStore.saveFromUrl(
-        url: searched.url!,
+        url: coverUrlAt(neteaseUrl, targetSize),
+        // 落盘 id 只由「曲目身份」决定（sha1(曲名|歌手|时长)），与来源无关：
+        // 换源重刷会覆盖同一个文件，不会在磁盘上留下两份同曲不同的图。
         id: CoverDiskStore.cacheId(query.key),
         bytes: bytes,
       );
       if (path != null) {
-        final record = CoverRecord(status: 'ok', path: path);
+        final record = CoverRecord(status: 'ok', path: path, source: 'Netease');
         await index?.write(query.key, record);
-        return CoverMatch(status: 'ok', url: path, source: 'iTunes');
+        return CoverMatch(status: 'ok', url: path, source: 'Netease');
       }
-      // 图下载 / 落盘失败：按 not-found 处理（写 miss），不返回半成品。
-      await index?.write(query.key, const CoverRecord(status: 'not-found'));
-      return const CoverMatch(status: 'not-found');
     }
-    if (searched.status == 'not-found' || searched.status == 'empty-query') {
-      await index?.write(query.key, const CoverRecord(status: 'not-found'));
-      return const CoverMatch(status: 'not-found');
-    }
-    // error / aborted：不写缓存（网络错误不缓存，下次还值得一试）。
-    return searched;
+
+    // 两级都没拿到可用图：写 miss，让下次（3 天 TTL 之后）再试。
+    await index?.write(query.key, const CoverRecord(status: 'not-found'));
+    return const CoverMatch(status: 'not-found');
   } on RequestAborted {
     return const CoverMatch(status: 'aborted');
   } catch (_) {

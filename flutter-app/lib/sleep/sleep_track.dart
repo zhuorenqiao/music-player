@@ -3,8 +3,12 @@
 // 休眠模块的目录：模型 + 分类 + 文案 + 视觉种子。
 //
 // 与 React `src/lib/sleep.ts` **逐条同源**（id / 曲名 / 副标题 / 分类 /
-// 生成配方 / 卡片配色一一对应），改一处必须改另一处 —— 两端要像素级对齐，
+// 生成配方一一对应），改一处必须改另一处 —— 两端要像素级对齐，
 // 目录各写一份的话，页签计数与顺序迟早对不上。
+//
+// 卡面配色不走目录：12 条曲目共用同一片夜色与同一团微光
+// （`SleepPalette.cardArtFrom / cardArtTo / cardGlow`，即「夜雨 · 屋檐」那一档）——
+// 缩略卡底色与播放卡右上光晕都不再随曲目换色。
 //
 // 曲目不是外部版权音频：每一条都是程序化生成的助眠声景（雨、潮、风、
 // 溪涧、鸟鸣、篝火、虫鸣、摇篮、音乐盒、夜曲、白噪、飞瀑），32 秒无缝循环，
@@ -34,8 +38,8 @@ enum SleepCategory { scape, lullaby, noise }
 /// 循环长度（秒）：两端生成器必须同值，否则时长文案会不一致。
 const int kSleepLoopSeconds = 32;
 
-/// 采样率：22050 单声道 16bit —— 助眠声景不需要 44.1k，文件小一半。
-const int kSleepSampleRate = 22050;
+/// 采样率：32000 立体声 16bit —— 声景的能量都在 16kHz 以内，再高只是白占体积。
+const int kSleepSampleRate = 32000;
 
 @immutable
 class SleepTab {
@@ -88,9 +92,6 @@ class SleepTrack {
     required this.category,
     required this.recipe,
     required this.seed,
-    required this.artFrom,
-    required this.artTo,
-    required this.glow,
   });
 
   /// 稳定 id（列表 key / 播放态判定 / 音频缓存都靠它）。
@@ -102,15 +103,8 @@ class SleepTrack {
   final SleepCategory category;
   final SleepRecipe recipe;
 
-  /// 视觉种子 0~1：缩略图与卡面微光按它错开。
+  /// 视觉种子 0~1：只用于音频生成，听感按它错开。
   final double seed;
-
-  /// 缩略图渐变两端（固定色，夜色不随主题翻）。
-  final Color artFrom;
-  final Color artTo;
-
-  /// 卡面右上微光与缩略图高光。
-  final Color glow;
 }
 
 const List<SleepTrack> kSleepTracks = <SleepTrack>[
@@ -121,9 +115,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.scape,
     recipe: SleepRecipe.rain,
     seed: 0.14,
-    artFrom: Color(0xFF16233D),
-    artTo: Color(0xFF0A0F1D),
-    glow: Color(0xFF6C9BE8),
   ),
   SleepTrack(
     id: 'sleep-ocean',
@@ -132,9 +123,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.scape,
     recipe: SleepRecipe.ocean,
     seed: 0.38,
-    artFrom: Color(0xFF103044),
-    artTo: Color(0xFF07121C),
-    glow: Color(0xFF55C2CF),
   ),
   SleepTrack(
     id: 'sleep-wind',
@@ -143,9 +131,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.scape,
     recipe: SleepRecipe.wind,
     seed: 0.62,
-    artFrom: Color(0xFF182C33),
-    artTo: Color(0xFF0A151A),
-    glow: Color(0xFF8CC7B4),
   ),
   SleepTrack(
     id: 'sleep-lullaby',
@@ -154,9 +139,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.lullaby,
     recipe: SleepRecipe.lullaby,
     seed: 0.22,
-    artFrom: Color(0xFF241F3D),
-    artTo: Color(0xFF0E0B1B),
-    glow: Color(0xFFC6B4FF),
   ),
   SleepTrack(
     id: 'sleep-musicbox',
@@ -165,9 +147,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.lullaby,
     recipe: SleepRecipe.musicbox,
     seed: 0.47,
-    artFrom: Color(0xFF2A2234),
-    artTo: Color(0xFF120D19),
-    glow: Color(0xFFFFD39B),
   ),
   SleepTrack(
     id: 'sleep-noise',
@@ -176,9 +155,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.noise,
     recipe: SleepRecipe.noise,
     seed: 0.71,
-    artFrom: Color(0xFF221F1C),
-    artTo: Color(0xFF0E0C0B),
-    glow: Color(0xFFC8A98F),
   ),
   SleepTrack(
     id: 'sleep-stream',
@@ -187,9 +163,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.scape,
     recipe: SleepRecipe.stream,
     seed: 0.26,
-    artFrom: Color(0xFF123039),
-    artTo: Color(0xFF08161C),
-    glow: Color(0xFF5FC6BE),
   ),
   SleepTrack(
     id: 'sleep-birds',
@@ -198,9 +171,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.scape,
     recipe: SleepRecipe.birds,
     seed: 0.55,
-    artFrom: Color(0xFF1B3327),
-    artTo: Color(0xFF0A1710),
-    glow: Color(0xFF96D6A0),
   ),
   SleepTrack(
     id: 'sleep-campfire',
@@ -209,9 +179,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.scape,
     recipe: SleepRecipe.campfire,
     seed: 0.83,
-    artFrom: Color(0xFF33241A),
-    artTo: Color(0xFF160E0A),
-    glow: Color(0xFFFFAC60),
   ),
   SleepTrack(
     id: 'sleep-crickets',
@@ -220,9 +187,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.scape,
     recipe: SleepRecipe.crickets,
     seed: 0.09,
-    artFrom: Color(0xFF1D2A2E),
-    artTo: Color(0xFF0B1214),
-    glow: Color(0xFFB0D08A),
   ),
   SleepTrack(
     id: 'sleep-nocturne',
@@ -231,9 +195,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.lullaby,
     recipe: SleepRecipe.nocturne,
     seed: 0.66,
-    artFrom: Color(0xFF232038),
-    artTo: Color(0xFF0D0C18),
-    glow: Color(0xFFBABEFF),
   ),
   SleepTrack(
     id: 'sleep-waterfall',
@@ -242,9 +203,6 @@ const List<SleepTrack> kSleepTracks = <SleepTrack>[
     category: SleepCategory.noise,
     recipe: SleepRecipe.waterfall,
     seed: 0.34,
-    artFrom: Color(0xFF1B2626),
-    artTo: Color(0xFF0B1212),
-    glow: Color(0xFFBEDCD2),
   ),
 ];
 

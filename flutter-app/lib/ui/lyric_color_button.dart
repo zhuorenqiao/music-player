@@ -30,19 +30,17 @@ import 'tool_panel.dart';
 const double kLyricColorPanelWidth = 220;
 
 /// 色板顺序按色相排，默认那颗放最前面（LyricColorButton.tsx 的 `PRESETS` 逐字）。
-const List<({String name, String color})> kLyricColorPresets = <({
-  String name,
-  String color
-})>[
-  (name: '薄荷（默认）', color: ''),
-  (name: '青', color: '#7de3ff'),
-  (name: '蓝', color: '#8aa9ff'),
-  (name: '紫', color: '#b98cff'),
-  (name: '玫红', color: '#ff8fc7'),
-  (name: '橙', color: '#ffb066'),
-  (name: '金', color: '#ffe066'),
-  (name: '白', color: '#f2f7fb'),
-];
+const List<({String name, String color})> kLyricColorPresets =
+    <({String name, String color})>[
+      (name: '薄荷（默认）', color: ''),
+      (name: '青', color: '#7de3ff'),
+      (name: '蓝', color: '#8aa9ff'),
+      (name: '紫', color: '#b98cff'),
+      (name: '玫红', color: '#ff8fc7'),
+      (name: '橙', color: '#ffb066'),
+      (name: '金', color: '#ffe066'),
+      (name: '白', color: '#f2f7fb'),
+    ];
 
 /// 歌词外观的「T」按钮与面板。
 class LyricColorButton extends StatefulWidget {
@@ -144,7 +142,7 @@ class _LyricColorButtonState extends State<LyricColorButton> {
         behavior: HitTestBehavior.opaque,
         onTap: _toggle,
         // 26×26 的命中区、**不带按钮壳**（无描边 / 无底色 / 无圆角）：
-        // 与水滴、闹钟一致，画面里只看见「T」本身。
+        // 与水滴一致，画面里只看见「T」本身。
         child: ToolTriggerChrome(
           child: Text(
             'T',
@@ -201,7 +199,8 @@ class _AppearancePanel extends StatelessWidget {
                     selected: state.lyricColor == kLyricColorPresets[i].color,
                     resolvedMode: state.resolvedMode,
                     // 选完颜色不自动收起（React 版同一句注释）。
-                    onTap: () => state.setLyricColor(kLyricColorPresets[i].color),
+                    onTap: () =>
+                        state.setLyricColor(kLyricColorPresets[i].color),
                   ),
               ],
             ),
@@ -212,10 +211,7 @@ class _AppearancePanel extends StatelessWidget {
               onReset: () => state.setLyricScale(kLyricScaleDefault),
             ),
             const SizedBox(height: 8),
-            _FontGrid(
-              fontId: state.lyricFont.id,
-              onSelect: state.setLyricFont,
-            ),
+            _FontGrid(fontId: state.lyricFont.id, onSelect: state.setLyricFont),
           ],
         ),
       ),

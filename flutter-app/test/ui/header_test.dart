@@ -35,6 +35,7 @@ Future<Calls> pumpHeader(
   bool immersive = false,
   VoidCallback? onOpenSleep,
   VoidCallback? onOpenRadio,
+  bool showFolderImport = true,
 }) async {
   addTearDown(tester.view.reset);
   tester.view.devicePixelRatio = 1;
@@ -55,6 +56,7 @@ Future<Calls> pumpHeader(
           immersive: immersive,
           onOpenSleep: onOpenSleep,
           onOpenRadio: onOpenRadio,
+          showFolderImport: showFolderImport,
         ),
       ),
     ),
@@ -147,6 +149,44 @@ void main() {
     }
   });
 
+  headerTest('桌面顶栏四颗胶囊是同一套素壳（surface + border）', (tester) async {
+    // 用户反馈过「电台按钮和其它按钮样式不统一」：从前那颗是 accent 描边 +
+    // 淡渐变底，在暗色顶栏里亮出一块，看着像被选中。现在模式切换 / 助眠 /
+    // 电台 / 更多共用同一套素壳，身份只靠图标与文案（React 侧同一条：
+    // app.css 的 `.app__radio` / `.app__sleep` 都只是 `--surface` + `--border`）。
+    await pumpHeader(
+      tester,
+      1200,
+      onSwitchView: () {},
+      onOpenSleep: () {},
+      onOpenRadio: () {},
+    );
+
+    final tokens = tester.element(find.byType(AppHeader)).tokens;
+    for (final key in [
+      'view-mode-button',
+      'sleep-button',
+      'radio-button',
+      'menu-button',
+    ]) {
+      final container = tester.widget<Container>(
+        find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(Container),
+        ),
+      );
+      final decoration = container.decoration! as BoxDecoration;
+      expect(decoration.color, tokens.surface, reason: '$key 的底色');
+      expect(
+        (decoration.border! as Border).top.color,
+        tokens.border,
+        reason: '$key 的描边',
+      );
+      // 素壳：不许再挂渐变（那正是「亮出一块」的来源）
+      expect(decoration.gradient, isNull, reason: '$key 不该有渐变底');
+    }
+  });
+
   headerTest('窄屏不渲染「模式切换」：简约模式与歌词页都没有', (tester) async {
     // 简约模式：点曲目区就能进歌词页，这颗按钮是重复的
     await pumpHeader(tester, 420, onSwitchView: () {});
@@ -222,6 +262,64 @@ void main() {
           .first,
     );
     expect(row.height, 54);
+  });
+
+  headerTest('Web 端没有「选择整个文件夹」：一次点击直选文件，不弹二级抽屉', (tester) async {
+    // Web（kIsWeb）→ showFolderImport 为 false：浏览器没有目录选择，
+    // 「添加音乐」直接接选文件，任何地方都不应再出现文件夹入口。
+    final calls = await pumpHeader(tester, 1200, showFolderImport: false);
+    await openMenu(tester);
+
+    expect(find.text('添加音乐'), findsOneWidget);
+    expect(find.text('选择整个文件夹'), findsNothing);
+    expect(find.textContaining('文件夹'), findsNothing);
+
+    await tester.tap(find.text('添加音乐'));
+    await tester.pumpAndSettle();
+
+    // 没有二级抽屉，抽屉收掉、回调直接打到选文件那一路。
+    expect(find.byType(AddDrawer), findsNothing);
+    expect(find.byType(DrawerMenu), findsNothing);
+    expect(calls.addFiles, 1);
+    expect(calls.addFolder, 0);
+  });
+
+  headerTest('Web 端的一级行不带二级箭头', (tester) async {
+    await pumpHeader(tester, 1200, showFolderImport: false);
+    await openMenu(tester);
+
+    // 二级入口的小箭头（6×6、转 45° 的方块）是 `_SubChevron` 的产物：
+    // 只剩「换肤」还该有箭头的场合之外，添加音乐这一行不该再有。
+    final row = find
+        .ancestor(of: find.text('添加音乐'), matching: find.byType(InkWell))
+        .first;
+    expect(
+      find.descendant(of: row, matching: find.byType(Transform)),
+      findsNothing,
+      reason: '点下去没有下一层，就不该画出「还有一层」的箭头',
+    );
+  });
+
+  headerTest('二级抽屉按开关裁掉文件夹那一行', (tester) async {
+    // 兜底：即使有调用点误开二级抽屉，Web 那一档也不该露出死钮。
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme().copyWith(
+          extensions: const [AppTokensData(tokens: AppTokens.dark)],
+        ),
+        home: Scaffold(
+          body: AddDrawer(
+            onAddFiles: () async {},
+            onAddFolder: () async {},
+            showFolderImport: false,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('选择音频文件'), findsOneWidget);
+    expect(find.text('选择整个文件夹'), findsNothing);
+    expect(find.text('从设备中多选音频文件'), findsOneWidget);
   });
 
   headerTest('清空是二次确认，不在菜单里直接执行', (tester) async {

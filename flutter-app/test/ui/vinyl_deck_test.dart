@@ -9,6 +9,8 @@
 //   completed.
 // 只在 `spinning: true` 时才走到那行（false 时 `&&` 短路），所以此前
 // cover_image_test.dart 里的空态用例一直没暴露；真实播放时才复现。
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_music/theme/app_theme.dart';
@@ -61,6 +63,13 @@ Transform? nearestTransform(WidgetTester tester, Finder node) {
   final ancestors = find.ancestor(of: node, matching: find.byType(Transform));
   if (ancestors.evaluate().isEmpty) return null;
   return tester.widget<Transform>(ancestors.first);
+}
+
+/// 从 [Transform] 的矩阵里取旋转角（弧度）：Matrix4.rotationZ 的 storage[0]=cos、
+/// storage[1]=sin（alignment 带来的平移只在 [12]/[13]，不影响这两个）。
+double rotationOf(Transform transform) {
+  final m = transform.transform.storage;
+  return math.atan2(m[1], m[0]);
 }
 
 void main() {
@@ -177,6 +186,47 @@ void main() {
         find.byKey(const Key('vinyl-label')),
       )!;
       expect(after.transform, isNot(before.transform));
+    });
+
+    testWidgets('换曲目旋转归零：新唱片从 0° 重新转起（暂停中切歌也归零）', (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(600, 600);
+
+      Widget deck({required bool spinning, required String trackId}) => wrap(
+        CoverDisc(
+          coverPath: '',
+          size: 200,
+          spinning: spinning,
+          fallbackArtist: '陈奕迅',
+          fallbackTitle: '十年',
+          spinResetKey: trackId,
+        ),
+      );
+      double angle() => rotationOf(
+        nearestTransform(tester, find.byKey(const Key('vinyl-label')))!,
+      );
+
+      // 第一张唱片转 4 秒（24s 一圈 → ~60°），角度不是 0。
+      await tester.pumpWidget(deck(spinning: true, trackId: 'track-a'));
+      await tester.pump(const Duration(seconds: 4));
+      final before = angle();
+      expect(before, greaterThan(0.5));
+
+      // 暂停：冻在当前角度（既有语义不变，不跳回 0°）。
+      await tester.pumpWidget(deck(spinning: false, trackId: 'track-a'));
+      await tester.pump();
+      expect(angle(), closeTo(before, 0.01));
+
+      // 暂停中切歌：相位置回 0°。
+      await tester.pumpWidget(deck(spinning: false, trackId: 'track-b'));
+      await tester.pump();
+      expect(angle(), closeTo(0, 1e-6));
+
+      // 新唱片按下播放：从 0° 重新转起（不是从上一张的角度接着转）。
+      await tester.pumpWidget(deck(spinning: true, trackId: 'track-b'));
+      await tester.pump(const Duration(seconds: 2));
+      expect(angle(), greaterThan(0.3));
     });
 
     testWidgets('歌词页形态（vinyl: false）：没有外圈，封面铺满', (tester) async {

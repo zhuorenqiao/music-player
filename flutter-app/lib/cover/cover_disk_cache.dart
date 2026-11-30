@@ -26,11 +26,11 @@
 //   网络错 / 非 200 / 超 8MB / 解码 / 写盘统统返回 null，调用方静默下沉到下一级
 //   兜底，绝不打扰。
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
 import '../core/app_prefs.dart';
+import '../core/platform_files.dart';
 import '../metadata/cover_image.dart';
 import 'cover_source.dart';
 
@@ -55,7 +55,8 @@ class CoverRecord {
   /// ok 时：落盘文件绝对路径（`$dataDirectory/covers-net/<sha1>.jpg`）。
   final String path;
 
-  /// ok 时：来源，恒为 'iTunes'。
+  /// ok 时：来源（'iTunes' / 'Netease'）。只作展示与诊断用，**不参与**落盘
+  /// 路径的计算 —— 同一个曲目换源重刷会覆盖同一个文件。
   final String source;
 
   bool get isOk => status == 'ok';
@@ -105,7 +106,11 @@ class CoverIndexCache {
   /// 按短字段名落盘；只收 ok / not-found，其它状态整笔丢弃。
   ///
   /// 条目形状（Global Constraints「缓存」节）：ok → `{'p': path, 'src':
-  /// 'iTunes', 'at': ms}`；miss → `{'miss': true, 'at': ms}`。
+  /// 来源名（'iTunes' / 'Netease'）, 'at': ms}`；miss → `{'miss': true, 'at': ms}`。
+  ///
+  /// **键只由曲目身份决定**（`曲名|歌手|时长` 归一后小写），不含来源、不含尺寸：
+  /// 换源重刷覆盖同一个文件，磁盘上不会留下两份同曲不同的图。尺寸也不进键 ——
+  /// 落盘只存 full 一档，小档靠显示层降采样（见 cover_sizes.dart 的约定）。
   Future<void> write(String key, CoverRecord record) async {
     final at = _now().millisecondsSinceEpoch;
     final Map<String, Object?> entry;
@@ -181,9 +186,10 @@ class CoverDiskStore {
   ///
   /// 命名与 [CoverImageWriter.write] 的规则一致：`<净化后的 id>.jpg`，路径
   /// 分隔符也用同一拼接方式，保证「写好的文件显示层找得到」。
-  String fileFor(String id) =>
-      '$directory${Platform.pathSeparator}${_stemOf(id)}'
-      '${CoverImageWriter.fileExtension}';
+  String fileFor(String id) => platformJoin(
+    directory,
+    '${_stemOf(id)}${CoverImageWriter.fileExtension}',
+  );
 
   /// 下载 [url] 的字节并落盘，返回绝对路径；下载 / 解码 / 写盘任何失败返回
   /// null。同一 id 重复写覆盖（缓存语义，CoverImageWriter.write 同款）。

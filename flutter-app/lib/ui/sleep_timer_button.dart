@@ -57,6 +57,66 @@ String sleepTimerReadout(int minutes) {
 /// 滑杆右端的上限读数（240 分钟 = 4 小时）。
 final String kSleepTimerMaxReadout = sleepTimerReadout(kSleepTimerMaxMinutes);
 
+/// 闹钟图标：viewBox 24、圆 r7.2（cy 13）+ 两段指针 + 两条「铃柄」，描边 1.8。
+///
+/// 与 React `SleepTimerIcon`（`SleepTimerButton.tsx`）逐字同规格：按钮、菜单行、
+/// 抽屉三处共用同一枚 —— Material 的 `Icons.alarm` 铃铛与指针形状都不一样，
+/// 17px 下能一眼看出是两套图标。
+class SleepTimerIcon extends StatelessWidget {
+  const SleepTimerIcon({super.key, this.size = 17, required this.color});
+
+  /// 图标边长（`.sleep-timer__icon` 17px；菜单行里也是 17）。
+  final double size;
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: _SleepTimerIconPainter(color),
+      ),
+    );
+  }
+}
+
+class _SleepTimerIconPainter extends CustomPainter {
+  const _SleepTimerIconPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8 * s
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final center = Offset(12 * s, 13 * s);
+    canvas.drawCircle(center, 7.2 * s, stroke);
+    // 指针：12,9.6 → 12,13 → 14.4,14.6
+    canvas.drawPath(
+      Path()
+        ..moveTo(12 * s, 9.6 * s)
+        ..lineTo(12 * s, 13 * s)
+        ..lineTo(14.4 * s, 14.6 * s),
+      stroke,
+    );
+    // 两条「铃柄」
+    canvas.drawLine(Offset(4.6 * s, 5.4 * s), Offset(7 * s, 7.8 * s), stroke);
+    canvas.drawLine(Offset(19.4 * s, 5.4 * s), Offset(17 * s, 7.8 * s), stroke);
+  }
+
+  @override
+  bool shouldRepaint(_SleepTimerIconPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
 /// 睡眠定时器按钮 + 弹出面板。
 class SleepTimerButton extends StatefulWidget {
   const SleepTimerButton({super.key, this.side = ToolPanelSide.above});
@@ -216,9 +276,8 @@ class _SleepTimerButtonState extends State<SleepTimerButton> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // 图标 17×17（`.sleep-timer__icon:2934-2938`），颜色 `--accent-light`。
-              Icon(
-                Icons.alarm_outlined,
+              // 图标 17×17（`.sleep-timer__icon`），颜色 `--accent-light`。
+              SleepTimerIcon(
                 size: 17,
                 color: ending ? tokens.dangerInk : tokens.accentLight,
               ),
@@ -241,7 +300,7 @@ class _SleepTimerButtonState extends State<SleepTimerButton> {
   }
 }
 
-/// 面板：滑杆选时长（1~240 分钟）+ 自定义分钟数 + 开始 / 重新计时。
+/// 面板壳（244px 浮层）：里面就是同一份 [SleepTimerForm]。
 class _SleepTimerPanel extends StatelessWidget {
   const _SleepTimerPanel({
     required this.minutes,
@@ -264,7 +323,6 @@ class _SleepTimerPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final timer = context.watch<SleepTimerState>();
     return GestureDetector(
       // 面板里的手势别冒泡到页面（滑切歌 / 点空白返回）
       onTap: () {},
@@ -284,123 +342,170 @@ class _SleepTimerPanel extends StatelessWidget {
           ),
           boxShadow: tokens.shadowCard,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (timer.running) ...[
-              Row(
-                children: [
-                  Text(
-                    '剩余 ${timer.remainingText}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: tokens.textDim,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  const Spacer(),
-                  _SmallButton(
-                    label: '取消定时',
-                    foreground: tokens.dangerInk,
-                    background: tokens.dangerSoft,
-                    border: tokens.dangerLine,
-                    onPressed: onCancel,
-                  ),
-                ],
+        child: SleepTimerForm(
+          minutes: minutes,
+          custom: custom,
+          onSlide: onSlide,
+          onCustomChanged: onCustomChanged,
+          onStart: onStart,
+          onCancel: onCancel,
+        ),
+      ),
+    );
+  }
+}
+
+/// 定时器表单：浮层与「更多」二级抽屉共用同一份（改一处两边一起变）。
+///
+/// 只管道具与读数，不带壳：浮层壳在 [_SleepTimerPanel] 里、抽屉壳在
+/// `sleep_timer_drawer.dart` 的卡里 —— 两边控件树同构，样式靠同一套规格。
+///
+/// [roomy] = true 是抽屉档：开始按钮撑满整行、40 高、12.5px 半粗（对译 React
+/// `.sleep-timer__card .sleep-timer__start`）；浮层档仍是一颗小按钮。
+class SleepTimerForm extends StatelessWidget {
+  const SleepTimerForm({
+    required this.minutes,
+    required this.custom,
+    required this.onSlide,
+    required this.onCustomChanged,
+    required this.onStart,
+    required this.onCancel,
+    this.roomy = false,
+    super.key,
+  });
+
+  final int minutes;
+  final String custom;
+
+  /// 滑杆位置（0~100）变化。
+  final ValueChanged<double> onSlide;
+  final ValueChanged<String> onCustomChanged;
+  final VoidCallback onStart;
+  final VoidCallback onCancel;
+
+  /// 抽屉档：开始按钮撑满整行（40 高）。
+  final bool roomy;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final timer = context.watch<SleepTimerState>();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (timer.running) ...[
+          Row(
+            children: [
+              Text(
+                '剩余 ${timer.remainingText}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: tokens.textDim,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-              const SizedBox(height: 10),
+              const Spacer(),
+              _SmallButton(
+                label: '取消定时',
+                foreground: tokens.dangerInk,
+                background: tokens.dangerSoft,
+                border: tokens.dangerLine,
+                onPressed: onCancel,
+              ),
             ],
-            // 滑杆：上面一行读当前时长，下面一根滑轨（刻度只在读数里体现）。
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  sleepTimerReadout(minutes),
-                  key: const Key('sleep-timer-readout'),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.text,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // 上限读数是右对齐的「次要信息」：面板窄（244）或系统字号调大时
-                // 先让它省略号收尾，绝不把读数挤出去（CSS 那边是 white-space: nowrap
-                // 让它顶出去，Flutter 的 Flex 溢出会直接报错）。
-                Expanded(
-                  child: Text(
-                    '$kSleepTimerMinMinutes 分钟 – $kSleepTimerMaxReadout',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(fontSize: 10, color: tokens.textFaint),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 18,
-              child: SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 4,
-                  activeTrackColor: tokens.accent,
-                  inactiveTrackColor: tokens.progressTrack,
-                  thumbColor: tokens.sliderThumb,
-                  overlayShape: SliderComponentShape.noOverlay,
-                  thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 6.5,
-                    disabledThumbRadius: 6.5,
-                  ),
-                  trackShape: const RectangularSliderTrackShape(),
-                  showValueIndicator: ShowValueIndicator.never,
-                ),
-                child: Slider(
-                  key: const Key('sleep-timer-slider'),
-                  value: positionForMinutes(minutes),
-                  min: 0,
-                  max: 100,
-                  divisions: 1000,
-                  label: sleepTimerReadout(minutes),
-                  onChanged: onSlide,
-                ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        // 滑杆：上面一行读当前时长，下面一根滑轨（刻度只在读数里体现）。
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              sleepTimerReadout(minutes),
+              key: const Key('sleep-timer-readout'),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: tokens.text,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Text(
-                  '自定义',
-                  style: TextStyle(fontSize: 11, color: tokens.textDim),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _CustomMinutesField(
-                    value: custom,
-                    onChanged: onCustomChanged,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '分钟',
-                  style: TextStyle(fontSize: 11, color: tokens.textDim),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            _SmallButton(
-              label: timer.running ? '重新计时' : '开始',
-              foreground: tokens.accentInk,
-              background: tokens.accent,
-              border: tokens.accent,
-              onPressed: onStart,
+            const SizedBox(width: 8),
+            // 上限读数是右对齐的「次要信息」：面板窄（244）或系统字号调大时
+            // 先让它省略号收尾，绝不把读数挤出去（CSS 那边是 white-space: nowrap
+            // 让它顶出去，Flutter 的 Flex 溢出会直接报错）。
+            Expanded(
+              child: Text(
+                '$kSleepTimerMinMinutes 分钟 – $kSleepTimerMaxReadout',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 10, color: tokens.textFaint),
+              ),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 18,
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4,
+              activeTrackColor: tokens.accent,
+              inactiveTrackColor: tokens.progressTrack,
+              thumbColor: tokens.sliderThumb,
+              overlayShape: SliderComponentShape.noOverlay,
+              thumbShape: const RoundSliderThumbShape(
+                enabledThumbRadius: 6.5,
+                disabledThumbRadius: 6.5,
+              ),
+              trackShape: const RectangularSliderTrackShape(),
+              showValueIndicator: ShowValueIndicator.never,
+            ),
+            child: Slider(
+              key: const Key('sleep-timer-slider'),
+              value: positionForMinutes(minutes),
+              min: 0,
+              max: 100,
+              divisions: 1000,
+              label: sleepTimerReadout(minutes),
+              onChanged: onSlide,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Text(
+              '自定义',
+              style: TextStyle(fontSize: 11, color: tokens.textDim),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _CustomMinutesField(
+                value: custom,
+                onChanged: onCustomChanged,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '分钟',
+              style: TextStyle(fontSize: 11, color: tokens.textDim),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        _SmallButton(
+          label: timer.running ? '重新计时' : '开始',
+          foreground: tokens.accentInk,
+          background: tokens.accent,
+          border: tokens.accent,
+          onPressed: onStart,
+          roomy: roomy,
+        ),
+      ],
     );
   }
 }
@@ -479,6 +584,7 @@ class _SmallButton extends StatelessWidget {
     required this.background,
     required this.border,
     required this.onPressed,
+    this.roomy = false,
   });
 
   final String label;
@@ -487,24 +593,35 @@ class _SmallButton extends StatelessWidget {
   final Color border;
   final VoidCallback onPressed;
 
+  /// 抽屉档：撑满整行、40 高、12.5px 半粗、10 圆角（React `.sleep-timer__card
+  /// .sleep-timer__start` 那一档）。
+  final bool roomy;
+
   @override
   Widget build(BuildContext context) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onPressed,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(roomy ? 10 : 8),
         child: Container(
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          constraints: roomy ? const BoxConstraints(minHeight: 40) : null,
+          padding: roomy
+              ? const EdgeInsets.symmetric(horizontal: 12)
+              : const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: background,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(roomy ? 10 : 8),
             border: Border.all(color: border),
           ),
           child: Text(
             label,
-            style: TextStyle(fontSize: 11.5, color: foreground),
+            style: TextStyle(
+              fontSize: roomy ? 12.5 : 11.5,
+              fontWeight: roomy ? FontWeight.w600 : null,
+              color: foreground,
+            ),
           ),
         ),
       ),

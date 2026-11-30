@@ -21,11 +21,10 @@
 //（track.dart:131）、导入回填判重（import_service.dart:311）与自愈谓词
 //（import_service.dart:593-611）都依赖「cover == 内嵌封面路径」不变量。
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart' show FileImage;
 
+import '../core/platform_files.dart';
 import '../cover/artist_image.dart';
 import '../cover/cover_disk_cache.dart';
 import '../cover/cover_source.dart';
@@ -319,11 +318,9 @@ class CoverState extends ChangeNotifier {
   /// 把某个封面文件从图片缓存里移除：重刷后路径通常不变（索引按查询键命名），
   /// 不踢缓存的话 `Image.file` 会继续拿旧解码结果。
   Future<void> _evictCoverImage(String path) async {
-    try {
-      await FileImage(File(path)).evict();
-    } catch (_) {
-      // 文件不存在 / 没有图片缓存时无所谓。
-    }
+    // 平台层知道「这个引用在桌面是文件、在 Web 是内存图片」：
+    // 桌面踢 FileImage 的解码缓存，Web 踢 MemoryImage 的。
+    await platformEvictImage(path);
   }
 
   /// 曲目被移出列表时清内存表（防泄漏；索引层是 LRU 淘汰，无需清理）。

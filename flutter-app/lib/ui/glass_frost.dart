@@ -6,12 +6,15 @@
 // ---- CSS 事实（app.css:430-507 / 4797-4873 / 1422-1449）----
 //   · `.player` / `.panel` / `.app__main` 自己画：卡面渐变（165deg / 170deg）、
 //     1px 描边、`--shadow-card`、`inset 0 1px 0 rgb(255 255 255 / frost*0.22)`、
-//     `backdrop-filter: blur(16px+frost*26px) saturate(100%+frost*65%)`。
+//     `backdrop-filter: blur(16px+frost*34px) saturate(100%+frost*20%)`。
 //   · `.glass-frost`（z-index:-2，元素里第一个子节点）：当前封面 `<img>`，
-//     `inset:-12% / 124%`、`filter: blur(44px) saturate(1.6) brightness(0.7)`、
-//     `opacity: frost*--frost-cover-opacity`。
-//   · `::before`（z-index:-1）：磨砂膜，`opacity: frost`，五层背景
-//     （150deg sheen / 160deg veil / 左上 bloom 椭圆 / 右下 tint 椭圆 / 160px 颗粒）。
+//     `inset:-16% / 132%`、`filter: blur(64px) saturate(1.06) brightness(0.68)`
+//     （浅色 saturate 1.12 / brightness 1.24）、`opacity: frost*--frost-cover-opacity`
+//     （深色 1.0、浅色 0.9，磨砂拉满时封面铺满整卡，只留一种色相）。
+//   · `::before`（z-index:-1）：磨砂膜，`opacity: frost`，四层背景
+//     （150deg sheen / 160deg veil / 左上 bloom 椭圆 / 右下 tint 椭圆）。
+//     2026-11-30 起去掉 160px 颗粒层：1 图素 1 象素的噪声在手机上约占 3 个物理像素，
+//     放大后就是「大颗粒、显脏」。干净磨砂靠模糊与雾面，不靠噪点。
 //   · 负 z-index 子节点画在**元素的背景之上、内容之下**，所以真实层序是：
 //         页面底色 → 卡面渐变 → 模糊封面色雾 → 磨砂膜 → 内容
 //
@@ -20,18 +23,46 @@
 //      最后画，把色雾与磨砂膜全压在下面：磨砂调得再高也只是一层几乎看不见的雾。
 //   2. 封面 `<img>` 只是 `Image.file` 原图，`blur(44px) saturate brightness`
 //      三个滤镜**一个都没接**（token 里有 `frostCoverBlur/Sat/Brightness` 但没人用）：
-//      玻璃后面是一张锐利照片在 50% 透明度下透出来，而不是 React 那种一片色雾。
+//      玻璃后面是一张锐利照片在半透明下透出来，而不是 React 那种一片色雾。
 //   3. 少了 `inset 0 1px 0` 顶部高光；渐变角度写成 135deg（CSS 是 165/170deg）。
 //   4. 颗粒用 8px 网格的稀疏白点，观感是「脏点」而不是胶片颗粒。
-import 'dart:io';
+//
+// ---- 2026-11-30（用户「透明和磨砂拉满，背景颗粒度很大、显得很脏」）----
+//   旧实现把 CSS 的 160px feTurbulence 灰纱做成 1 图素 = 1 逻辑像素的贴图，
+//   3x 屏上一颗颗粒就是 3 个物理像素；frost=1 时整层 100% 叠在背景上，
+//   于是整屏都是粗颗粒。现在颗粒层彻底删掉，磨砂只留「强模糊 + 轻雾面 + 柔高光」，
+//   背景是封面糊成的一片干净色雾，向酷狗那种干净底靠近。
+//
+// ---- 2026-11-28 再对一次（用户「磨砂背景还是有不同」）----
+//   拿 Edge 单独渲染 `.app__main` 那一套 CSS 量出来的事实：
+//   · 角度渐变（150/160/165deg）在 CSS 里的起止点是**按盒子投影算的**，
+//     落在盒子外面（例：165deg 在 1618×808 的卡上是 (799,-89)→(1110,1070)）。
+//     旧实现拿 `Alignment` 直接当端点，等于把渐变线压进盒子里：sheen 在左上
+//     被压亮、卡面渐变在右下偏暗，两头都不对。
+//
+// ---- 2026-11-28 第三次（用户「图2背景有音符轮廓，图1没有」）----
+//   `.glass-frost` 里那个 `<img>` 在 CSS 里**永远有 src**：没曲目时是
+//   `DEFAULT_COVER`（`assets/covers/cover-default.svg`，就是黑胶上那张
+//   「LOCAL TRACK」音符图），有曲目但四级兜底全空时是生成卡
+//   （covers.tsx:72-84）。img 铺到卡面的 132% 再 `blur(64px)`，空态那张方图
+//   被撑满整卡宽度、上下裁掉 —— React 截图里那个占半个卡面的巨大音符就是它。
+//   Flutter 的 `coverPath` 在这两种情况下都是 `''`（cover_state.dart:96-101），
+//   旧实现 `if (coverPath.isNotEmpty)` 直接把整层色雾跳过了，于是卡背后只剩
+//   一条平滑渐变。现在色雾不再依赖「有没有封面文件」，空态自己补默认封面 /
+//   生成卡当底图。
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../core/breakpoints.dart';
+import '../core/platform_files.dart';
+import '../cover/generated_cover.dart';
+import '../playback/track.dart';
+import '../state/player_state.dart';
 import '../theme/app_tokens.dart';
+import 'local_track_cover.dart';
 
 /// CSS 角度（0deg = 朝上，顺时针）→ Flutter 的渐变轴。
 ///
@@ -43,9 +74,37 @@ import '../theme/app_tokens.dart';
   final rad = degrees * math.pi / 180;
   final dx = math.sin(rad);
   final dy = -math.cos(rad);
-  return (
-    begin: Alignment(-dx, -dy),
-    end: Alignment(dx, dy),
+  return (begin: Alignment(-dx, -dy), end: Alignment(dx, dy));
+}
+
+/// CSS 角度渐变在一张 [size] 的盒子里**真正的**起止点。
+///
+/// `linear-gradient(<deg>, …)` 的渐变线过盒子中心、方向 `(sin θ, -cos θ)`，
+/// 长度是盒子在这条方向上的投影 `|w·sinθ| + |h·cosθ|`；起止点在线的两端，
+/// 通常落在盒子**外面**（165deg 在 1618×808 上就是 (799,-89)→(1110,1070)）。
+///
+/// [cssGradientAxis] 给的 `Alignment` 会被 Flutter 解到盒内（±1 = 盒子边），
+/// 等于把渐变线压短，斜角越大偏得越多：sheen 在左上被压亮、卡面渐变在右下
+/// 偏暗。要逐像素对齐 CSS，端点必须按盒子算。
+({Offset start, Offset end}) cssLinearGradientPoints(
+  Size size,
+  double degrees,
+) {
+  final rad = degrees * math.pi / 180;
+  final dx = math.sin(rad);
+  final dy = -math.cos(rad);
+  final length = size.width * dx.abs() + size.height * dy.abs();
+  final half = Offset(dx, dy) * (length / 2);
+  final center = Offset(size.width / 2, size.height / 2);
+  return (start: center - half, end: center + half);
+}
+
+/// 盒子坐标 → Flutter `Alignment`（允许超出 ±1：Flutter 会线性外推到盒外）。
+Alignment _alignmentOf(Offset point, Size size) {
+  if (size.width <= 0 || size.height <= 0) return Alignment.topLeft;
+  return Alignment(
+    point.dx / size.width * 2 - 1,
+    point.dy / size.height * 2 - 1,
   );
 }
 
@@ -123,17 +182,32 @@ class GlassFrostLayer extends StatelessWidget {
 
     final axis = cssGradientAxis(gradientDegrees);
     final face = hasFace
-        ? DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: axis.begin,
-                end: axis.end,
-                colors: [
-                  colorA!.withValues(alpha: colorA!.a * level),
-                  colorB!.withValues(alpha: colorB!.a * level),
-                ],
-              ),
-            ),
+        ? LayoutBuilder(
+            key: const Key('glass-face'),
+            builder: (context, constraints) {
+              // 端点要按盒子的实际尺寸算（CSS 的渐变线两端在盒外）；拿不到
+              // 有限约束时退回旧的 Alignment 口径。
+              final size = Size(constraints.maxWidth, constraints.maxHeight);
+              final points = size.width.isFinite && size.height.isFinite
+                  ? cssLinearGradientPoints(size, gradientDegrees)
+                  : null;
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: points == null
+                        ? axis.begin
+                        : _alignmentOf(points.start, size),
+                    end: points == null
+                        ? axis.end
+                        : _alignmentOf(points.end, size),
+                    colors: [
+                      colorA!.withValues(alpha: colorA!.a * level),
+                      colorB!.withValues(alpha: colorB!.a * level),
+                    ],
+                  ),
+                ),
+              );
+            },
           )
         : null;
 
@@ -150,7 +224,7 @@ class GlassFrostLayer extends StatelessWidget {
     // 黑胶和频谱自己那块小面积绘制。
     final decorations = Stack(
       children: [
-        // 1 · 背景模糊：`backdrop-filter: blur(16+frost*26) saturate(100%+frost*65%)`
+        // 1 · 背景模糊：`backdrop-filter: blur(16+frost*34) saturate(100%+frost*20%)`
         //     （app.css:453-458）。放在最底：它只能糊到卡片**后面**的页面底色。
         //     frost=0 时不挂（CSS 在 frost=0 时 blur 恒为 16px，但卡面本身
         //     84% 不透明，那 16px 在整屏平滑渐变上不可见；省一层全屏滤镜）。
@@ -158,10 +232,10 @@ class GlassFrostLayer extends StatelessWidget {
           Positioned.fill(
             child: BackdropFilter(
               filter: ui.ImageFilter.compose(
-                outer: ui.ColorFilter.saturation(1 + frost * 0.65),
+                outer: ui.ColorFilter.saturation(1 + frost * 0.20),
                 inner: ui.ImageFilter.blur(
-                  sigmaX: 16 + frost * 26,
-                  sigmaY: 16 + frost * 26,
+                  sigmaX: 16 + frost * 34,
+                  sigmaY: 16 + frost * 34,
                 ),
               ),
               child: const SizedBox.expand(),
@@ -170,8 +244,12 @@ class GlassFrostLayer extends StatelessWidget {
         // 2 · 卡面渐变（alpha 跟「透明」滑杆）
         if (face != null) Positioned.fill(child: face),
         // 3 · 玻璃后封面雾（`.glass-frost`，z-index -2）
-        if (frost > 0 && coverPath.isNotEmpty)
+        //
+        // 不再用 `coverPath.isNotEmpty` 当开关：CSS 的 `<img>` 在空态也有 src
+        // （DEFAULT_COVER / 生成卡），只是 Flutter 这边拿不到文件路径而已。
+        if (frost > 0)
           Positioned.fill(
+            key: const Key('glass-cover-fog'),
             child: Opacity(
               opacity: (frost * tokens.frostCoverOpacity).clamp(0.0, 1.0),
               child: _CoverFog(path: coverPath, tokens: tokens),
@@ -238,7 +316,9 @@ class GlassFrostLayer extends StatelessWidget {
       children: [
         Positioned.fill(
           child: RepaintBoundary(
-            child: CustomPaint(painter: _OutsideShadowPainter(shadows: shadow!, radius: radius)),
+            child: CustomPaint(
+              painter: _OutsideShadowPainter(shadows: shadow!, radius: radius),
+            ),
           ),
         ),
         surface,
@@ -295,10 +375,17 @@ class _OutsideShadowPainter extends CustomPainter {
 
 /// `.glass-frost img`：当前封面 → 一片色雾。
 ///
-/// CSS 是 `<img>` 铺到 124%（inset -12%）再套 `blur(44px) saturate(1.6)
-/// brightness(0.7)`。这里同样 1.24 倍外扩，模糊 + 饱和/亮度矩阵走
+/// CSS 是 `<img>` 铺到 132%（inset -16%）再套 `blur(64px) saturate(1.06)
+/// brightness(0.68)`。这里同样 1.32 倍外扩，模糊 + 饱和/亮度矩阵走
 /// `ImageFiltered`（先模糊、后调色，与 CSS 滤镜顺序一致）。解码按 256px 宽
-/// 预缩：44px 的高斯模糊本来就把细节抹平了，省掉一次大图解码。
+/// 预缩：64px 的高斯模糊本来就把细节抹平了，省掉一次大图解码。
+///
+/// 没有封面文件时退回 React 的兜底链（covers.tsx:72-84）：
+///   · 当前没有曲目 → `DEFAULT_COVER`（黑胶上那张「LOCAL TRACK」音符图）；
+///   · 有曲目但内嵌 / 在线匹配 / 写真三级都空 → 生成卡（`GeneratedCoverPainter`，
+///     与碟面、灯箱用的是同一份派生量）。
+/// 两者都是方图套 `object-fit: cover` 铺到 132%：空态那张音符会被撑到整卡
+/// 宽度、上下裁掉 —— 正是 React 截图里那个巨大音符轮廓的来源。
 class _CoverFog extends StatelessWidget {
   const _CoverFog({required this.path, required this.tokens});
 
@@ -307,34 +394,77 @@ class _CoverFog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 只在「没有封面文件」时才需要知道当前曲目（决定用默认封面还是生成卡）；
+    // 空态用 nullable 泛型取：测试里没有 Provider 时返回 null，不抛。
+    final track = context.watch<PlayerState?>()?.current;
+    // 图源走平台层（桌面 FileImage / Web MemoryImage）；拿不到就走兜底图。
+    final provider = path.isNotEmpty && platformExistsSync(path)
+        ? platformImageProvider(path)
+        : null;
+
+    final Widget artwork;
+    if (provider != null) {
+      artwork = Image(
+        image: ResizeImage(provider, width: 256),
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.low,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stack) => _FallbackCoverArt(track),
+      );
+    } else {
+      artwork = _FallbackCoverArt(track);
+    }
+
     return RepaintBoundary(
       child: ImageFiltered(
         imageFilter: ui.ImageFilter.compose(
           outer: ui.ColorFilter.matrix(
-            saturateBrightnessMatrix(tokens.frostCoverSat, tokens.frostCoverBrightness),
+            saturateBrightnessMatrix(
+              tokens.frostCoverSat,
+              tokens.frostCoverBrightness,
+            ),
           ),
           inner: ui.ImageFilter.blur(
             sigmaX: tokens.frostCoverBlur,
             sigmaY: tokens.frostCoverBlur,
           ),
         ),
-        child: Transform.scale(
-          scale: 1.24,
-          child: Image.file(
-            File(path),
-            fit: BoxFit.cover,
-            filterQuality: FilterQuality.low,
-            cacheWidth: 256,
-            gaplessPlayback: true,
-            errorBuilder: (context, error, stack) => const SizedBox.shrink(),
-          ),
-        ),
+        child: Transform.scale(scale: 1.32, child: artwork),
       ),
     );
   }
 }
 
-/// 磨砂膜 painter：`::before` 的五层背景，逐条对译 app.css:473-479。
+/// 无封面文件时的底图：方图按 `object-fit: cover` 铺满外扩后的 ≥ 卡面。
+///
+/// CSS 里 `<img>` 是「方图 + object-fit: cover」，所以在宽卡上会按**宽**放大、
+/// 上下裁掉；`FittedBox(fit: BoxFit.cover)` 逐字等价（`LocalTrackCoverPainter`
+/// 自己按短边铺、多出的一侧居中，只在正方盒里等价，不能直接当 cover 用）。
+class _FallbackCoverArt extends StatelessWidget {
+  const _FallbackCoverArt(this.track);
+
+  /// null = 还没有曲目 → 默认封面；非 null = 生成卡。
+  final Track? track;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = this.track;
+    final painter = track == null
+        ? const LocalTrackCoverPainter()
+        : GeneratedCoverPainter(generatedCoverSpec(track.artist, track.title));
+    return FittedBox(
+      // 600 是生成卡的设计边长、400 是默认封面；方盒只当「可缩放的原图」，
+      // 具体比例由 FittedBox 决定，两者都清晰（矢量画）。
+      fit: BoxFit.cover,
+      child: SizedBox.square(
+        dimension: 600,
+        child: CustomPaint(painter: painter, isComplex: true),
+      ),
+    );
+  }
+}
+
+/// 磨砂膜 painter：`::before` 的四层背景，逐条对译 app.css。
 class _FrostMembranePainter extends CustomPainter {
   _FrostMembranePainter({required this.tokens});
 
@@ -343,40 +473,10 @@ class _FrostMembranePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    // 1) sheen：`linear-gradient(150deg, sheen-a, sheen-b 58%, transparent)`
-    final sheenAxis = cssGradientAxis(150);
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          _point(size, sheenAxis.begin),
-          _point(size, sheenAxis.end),
-          [tokens.frostSheenA, tokens.frostSheenB, tokens.frostSheenA.withValues(alpha: 0)],
-          [0, 0.58, 1],
-        ),
-    );
-    // 2) veil：`linear-gradient(160deg, veil-a, veil-b)`
-    final veilAxis = cssGradientAxis(160);
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = ui.Gradient.linear(
-          _point(size, veilAxis.begin),
-          _point(size, veilAxis.end),
-          [tokens.frostVeilA, tokens.frostVeilB],
-        ),
-    );
-    // 3) bloom：`radial-gradient(120% 90% at 16% 0%, bloom, transparent 62%)`
-    _ellipseRadial(
-      canvas,
-      size,
-      center: Offset(size.width * 0.16, 0),
-      rx: size.width * 1.2,
-      ry: size.height * 0.9,
-      color: tokens.frostBloom,
-      stop: 0.62,
-    );
-    // 4) tint：`radial-gradient(90% 80% at 100% 100%, tint, transparent 64%)`
+    // CSS 的 `background-image` 第一层在最上面，所以这里**倒着画**：
+    // tint（最底）→ bloom → veil → sheen（最上）。
+    // 旧实现按 CSS 书写顺序画，sheen 反而沉到最底，被 veil 压暗。
+    // 1) tint：`radial-gradient(90% 80% at 100% 100%, tint, transparent 64%)`
     _ellipseRadial(
       canvas,
       size,
@@ -386,9 +486,42 @@ class _FrostMembranePainter extends CustomPainter {
       color: tokens.frostTint,
       stop: 0.64,
     );
-    // 5) 颗粒：CSS 是 160px 平铺的 feTurbulence 灰度噪点（两层 0.5 不透明度）。
-    //    这里用确定性的明/暗点成对铺满（网格 4px），比旧版 8px 稀疏白点更像胶片颗粒。
-    _paintGrain(canvas, size);
+    // 2) bloom：`radial-gradient(120% 90% at 16% 0%, bloom, transparent 62%)`
+    _ellipseRadial(
+      canvas,
+      size,
+      center: Offset(size.width * 0.16, 0),
+      rx: size.width * 1.2,
+      ry: size.height * 0.9,
+      color: tokens.frostBloom,
+      stop: 0.62,
+    );
+    // 3) veil：`linear-gradient(160deg, veil-a, veil-b)`
+    final veil = cssLinearGradientPoints(size, 160);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.linear(veil.start, veil.end, [
+          tokens.frostVeilA,
+          tokens.frostVeilB,
+        ]),
+    );
+    // 4) sheen：`linear-gradient(150deg, sheen-a, sheen-b 58%, transparent)`
+    final sheen = cssLinearGradientPoints(size, 150);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          sheen.start,
+          sheen.end,
+          [
+            tokens.frostSheenA,
+            tokens.frostSheenB,
+            tokens.frostSheenA.withValues(alpha: 0),
+          ],
+          [0, 0.58, 1],
+        ),
+    );
   }
 
   /// CSS 的 `at 16% 0%` 之类是**椭圆**径向：Flutter 的 radial 只有圆，所以
@@ -415,54 +548,17 @@ class _FrostMembranePainter extends CustomPainter {
       );
     // 压扁后的坐标系里铺一张足够大的矩形；shader 默认 clamp，超出即全透明。
     canvas.drawRect(
-      Rect.fromCenter(center: Offset.zero, width: size.width * 3, height: size.height * 3 * (rx / ry)),
+      Rect.fromCenter(
+        center: Offset.zero,
+        width: size.width * 3,
+        height: size.height * 3 * (rx / ry),
+      ),
       paint,
     );
     canvas.restore();
   }
 
-  void _paintGrain(Canvas canvas, Size size) {
-    final light = <double>[];
-    final dark = <double>[];
-    const cell = 4.0;
-    for (var y = 0.0; y < size.height; y += cell) {
-      for (var x = 0.0; x < size.width; x += cell) {
-        // 确定性伪随机（同一坐标恒同一结果）：线性同余，不引第三方随机源。
-        final h = (x.toInt() * 73856093) ^ (y.toInt() * 19349663);
-        final v = (h.abs() % 1000) / 1000.0;
-        if (v > 0.55) continue; // 45% 的格子留空，避免糊成一层灰纱
-        final px = x + ((h >> 3) % 100) / 100 * cell;
-        final py = y + ((h >> 9) % 100) / 100 * cell;
-        (v < 0.275 ? light : dark).addAll([px, py]);
-      }
-    }
-    if (light.isNotEmpty) {
-      canvas.drawRawPoints(
-        ui.PointMode.points,
-        Float32List.fromList(light),
-        Paint()
-          ..color = const Color(0x18FFFFFF)
-          ..strokeWidth = 1.1
-          ..strokeCap = ui.StrokeCap.round,
-      );
-    }
-    if (dark.isNotEmpty) {
-      canvas.drawRawPoints(
-        ui.PointMode.points,
-        Float32List.fromList(dark),
-        Paint()
-          ..color = const Color(0x10000000)
-          ..strokeWidth = 1.1
-          ..strokeCap = ui.StrokeCap.round,
-      );
-    }
-  }
-
-  Offset _point(Size size, Alignment a) => Offset(
-    (a.x + 1) / 2 * size.width,
-    (a.y + 1) / 2 * size.height,
-  );
-
   @override
-  bool shouldRepaint(_FrostMembranePainter oldDelegate) => oldDelegate.tokens != tokens;
+  bool shouldRepaint(_FrostMembranePainter oldDelegate) =>
+      oldDelegate.tokens != tokens;
 }

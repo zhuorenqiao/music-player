@@ -20,6 +20,7 @@
 //   double.round() 与 JS Math.round 在正数上同规则（.5 向上），此处恒正无需特判；
 // * key 是整串 toLowerCase，不只 lower 歌手或曲名。
 import '../core/name_split.dart';
+import 'netease_match.dart';
 
 /// 开头音轨号：`01. ` / `01 - ` / `[01]. ` / `(01)_`（lyrics-source.js:98）。
 final RegExp _trackNo = RegExp(r'^\s*[[(]?\d{1,3}[)\]]?\s*[.\-、_]\s*');
@@ -109,6 +110,14 @@ LyricsQuery normalizeQuery({
       trackName = cleanTitle(split.title);
     } else {
       artistName = '';
+    }
+  } else {
+    /// 曲名里写着歌手的（`刀馬旦 - 李玟`）先把歌手剥掉。
+    /// 以前直接拿整串去搜，LRCLIB 的 `track_name` 逐字匹配一条都对不上；
+    /// 剥完仍是原名（歌手不在曲名里）就原样返回，不影响正常标签。
+    final stripped = stripEmbeddedArtist(trackName, artistName);
+    if (stripped.isNotEmpty && stripped != trackName) {
+      trackName = cleanTitle(stripped);
     }
   }
 

@@ -12,7 +12,8 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { matchCover } from '../lib/cover-source.js';
+import { COVER_PREFETCH_DELAY, matchCover } from '../lib/cover-source.js';
+import { coverSizeFor, coverUrlAt } from '../lib/cover-sizes.js';
 import { matchArtistImage, normalizeArtistKey } from '../lib/artist-image.js';
 import { generatedCoverUrl } from '../lib/generated-cover.js';
 import { DEFAULT_COVER } from '../lib/demo-data.js';
@@ -49,8 +50,26 @@ export function needsCoverMatch(track: Track | null): boolean {
 /** 封面显示层只关心这三个字段，所以曲目和最近播放记录都能进来。 */
 export type CoverSource = Pick<Track, 'cover' | 'artist' | 'title'>;
 
-/** 当前该显示的封面地址。 */
-export function coverForDisplay(track: CoverSource | null): string {
+/**
+ * 当前该显示的封面地址。
+ *
+ * [size] 是**取图档位**（见 cover-sizes.js），不是显示尺寸：列表行传 card、
+ * 卡片传 card、主封面省略（=full）。传了也只对「吃了尺寸参数的源」生效 ——
+ * 本地落盘地址、生成卡 data URL、默认封面都会被 coverUrlAt 原样返回。
+ *
+ * 省略 [size] 时走 `coverSizeFor('full')`：正常画质是 600，弱网 / 省流量
+ * （`navigator.connection.saveData` 或 2G/3G）自动封顶到 320，与 Flutter 侧
+ * `matchCover(saver: true)` 的落盘档位同一口径。
+ * @param track 曲目（或最近播放记录）
+ * @param size 取图边长，省略时按场景 + 网络状况决定
+ * @returns 封面 src
+ */
+export function coverForDisplay(track: CoverSource | null, size?: number): string {
+  return coverUrlAt(coverRawForDisplay(track), size ?? coverSizeFor('full'));
+}
+
+/** 四级兜底挑出「原始」地址，不套尺寸（尺寸统一在 [coverForDisplay] 收口）。 */
+function coverRawForDisplay(track: CoverSource | null): string {
   if (!track) {
     return DEFAULT_COVER;
   }
@@ -178,14 +197,25 @@ export function useCover(track: Track | null): string {
   return display;
 }
 
-/** 后台预取一批曲目的封面（导入后用，切过去时图已经就位）。 */
-export async function prefetchCovers(tracks: Track[]): Promise<void> {
+/**
+ * 后台预取一批曲目的封面（导入后用，切过去时图已经就位）。
+ *
+ * @param tracks 曲目
+ * @param options.refresh 强制重查（连服务端 meta 缓存也不信）。对应 Flutter 侧
+ *   `refreshAllCovers` 的 `useCache:false`，但 React 还得再绕服务端那一层，
+ *   所以必须把 refresh 一起传下去。
+ * @param options.source 只跑指定源（换图时用，回落原来那家等于白点）。
+ */
+export async function prefetchCovers(
+  tracks: Track[],
+  { refresh = false, source }: { refresh?: boolean; source?: 'itunes' | 'netease' } = {},
+): Promise<void> {
   for (const track of tracks) {
-    if (!needsCoverMatch(track)) {
+    if (!refresh && !needsCoverMatch(track)) {
       continue;
     }
     // 交给显示层同一条链路，避免两套逻辑分叉
-    void matchCover(track).then((result: { status: string; url?: string }) => {
+    void matchCover(track, { refresh, source }).then((result: { status: string; url?: string }) => {
       if (result.status === 'ok' && result.url) {
         track.cover = result.url;
         // 预取命中同样要落库：否则重启后这批图又变回生成卡
@@ -195,6 +225,6 @@ export async function prefetchCovers(tracks: Track[]): Promise<void> {
         notifyPhotoArrived();
       }
     }).catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, COVER_PREFETCH_DELAY));
   }
 }

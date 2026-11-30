@@ -17,11 +17,11 @@
 //   key 是 `sha1("|<trackName>|<duration>")`，会多写一条垃圾条目 —— 那是原版行为，
 //   不要「顺手修好」，否则对调命中语义与缓存命中率都对不上。
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
 import '../core/app_prefs.dart';
+import '../core/platform_files.dart';
 
 /// 条目存活时长（毫秒）：命中 30 天、未命中 3 天（lyrics-source.js:27-28、
 /// music-api.ts:46-47，两层同值）。
@@ -194,16 +194,20 @@ class LyricsDiskCache {
   /// 读一条：`allowStale` 跳过 TTL 检查，供上游失败时回退过期缓存。
   Future<LyricsRecord?> read(String key, {bool allowStale = false}) async {
     try {
-      final file = File('$directory/$key.json');
-      final decoded = jsonDecode(await file.readAsString());
+      final ref = platformJoin(directory, '$key.json');
+      final bytes = await platformReadBytes(ref);
+      if (bytes == null) return null;
+      final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: true));
       if (decoded is! Map<String, Object?>) return null;
       final record = _recordFromDiskJson(decoded);
       if (!allowStale) {
-        final stat = await file.stat();
+        final modified = await platformModifiedMs(ref);
         final ttl = record.isOk ? _ttlHitMs : _ttlMissMs;
-        final ageMs =
-            _now().millisecondsSinceEpoch -
-            stat.modified.millisecondsSinceEpoch;
+        // 拿不到写入时刻（资源刚预热进来 / 桌面 stat 失败）按「刚写下」算：
+        // 缓存是 best effort，宁可多用一次也不该让整批缓存一启动就过期。
+        final ageMs = modified == null
+            ? 0
+            : _now().millisecondsSinceEpoch - modified;
         if (ageMs > ttl) return null;
       }
       return record;
@@ -216,9 +220,11 @@ class LyricsDiskCache {
     // 错误结果不写缓存（两层同一条规矩）。
     if (!record.isOk && record.status != 'not-found') return;
     try {
-      await Directory(directory).create(recursive: true);
-      await File('$directory/$key.json')
-          .writeAsString(jsonEncode(record.toJson()));
+      await platformWriteBytes(
+        directory,
+        '$key.json',
+        utf8.encode(jsonEncode(record.toJson())),
+      );
     } catch (_) {
       // 缓存写失败不影响本次响应（music-api.ts:196-202）
     }

@@ -23,12 +23,12 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../core/platform_files.dart';
 import '../metadata/audio_tags.dart';
 import '../metadata/byte_reader.dart';
 import '../metadata/cover_image.dart';
@@ -240,7 +240,8 @@ class ImportService {
     final enrichTasks = <Future<bool>>[];
     for (final path in partition.accepted) {
       final id = localIdFor(path);
-      final isNew = playlist.byId(id) == null;
+      final existing = playlist.byId(id);
+      final isNew = existing == null;
       if (isNew) {
         final inserted = playlist.addAt(_buildTrack(path, id));
         if (inserted == null) continue; // 理论上不会：字段都是这里给的
@@ -248,6 +249,20 @@ class ImportService {
         // 入列即可播；元数据不阻塞（见文件头第 1 条）。任务现在就开跑，
         // 但整批的完成信号交出去，由调用方落那第二次库。
         enrichTasks.add(_enrichQuiet(inserted));
+      } else if (platformIsWeb) {
+        // Web 的音频字节在导入时已落 IndexedDB（刷新后可懒读重建 Blob URL）。
+        // 但老版本网页导入的曲目没有落库，或那次落库被配额顶掉了 —— 用户手上
+        // 正好有这次选择的字节（pick 阶段已登记进内存），重登记一次：
+        // 音频库补上字节、Blob URL 重新建出来，之前那一轮的「损坏」角标也摘掉。
+        final bytes = platformBytesSync(path);
+        if (bytes != null && bytes.isNotEmpty) {
+          await platformRegisterAudio(
+            ref: path,
+            bytes: bytes,
+            mime: _mimeFor(existing.handle.displayName),
+          );
+          existing.broken = false;
+        }
       }
       // 同一文件第二次导入：不重建、不改顺序，但仍然把 id 交回去。
       if (seen.add(id)) idsInCall.add(id);
@@ -326,7 +341,7 @@ class ImportService {
     // null 的含义按 [_prefetchHead] 自己的注释就是「文件不存在 / 打不开 /
     // SAF URI 用不了 dart:io」，不是「标签为空」——所以这里如实报「没打开」。
     if (head == null) return false;
-    final source = ByteSource.fromFile(path, prefetched: head);
+    final source = ByteSource.fromRef(path, prefetched: head);
     final tags = await readAudioTags(source, fileName: live.handle.displayName);
     // 打开了、也确实什么标签都没有：这是**结论**，同样报「打开了」。
     if (!tags.hasAnyText && !tags.hasPicture) return true;
@@ -580,8 +595,33 @@ class ImportService {
       artist: split.artist,
       duration: double.nan,
       isLocal: true,
-      handle: FilePathHandle(path),
+      handle: platformIsWeb
+          ? WebFileHandle(path, displayName, mime: _mimeFor(displayName))
+          : FilePathHandle(path),
     );
+  }
+
+  /// 扩展名 → Blob 的 MIME。浏览器按它挑解码路径，认不出就退回音频默认值
+  /// （扩展名白名单已经挡过一遍，这里不会拿到视频 / 图片）。
+  String _mimeFor(String displayName) {
+    switch (extensionOf(displayName)) {
+      case 'mp3':
+        return 'audio/mpeg';
+      case 'flac':
+        return 'audio/flac';
+      case 'wav':
+        return 'audio/wav';
+      case 'm4a':
+      case 'mp4':
+        return 'audio/mp4';
+      case 'aac':
+        return 'audio/aac';
+      case 'ogg':
+      case 'opus':
+        return 'audio/ogg';
+      default:
+        return 'audio/mpeg';
+    }
   }
 
   /// 来源字符串 → 展示用文件名。测试用的入口，规则见 [displayNameForSource]。
@@ -592,23 +632,9 @@ class ImportService {
   ///
   /// 文件不存在 / 打不开（含 Android 的 `content://`）返回 null ——
   /// 调用方据此跳过回填，而不是把它当成「标签为空」。
-  Future<Uint8List?> _prefetchHead(String path) async {
-    RandomAccessFile? handle;
-    try {
-      handle = await File(path).open();
-      final size = await handle.length();
-      final take = size < _headProbeBytes ? size : _headProbeBytes;
-      return await handle.read(take);
-    } catch (_) {
-      return null;
-    } finally {
-      try {
-        await handle?.close();
-      } catch (_) {
-        // 关闭失败不影响已经读到的字节。
-      }
-    }
-  }
+  /// Web 上来源是内存里的音频字节（导入时已登记），这一读不解码、零拷贝。
+  Future<Uint8List?> _prefetchHead(String path) =>
+      platformReadBytes(path, maxBytes: _headProbeBytes);
 
   /// 后台任务：不 await、出错也不许冒泡。
   ///

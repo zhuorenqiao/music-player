@@ -7,7 +7,7 @@
  *
  *   GET /api/lyrics?track_name&artist_name&duration   → LRCLIB → 汽水 → 酷狗 → 网易云
  *   GET /api/translate?track_name&artist_name&duration → 网易云中文译文库（人工翻译）
- *   GET /api/cover?title&artist&duration              → iTunes Search + 图片落盘
+ *   GET /api/cover?title&artist&duration              → iTunes Search → 网易云 → 图片落盘
  *   GET /api/cover/img?id=<40hex>                     → 已缓存的封面字节
  *   GET /api/artist-image?name                        → 维基百科条目配图
  *   GET /api/artist-image/img?id=<40hex>              → 已缓存的配图字节
@@ -25,13 +25,19 @@ import { join, resolve } from 'node:path';
 import type { ViteDevServer } from 'vite';
 import type { ServerResponse } from 'node:http';
 import { toSimplified } from '../lib/chinese';
+import { COVER_SIZES, coverUrlAt } from '../lib/cover-sizes';
 import {
+  artistHitText,
   candidateKeyword,
+  isChineseTrack,
+  lyricsCandidates,
   looksSynced,
   neteaseCandidates,
+  normText,
   parseNetEaseSongs,
   pickNetEaseSong,
   stripLeadingCredits,
+  titleAliases,
   type NetEaseSong,
 } from '../lib/netease-match';
 import { fetchKugouLyrics, fetchQishuiLyrics } from './lyrics-providers';
@@ -41,10 +47,11 @@ import { fetchKugouLyrics, fetchQishuiLyrics } from './lyrics-providers';
 /** 缓存根目录；想用绝对路径就设环境变量 MUSIC_CACHE_ROOT。 */
 const CACHE_ROOT = resolve(process.env.MUSIC_CACHE_ROOT ?? '.cache');
 /**
- * 2026-11-23 起 LRCLIB 是第一优先（链路：LRCLIB → 汽水 → 酷狗 → 网易云），
- * 换目录 = 换缓存纪元，旧 lyrics-v3/v2/v1 原样留在原地当孤儿（不再读、不再写）。
+ * 2026-11-26 起中文歌把酷狗、汽水排到最前（链路：中文歌 酷狗 → 汽水 → LRCLIB → 网易云），
+ * 换目录 = 换缓存纪元，旧 lyrics-v5/v4/v3/v2/v1 原样留在原地当孤儿（不再读、不再写）。
+ * v6 让旧顺序下缓存的「未找到」和旧来源结果作废，避免挡住新的中文优先链路。
  */
-const LYRICS_DIR = join(CACHE_ROOT, 'lyrics-v4');
+const LYRICS_DIR = join(CACHE_ROOT, 'lyrics-v6');
 const TRANSLATE_DIR = join(CACHE_ROOT, 'translate');
 const COVER_META_DIR = join(CACHE_ROOT, 'covers', 'meta');
 const COVER_IMG_DIR = join(CACHE_ROOT, 'covers', 'img');
@@ -55,6 +62,8 @@ const LYRICS_UPSTREAM = 'https://lrclib.net/api';
 /** 中文译文：网易云的 tlyric 是人工翻译且带时间轴，本机实测 0.2s 可达、免密钥。 */
 const NETEASE_SEARCH = 'https://music.163.com/api/search/get';
 const NETEASE_LYRIC = 'https://music.163.com/api/song/lyric';
+/** 歌曲详情：封面链路靠它拿 `album.picUrl`（搜索响应只有 picId，见 fetchNeteaseSongPicture）。 */
+const NETEASE_SONG_DETAIL = 'https://music.163.com/api/song/detail';
 const ITUNES_SEARCH = 'https://itunes.apple.com/search';
 
 /** 命中留 30 天；「没找到」只留 3 天（曲库随时可能补录）。 */
@@ -264,14 +273,22 @@ function toLyricsResult(record: LyricsRecord | null | undefined): LyricsResult {
   };
 }
 
-/** 从搜索结果里挑最合适的一条：优先有时间轴，其次标题/歌手/时长接近。 */
+/**
+ * 从搜索结果里挑最合适的一条：优先有时间轴，其次标题/歌手/时长接近。
+ *
+ * 标题除了整串全等，还认「曲名内嵌歌手」拆出来的片段（`刀馬旦 - 李玟` → `刀馬旦`）：
+ * LRCLIB 的曲库只会存 `刀馬旦`，不会把歌手写进 trackName。片段命中给 24 分
+ * （低于整串 30），且仍靠歌手 / 时长兜底，不会把同名翻唱捞上来。
+ */
 function pickBestLyrics(items: unknown, trackName: string, artistName: string, duration: string): LyricsRecord | null {
   if (!Array.isArray(items) || items.length === 0) {
     return null;
   }
-  // 曲名/歌手折到简体再比：上游候选可能写成繁体，逐字比会白丢分
-  const wantTitle = toSimplified(trackName).toLowerCase();
-  const wantArtist = toSimplified(artistName).toLowerCase();
+  // 曲名/歌手折到简体（再去空白标点）再比：上游候选可能写成繁体，逐字比会白丢分
+  const aliases = titleAliases(trackName).map((alias) => normText(alias));
+  const wantTitle = aliases[0] ?? '';
+  const parts = aliases.slice(1).filter((alias) => alias.length >= 2);
+  const wantArtist = normText(artistName);
   const wantDuration = Number(duration) > 0 ? Number(duration) : 0;
 
   let best: LyricsRecord | null = null;
@@ -280,12 +297,18 @@ function pickBestLyrics(items: unknown, trackName: string, artistName: string, d
     const item = raw as LyricsRecord;
     let score = 0;
     if ((item.syncedLyrics ?? '').trim()) score += 50;
-    const name = toSimplified(item.trackName ?? item.name ?? '').toLowerCase();
-    if (name && name === wantTitle) score += 30;
-    else if (name && (name.includes(wantTitle) || wantTitle.includes(name))) score += 12;
-    const artist = toSimplified(item.artistName ?? '').toLowerCase();
+    const rawName = item.trackName ?? item.name ?? '';
+    const name = normText(rawName);
+    if (!name) {
+      continue;
+    }
+    if (name === wantTitle) score += 30;
+    else if (parts.some((part) => name === part)) score += 24;
+    else if (wantTitle && (name.includes(wantTitle) || wantTitle.includes(name))) score += 12;
+    const artist = normText(item.artistName ?? '');
     if (wantArtist && artist === wantArtist) score += 25;
-    else if (wantArtist && artist.includes(wantArtist)) score += 10;
+    else if (wantArtist && artistHitText(item.artistName, wantArtist)) score += 18;
+    else if (wantArtist && artist && artist.includes(wantArtist)) score += 10;
     const itemDuration = Number(item.duration);
     if (wantDuration > 0 && Number.isFinite(itemDuration)) {
       const diff = Math.abs(itemDuration - wantDuration);
@@ -302,17 +325,24 @@ function pickBestLyrics(items: unknown, trackName: string, artistName: string, d
 }
 
 /**
- * （歌名, 歌手）候选。
+ * LRCLIB 的（歌名, 歌手）候选。
  *
  * 文件名既可能是「歌手 - 歌名」也可能是「歌名 - 歌手」，前端拆反时查询参数就是反的、
- * 永远查不到 —— 对调再试一次几乎零成本，命中后两个 key 都写缓存。
+ * 永远查不到；曲名本身写着「歌名 - 歌手」时，整串更是查不到。
+ * 候选表与网易云共用一套（netease-match.ts 的 lyricsCandidates），
+ * **不再只试原方向 + 对调**：那正是「刀馬旦 - 李玟」在 LRCLIB 一条都查不到的根因。
+ * 只取前 4 条，避免下载站的标签把请求数放大。
  */
 function lyricsPairs(trackName: string, artistName: string): Array<[string, string]> {
-  const pairs: Array<[string, string]> = [[trackName, artistName]];
-  if (artistName && artistName !== trackName) {
-    pairs.push([artistName, trackName]);
-  }
-  return pairs;
+  /**
+   * 去掉「只搜曲名」那条：LRCLIB 的 `get` 是逐字匹配，缺 artist_name 时会返回
+   * 同名但别的歌手的条目，而 get 是并行发出的、没有「先看结果再决定」的机会。
+   * 有歌手标签时宁可不查它；歌手标签为空或候选自带歌手时照常。
+   */
+  const candidates = lyricsCandidates(trackName, artistName)
+    .filter((candidate) => candidate.artist.length > 0 || !artistName.trim())
+    .slice(0, 4);
+  return candidates.map((candidate) => [candidate.name, candidate.artist]);
 }
 
 /**
@@ -324,53 +354,69 @@ interface RawQuery {
 }
 
 /**
- * 歌词主链（2026-11-23）：LRCLIB → 汽水 → 酷狗 → 网易云。
+ * 歌词主链（2026-11-26）：中文歌 **酷狗 → 汽水 → LRCLIB → 网易云**，
+ * 西文歌仍是 LRCLIB → 汽水 → 酷狗 → 网易云。
  *
- * LRCLIB 先跑完整的多路 get / search；它没词或上游失败时才静默落到下一家。
- * 后三家同样只当「补位」：没词、认不到、上游失败都继续往下，不能把结果改写成网络错误。
- * 如果 LRCLIB 是**失败**（不是 not-found）且三家补位也没词，最终把那条例外的
- * 错误抛出去 —— 限流 / 超时不该被说成「未找到」。
+ * 中文歌的中文曲库在酷狗、汽水更全，先把这两家跑在前面；LRCLIB 退成补位。
+ * 每一家只当「上一家没词」的补位：没词、认不到、上游失败都继续往下，不能把结果
+ * 改写成网络错误。如果 LRCLIB 是**失败**（不是 not-found）且其余几家也没词，
+ * 最终把那条例外的错误抛出去 —— 限流 / 超时不该被说成「未找到」。
  */
 async function fetchLyrics(trackName: string, artistName: string, duration: string, raw?: RawQuery): Promise<LyricsResult> {
   const seconds = Number(duration) || 0;
+  const chinese = isChineseTrack(trackName, artistName);
+  const lrclibState: { failure: UpstreamError | null } = { failure: null };
 
-  let lrclibFailure: UpstreamError | null = null;
-  try {
-    const lrclib = await fetchLrclibLyrics(trackName, artistName, duration, raw);
-    if (lrclib.status === 'ok') {
-      return lrclib;
+  const lrclibStep = async (): Promise<LyricsResult | null> => {
+    try {
+      const lrclib = await fetchLrclibLyrics(trackName, artistName, duration, raw);
+      return lrclib.status === 'ok' ? lrclib : null;
+    } catch (error) {
+      lrclibState.failure = classifyError(error);
+      return null;
     }
-  } catch (error) {
-    lrclibFailure = classifyError(error);
+  };
+
+  const qishuiStep = async (): Promise<LyricsResult | null> => {
+    try {
+      return await fetchQishuiLyrics(trackName, artistName.trim(), seconds);
+    } catch {
+      // 静默：汽水的问题不影响后面的源。
+      return null;
+    }
+  };
+
+  const kugouStep = async (): Promise<LyricsResult | null> => {
+    try {
+      return await fetchKugouLyrics(trackName, artistName.trim(), seconds);
+    } catch {
+      // 同上。
+      return null;
+    }
+  };
+
+  const neteaseStep = async (): Promise<LyricsResult | null> => {
+    try {
+      return await fetchNetEaseLyrics(trackName, artistName, seconds);
+    } catch {
+      // 同上：吞掉，别让上游的问题冒充最终结论。
+      return null;
+    }
+  };
+
+  const chain = chinese
+    ? [kugouStep, qishuiStep, lrclibStep, neteaseStep]
+    : [lrclibStep, qishuiStep, kugouStep, neteaseStep];
+
+  for (const step of chain) {
+    const hit = await step();
+    if (hit) {
+      return hit;
+    }
   }
 
-  try {
-    const qishui = await fetchQishuiLyrics(trackName, artistName.trim(), seconds);
-    if (qishui) {
-      return qishui;
-    }
-  } catch {
-    // 静默：汽水的问题不影响后面的源。
-  }
-  try {
-    const kugou = await fetchKugouLyrics(trackName, artistName.trim(), seconds);
-    if (kugou) {
-      return kugou;
-    }
-  } catch {
-    // 同上。
-  }
-  try {
-    const netease = await fetchNetEaseLyrics(trackName, artistName, seconds);
-    if (netease) {
-      return netease;
-    }
-  } catch {
-    // 同上：吞掉，别让上游的问题冒充最终结论。
-  }
-
-  if (lrclibFailure) {
-    throw lrclibFailure;
+  if (lrclibState.failure) {
+    throw lrclibState.failure;
   }
   return { status: 'not-found' };
 }
@@ -515,6 +561,25 @@ async function searchNetEaseSongs(keyword: string): Promise<ReturnType<typeof pa
 }
 
 /**
+ * 取一首网易云歌曲的专辑封面地址。
+ *
+ * **为什么不从搜索响应里直接拿**（2026-11 实测）：`/api/search/get` 返回的
+ * `album` 对象只有数字 `picId`，没有 `picUrl`；网易云图片 CDN 的路径带一段
+ * 加密哈希（`p2.music.126.net/-NVLOT5vt9I91LRiZV1TCQ==/109951170413587092.jpg`），
+ * 从 picId 拼不出来。`/api/song/detail?ids=[id]` 的响应才带 `album.picUrl`。
+ * @returns 封面地址；查不到 / 失败返回空串（静默下沉，不抛）
+ */
+async function fetchNeteaseSongPicture(songId: number): Promise<string> {
+  const url = `${NETEASE_SONG_DETAIL}?${new URLSearchParams({ ids: `[${songId}]` })}`;
+  try {
+    const songs = parseNetEaseSongs(await fetchJsonWithRetry(url, COVER_TIMEOUT, 1));
+    return songs[0]?.albumPicUrl ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
  * 网易云歌词：认歌 → 取 `lrc.lyric` → 归一成 LyricsResult；没词 / 认不到返回 null。
  *
  * 与译文链路同一套候选与认歌门槛：错配一首歌的歌词和错配整页译文一样糟，
@@ -523,11 +588,8 @@ async function searchNetEaseSongs(keyword: string): Promise<ReturnType<typeof pa
  */
 async function fetchNetEaseLyrics(trackName: string, artistName: string, duration: number): Promise<LyricsResult | null> {
   const artist = PLACEHOLDER_ARTISTS.has(artistName.trim().toLowerCase()) ? '' : artistName.trim();
-  const candidates = neteaseCandidates(trackName, artist);
-  /** 歌手字段写得花哨（「Coldplay / Beyoncé」「feat. X」）时，只搜歌名常常才是对的 */
-  if (artist) {
-    candidates.push({ name: trackName, artist: '', strict: false });
-  }
+  // 候选表含「剥掉内嵌歌手」「对调」「歌名拆段」与「只搜曲名」四条来源，四源共用。
+  const candidates = lyricsCandidates(trackName, artist);
   const tried = new Set<number>();
   for (const candidate of candidates) {
     const keyword = candidateKeyword(candidate);
@@ -584,9 +646,8 @@ async function fetchNetEaseLyrics(trackName: string, artistName: string, duratio
 
 async function fetchTranslation(trackName: string, artistName: string, duration: number): Promise<TranslateResult> {
   const artist = PLACEHOLDER_ARTISTS.has(artistName.trim().toLowerCase()) ? '' : artistName.trim();
-  const candidates = neteaseCandidates(trackName, artist);
-  /** 歌手字段写得花哨（「Coldplay / Beyoncé」「feat. X」）时，只搜歌名常常才是对的 */
-  candidates.push({ name: trackName, artist: '', strict: false });
+  // 与歌词同一套候选（含「只搜曲名」；歌手字段写得花哨时它常常才是对的）。
+  const candidates = lyricsCandidates(trackName, artist);
 
   const errors: UpstreamError[] = [];
   let matched: NetEaseSong | null = null;
@@ -700,10 +761,17 @@ function pickCover(items: unknown, title: string, artist: string, duration: stri
   return best;
 }
 
-/** iTunes 的 100x100 缩略图换成 600x600 大图（同一 CDN 同一路径规则）。 */
-const artworkBig = (url: string): string => url.replace(/\/\d+x\d+bb\.(\w+)$/, '/600x600bb.$1');
+/** iTunes 的 100x100 缩略图换成 full 档大图（同一 CDN 同一路径规则）。 */
+const artworkBig = (url: string): string => coverUrlAt(url, COVER_SIZES.full);
 
-async function fetchCover(title: string, artist: string, duration: string): Promise<CacheEntry> {
+/**
+ * 第一源：iTunes Search（CN → 美区两区，取分数最高者）。
+ *
+ * 覆盖的是「上架了 Apple Music 的专辑」。中文曲库里的网络歌手、内地独立发行、
+ * 数字专辑、OST 经常根本不在这个库里 —— 那些交给 [fetchNeteaseCover]。
+ * @returns 命中且图片落盘成功时返回 CacheEntry；未命中 / 下载失败返回 null
+ */
+async function fetchItunesCover(title: string, artist: string, duration: string): Promise<CacheEntry | null> {
   const term = artist ? `${artist} ${title}` : title;
   const queries = [
     new URLSearchParams({ term, entity: 'song', media: 'music', limit: '8', country: 'CN' }),
@@ -723,11 +791,11 @@ async function fetchCover(title: string, artist: string, duration: string): Prom
     }
   }
   if (!best?.item.artworkUrl100) {
-    return { status: 'not-found' };
+    return null;
   }
   const image = await downloadImage(artworkBig(best.item.artworkUrl100), IMAGE_TIMEOUT);
   if (!image) {
-    return { status: 'not-found' };
+    return null;
   }
   const imageId = sha1(`${title}|${artist}`.toLowerCase());
   await writeImage(COVER_IMG_DIR, imageId, image);
@@ -739,6 +807,103 @@ async function fetchCover(title: string, artist: string, duration: string): Prom
     artistName: best.item.artistName ?? '',
     album: best.item.collectionName ?? '',
   };
+}
+
+/**
+ * 第二源：网易云音乐。
+ *
+ * **认歌规则不另造一套**：直接复用歌词/译文链路的 neteaseCandidates →
+ * parseNetEaseSongs → pickNetEaseSong（lib/netease-match.ts）。那套门槛
+ *（歌名必须一致、前缀命中要时长或歌手背书、派生候选必须严格、时长差 >20s 淘汰）
+ * 已经磨过很多轮；封面另写一套打分几乎必然错位 —— 同一首歌歌词认对了、
+ * 封面认成别的版本，用户看到的就是「词画不符」。
+ *
+ * 只在 iTunes 之后跑：网易云要串行试多个候选，比 iTunes 的一次两区搜索重得多，
+ * 封面是可选装饰，不值得为它阻塞首屏。
+ * @returns 命中且图片落盘成功时返回 CacheEntry；否则 null（静默下沉）
+ */
+async function fetchNeteaseCover(title: string, artist: string, duration: string): Promise<CacheEntry | null> {
+  const cleanArtist = PLACEHOLDER_ARTISTS.has(artist.trim().toLowerCase()) ? '' : artist.trim();
+  const candidates = neteaseCandidates(title, cleanArtist);
+  /** 歌手字段写得花哨时，只搜歌名常常才是对的（与歌词链路同款兜底）。 */
+  if (cleanArtist) {
+    candidates.push({ name: title, artist: '', strict: false });
+  }
+  const seconds = Number(duration) > 0 ? Number(duration) : 0;
+  const tried = new Set<number>();
+
+  for (const candidate of candidates) {
+    const keyword = candidateKeyword(candidate);
+    if (!keyword) {
+      continue;
+    }
+    let songs: ReturnType<typeof parseNetEaseSongs>;
+    try {
+      songs = await searchNetEaseSongs(keyword);
+    } catch {
+      // 单个候选搜挂了（超时 / 限流 / 连不上）不放弃整次匹配，试下一个。
+      continue;
+    }
+    const song = pickNetEaseSong(songs, {
+      trackName: candidate.name,
+      artistName: candidate.artist,
+      duration: seconds,
+      strict: candidate.strict,
+    });
+    if (!song || tried.has(song.id)) {
+      continue;
+    }
+    tried.add(song.id);
+    // 搜索响应里只有 album.picId（数字），**没有可用 URL**：网易云 CDN 路径带
+    // 加密段，拼不出来。必须再打一次 song/detail 才能拿到 album.picUrl。
+    const picture = await fetchNeteaseSongPicture(song.id);
+    if (!picture) {
+      // 认到了歌但没专辑图：换下一个候选还有机会（候选不同往往不是同一首）。
+      continue;
+    }
+    const image = await downloadImage(coverUrlAt(picture, COVER_SIZES.full), IMAGE_TIMEOUT);
+    if (!image) {
+      continue;
+    }
+    const imageId = sha1(`${title}|${artist}`.toLowerCase());
+    await writeImage(COVER_IMG_DIR, imageId, image);
+    return {
+      status: 'ok',
+      url: `/api/cover/img?id=${imageId}`,
+      source: 'Netease',
+      trackName: song.name,
+      artistName: song.artists.join(' / '),
+      album: '',
+    };
+  }
+  return null;
+}
+
+/**
+ * 封面匹配编排：**iTunes → 网易云 → 未命中**。
+ *
+ * 两级都是「命中且图落盘成功」才算成，任何一级失败静默下沉到下一级；
+ * 两级都拿不到才返回 not-found（前端随后降级到歌手写真 → 生成卡）。
+ *
+ * [options.source] 用于「换一张图」：指定源时**只跑那一个源**，不再按顺序回落 ——
+ * 用户点「重新获取」就是想换掉当前这张，回落到原来那家等于白点。
+ * @param options 指定起手源（省略则按默认顺序）
+ */
+async function fetchCover(
+  title: string,
+  artist: string,
+  duration: string,
+  options: { source?: 'itunes' | 'netease' } = {},
+): Promise<CacheEntry> {
+  if (options.source === 'netease') {
+    return (await fetchNeteaseCover(title, artist, duration)) ?? { status: 'not-found' };
+  }
+  const fromItunes = await fetchItunesCover(title, artist, duration);
+  if (fromItunes || options.source === 'itunes') {
+    return fromItunes ?? { status: 'not-found' };
+  }
+  const fromNetease = await fetchNeteaseCover(title, artist, duration);
+  return fromNetease ?? { status: 'not-found' };
 }
 
 // -- 歌手写真图 -------------------------------------------------------------
@@ -909,12 +1074,22 @@ async function handleCover(url: URL, res: ServerResponse): Promise<void> {
     return;
   }
   const key = sha1(`${title}|${artist}`.toLowerCase());
-  const cached = await readCache(COVER_META_DIR, key);
-  if (cached) {
-    sendJson(res, 200, cached);
-    return;
+  // refresh=1：连服务端自己的 meta 缓存也不信，强制重搜（结果照旧写回，覆盖旧条目）。
+  // 前端 useCache:false 只能绕过 localStorage，绕不过这一层，所以需要这个参数。
+  const refresh = param(url, 'refresh') === '1';
+  // source 只认白名单里的两个源名，其它值一律当没传 —— 免得 URL 参数变成任意分支。
+  const source = param(url, 'source');
+  const forcedSource = source === 'itunes' || source === 'netease' ? source : undefined;
+  // 指定 source **等同一次换源**：必须绕过 meta 缓存，否则会读到上一家用另一家
+  // 写下的旧条目，「换一张图」永远无效（实测：source=netease 却拿回 iTunes 的图）。
+  if (!refresh && !forcedSource) {
+    const cached = await readCache(COVER_META_DIR, key);
+    if (cached) {
+      sendJson(res, 200, cached);
+      return;
+    }
   }
-  const result = await fetchCover(title, artist, duration);
+  const result = await fetchCover(title, artist, duration, { source: forcedSource });
   await writeCache(COVER_META_DIR, key, result);
   sendJson(res, 200, result);
 }

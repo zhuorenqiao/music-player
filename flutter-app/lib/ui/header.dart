@@ -19,18 +19,22 @@
 // 「更多」按钮与抽屉住在 `more_menu.dart`（电台页页头也用它，两处同一颗）。
 // 三个动作回调由调用方注入，`HomePage` 接 `core/file_picking.dart`。
 //
-// T31 起「更多」左侧多一颗「电台」：进电台页的入口。它带 accent 描边 + 淡渐变底，
-// 但图标在所有尺寸下都与「更多」同用中性 token，不跟随主题色；窄屏收成 32×32 图标。
+// T31 起「更多」左侧多一颗「电台」：进电台页的入口。它**不带色**——与左边的
+// 「助眠」、右边的「更多」共用同一套素壳（surface + border），icons 也用同一枚
+// 中性 token，顶栏是一排并列的入口，谁都不单独亮一块（从前这颗是 accent 描边 +
+// 淡渐变底，暗色顶栏里看着像被选中，用户反馈「样式不统一」）。窄屏收成 32×32 图标。
 // 这颗不落外发光、也不挂「在播」点 —— 顶栏是平的一排。
 //
-// T32 起「电台」左侧再多一颗「休眠」：进休眠页的入口。壳保持素色（border +
-// surface），月亮在所有尺寸下与「更多」同用中性 token；窄屏同样收成 32×32。
+// T32 起「电台」左侧再多一颗「休眠」：进休眠页的入口。壳同样是素色
+// （surface + border），月亮在所有尺寸下与「更多」同用中性 token；窄屏同样收成 32×32。
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../core/breakpoints.dart';
 import '../theme/app_tokens.dart';
+import 'glass_frost.dart' show cssLinearGradientPoints;
 import 'more_menu.dart';
 import 'sleep_moon.dart';
 
@@ -43,12 +47,17 @@ class AppHeader extends StatelessWidget {
     this.onOpenSleep,
     this.onSwitchView,
     this.immersive = false,
+    this.showFolderImport = !kIsWeb,
     super.key,
   });
 
   final Future<void> Function() onAddFiles;
   final Future<void> Function() onAddFolder;
   final Future<void> Function() onClearPlaylist;
+
+  /// 是否提供「选择整个文件夹」入口。Web 恒为 false：浏览器没有目录选择，
+  /// 菜单里不留一颗点了没反应的死钮（见 `drawer_menu.dart` 文件头）。
+  final bool showFolderImport;
 
   /// 「电台」入口：切到电台页。null 时不渲染（纯展示 / 旧调用点保持原样）。
   final VoidCallback? onOpenRadio;
@@ -151,6 +160,9 @@ class AppHeader extends StatelessWidget {
         onAddFiles: onAddFiles,
         onAddFolder: onAddFolder,
         onClearPlaylist: onClearPlaylist,
+        // 音乐页的定时器入口只在「更多」里（控制条那排 2026-11-29 起只剩两颗）。
+        showSleepTimer: true,
+        showFolderImport: showFolderImport,
         iconOnly: narrow,
       ),
     );
@@ -175,21 +187,7 @@ class _Brand extends StatelessWidget {
     final tokens = context.tokens;
     return Row(
       children: [
-        Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: tokens.accentLine),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [tokens.accentSoft, tokens.cardB],
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Icon(Icons.graphic_eq, size: 18, color: tokens.accent),
-        ),
+        _BrandLogo(tokens: tokens),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -226,6 +224,150 @@ class _Brand extends StatelessWidget {
   }
 }
 
+/// `.brand__logo`（app.css:608-619）：40×40、13 圆角、`accent-line` 描边、
+/// `linear-gradient(150deg, accent/.24, accent/.04)` + `0 0 26px -10px accent/.75`
+/// 的外发光。
+///
+/// 里面的波形是 React `App.tsx` 品牌区那颗 `<svg viewBox="0 0 24 24">` 的
+/// 五根竖线（`M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4`，描边 1.8、圆端）。
+/// 从前这里用的是 18px 的 `Icons.graphic_eq`：墨迹只有 14×16，而 React 那颗
+/// 按 40 的盒子铺满是 28×34 —— 用户 2026-11-28 截图里「logo 里面的内容比 React
+/// 小」就是这颗图标的缩放差，盒子本身两边都是 40×40。
+class _BrandLogo extends StatelessWidget {
+  const _BrandLogo({required this.tokens});
+
+  final AppTokens tokens;
+
+  /// `.brand__logo { width: 40px; height: 40px }`。
+  static const double size = 40;
+
+  @override
+  Widget build(BuildContext context) {
+    // CSS 的渐变线端点按「盒子在该方向上的投影」算，落在盒外；Flutter 的
+    // Alignment 允许超出 ±1 并线性外推，换算过去就是逐像素同一个渐变。
+    final axis = cssLinearGradientPoints(const Size(size, size), 150);
+    Alignment align(Offset p) =>
+        Alignment(p.dx / (size / 2) - 1, p.dy / (size / 2) - 1);
+    return SizedBox(
+      key: const Key('brand-logo'),
+      width: size,
+      height: size,
+      child: Stack(
+        // 发光要溢出这 40 的盒子，Stack 默认会裁掉。
+        clipBehavior: Clip.none,
+        children: [
+          // 外发光单独一层：CSS 的 box-shadow 只画在 border-box **之外**，
+          // 而 Flutter 的 BoxShadow 是压在背景下面的 —— 这块的渐变是
+          // `accent/.24` 半透明的，阴影会从里面透出来把块内也染绿。这里按
+          // CSS 的口径手动裁到圆角外再模糊。
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _BrandGlowPainter(color: tokens.accent),
+            ),
+          ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(13),
+                gradient: LinearGradient(
+                  begin: align(axis.start),
+                  end: align(axis.end),
+                  colors: [
+                    tokens.accent.withValues(alpha: 0.24),
+                    tokens.accent.withValues(alpha: 0.04),
+                  ],
+                ),
+              ),
+              // svg 铺满整颗 40（不是 38）。
+              child: Center(
+                child: CustomPaint(
+                  size: const Size(size, size),
+                  painter: _BrandWavePainter(color: tokens.accent),
+                ),
+              ),
+            ),
+          ),
+          // 描边压在渐变与波形之上，画在盒子内侧 1px（与 CSS 的 border 同口径）。
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: tokens.accentLine),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// `.brand__logo` 的外发光：`box-shadow: 0 0 26px -10px rgb(accent / 0.75)`。
+///
+/// CSS 的模糊半径 26 → 高斯 σ = 13；`-10px` 的 spread 把形状四周各收 10
+/// （圆角 13 同步收到 3）。外阴影只落在 border-box 之外，所以先用
+/// evenOdd 裁掉圆角内的部分再画。
+class _BrandGlowPainter extends CustomPainter {
+  const _BrandGlowPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(13));
+    final outside = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(rect.inflate(48))
+      ..addRRect(rrect);
+    canvas.save();
+    canvas.clipPath(outside);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect.deflate(10), const Radius.circular(3)),
+      Paint()
+        ..color = color.withValues(alpha: 0.75)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 13),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_BrandGlowPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// 品牌波形：viewBox 24×24 的五根竖线，按盒子尺寸等比放大。
+class _BrandWavePainter extends CustomPainter {
+  const _BrandWavePainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8 * s
+      ..strokeCap = StrokeCap.round;
+    for (final (x, y0, y1) in const [
+      (4.0, 10.0, 14.0),
+      (8.0, 6.0, 18.0),
+      (12.0, 3.0, 21.0),
+      (16.0, 7.0, 17.0),
+      (20.0, 10.0, 14.0),
+    ]) {
+      canvas.drawLine(Offset(x * s, y0 * s), Offset(x * s, y1 * s), stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BrandWavePainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
 /// 模式切换按钮：桌面与菜单同档（36px 高、12.5px 字、16px 图标、999 圆角）；
 /// 窄屏 `.btn__text` 隐藏、按钮收成 32×32、图标 15px
 /// （app.css 的 `@media (max-width: 899px)`：`.app__actions .btn { width:32px;
@@ -244,6 +386,10 @@ class _ViewModeChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    // 暗色主题右上角图标与文字统一纯白；浅色仍用主文本色。
+    final ink = tokens.brightness == Brightness.dark
+        ? Colors.white
+        : tokens.text;
     final iconSize = iconOnly ? 15.0 : 16.0;
     return Container(
       height: iconOnly ? 32 : 36,
@@ -258,19 +404,15 @@ class _ViewModeChip extends StatelessWidget {
       ),
       alignment: Alignment.center,
       child: iconOnly
-          ? _ModeIcon(immersive: immersive, size: iconSize, color: tokens.text)
+          ? _ModeIcon(immersive: immersive, size: iconSize, color: ink)
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _ModeIcon(
-                  immersive: immersive,
-                  size: iconSize,
-                  color: tokens.text,
-                ),
+                _ModeIcon(immersive: immersive, size: iconSize, color: ink),
                 const SizedBox(width: 6),
                 Text(
                   immersive ? '简约模式' : '沉浸模式',
-                  style: TextStyle(fontSize: 12.5, color: tokens.text),
+                  style: TextStyle(fontSize: 12.5, color: ink),
                 ),
               ],
             ),
@@ -368,7 +510,11 @@ class _SleepChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final iconColor = iconOnly ? tokens.textDim : tokens.text;
+    // 暗色主题顶栏图标与文字统一纯白（窄屏只剩图标时也一样）。
+    final ink = tokens.brightness == Brightness.dark
+        ? Colors.white
+        : tokens.text;
+    final iconColor = ink;
     if (iconOnly) {
       return SizedBox(
         width: 32,
@@ -382,11 +528,7 @@ class _SleepChip extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: tokens.border),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [tokens.accent.withValues(alpha: 0.10), tokens.surface],
-        ),
+        color: tokens.surface,
       ),
       alignment: Alignment.center,
       child: Row(
@@ -396,11 +538,7 @@ class _SleepChip extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             '助眠',
-            style: TextStyle(
-              fontSize: 12.5,
-              letterSpacing: 0.6,
-              color: tokens.text,
-            ),
+            style: TextStyle(fontSize: 12.5, letterSpacing: 0.6, color: ink),
           ),
         ],
       ),
@@ -410,9 +548,11 @@ class _SleepChip extends StatelessWidget {
 
 /// 「电台」入口胶囊。
 ///
-/// 顶栏里带描边 + 淡渐变底的一颗：accent 描边 + 一层淡渐变底，**图标与字在所有
-/// 尺寸下都不跟随主题色**。窄屏（<900）与其它顶栏按钮同一套规则：只剩 32×32
-/// 图标、去掉「地」。不落外发光、不挂「在播」点，避免顶栏看起来浮起。
+/// 与「模式切换 / 助眠 / 更多」共用同一套素壳（surface 底 + border 描边）：顶栏
+/// 是一排并列的入口，身份只靠图标与文案，不靠底色 —— 从前这颗是 accent 描边 +
+/// 淡渐变底，暗色顶栏里亮出一块、看着像被选中，用户反馈「与其它按钮不统一」。
+/// 字与图标在所有尺寸下都不跟随主题色。窄屏（<900）与其它顶栏按钮同一套规则：
+/// 只剩 32×32 图标、去掉「地」。不落外发光、不挂「在播」点，顶栏保持平的一排。
 class _RadioChip extends StatelessWidget {
   const _RadioChip({required this.iconOnly});
 
@@ -421,7 +561,11 @@ class _RadioChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final iconColor = iconOnly ? tokens.textDim : tokens.text;
+    // 暗色主题顶栏图标与文字统一纯白（窄屏只剩图标时也一样）。
+    final ink = tokens.brightness == Brightness.dark
+        ? Colors.white
+        : tokens.text;
+    final iconColor = ink;
     if (iconOnly) {
       return SizedBox(
         width: 32,
@@ -434,12 +578,8 @@ class _RadioChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: tokens.accentLine),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [tokens.accentSoft, tokens.surface],
-        ),
+        border: Border.all(color: tokens.border),
+        color: tokens.surface,
       ),
       alignment: Alignment.center,
       child: Row(
@@ -452,8 +592,8 @@ class _RadioChip extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               letterSpacing: 0.6,
-              // 图标与「更多」同用中性 token，只有描边和底色保留主题色。
-              color: tokens.text,
+              // 暗色主题与顶栏图标一起纯白；浅色仍是中性主文本色。
+              color: ink,
             ),
           ),
         ],

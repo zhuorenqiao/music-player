@@ -27,7 +27,6 @@ import 'package:provider/provider.dart';
 
 import '../theme/app_tokens.dart';
 import '../theme/theme_state.dart';
-import 'drawer_menu.dart' show menuCardBorder, scrimColor;
 import 'drawer_shell.dart';
 import 'glass_frost.dart' show cssGradientAxis;
 

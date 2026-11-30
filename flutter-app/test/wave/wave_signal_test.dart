@@ -212,5 +212,40 @@ void main() {
       }
       expect(rising, greaterThan(200), reason: '整宽都应随段号走，不是一条平线');
     });
+
+    test('带 startMs 的窗口表：按偏移取帧；段外走装饰（live=false）', () {
+      // 3 帧窗口，起点 5s：帧 0/1/2 分别是 0.2/0.5/0.8。
+      final bands = Uint8List(3 * 64);
+      for (var i = 0; i < 64; i++) {
+        bands[i] = (0.2 * 255).round();
+        bands[64 + i] = (0.5 * 255).round();
+        bands[128 + i] = (0.8 * 255).round();
+      }
+      final t = SpectrumFrameTable(
+        sampleRate: 48000,
+        frameMs: 50,
+        frameCount: 3,
+        bands: bands,
+        wave: Int8List(3 * 128),
+        startMs: 5000,
+      );
+      final src = WaveSource()..attach(t, 't1');
+
+      final atStart = read(src, playing: true, position: 5.0);
+      expect(atStart.live, isTrue);
+      expect(atStart.bands.first, closeTo(0.2, 0.02),
+          reason: '起点 5s 对应窗口帧 0，而不是曲目帧 100');
+
+      final atSecond = read(src, playing: true, position: 5.05);
+      expect(atSecond.live, isTrue);
+      expect(atSecond.bands.first, closeTo(0.5, 0.02));
+
+      // 段外（离窗口起点 5s）→ 装饰回退，不能拿首帧冒充。
+      final farBefore = read(src, playing: true, position: 0.0);
+      expect(farBefore.live, isFalse);
+      // 段尾之外 3s → 同样是装饰。
+      final farAfter = read(src, playing: true, position: 8.0);
+      expect(farAfter.live, isFalse);
+    });
   });
 }

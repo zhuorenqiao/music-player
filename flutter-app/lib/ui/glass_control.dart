@@ -124,7 +124,7 @@ class _GlassControlState extends State<GlassControl> {
           behavior: HitTestBehavior.opaque,
           onTap: _toggle,
           // 26×26 的命中区、**不带按钮壳**（无描边 / 无底色 / 无圆角），
-          // 与「T」、闹钟一致：只留图标。
+          // 与「T」一致：只留图标。
           // 图标 17×17 + `--accent-light`（`.glass-control__icon`）。
           child: ToolTriggerChrome(
             child: Icon(

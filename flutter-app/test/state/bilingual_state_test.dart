@@ -25,7 +25,7 @@ class FakeFetcher implements TranslationFetcher {
     required String title,
     required String artist,
     required double duration,
-    CancelToken? cancel,
+    String lyricsText = '',    CancelToken? cancel,
     bool useCache = true,
   }) {
     calls += 1;
@@ -176,21 +176,24 @@ void main() {
     expect(state.trans.first, '你好');
   });
 
-  test('没有译文：not-found + song-not-matched → none + 对应文案', () async {
+  test('没有译文：not-found + song-not-matched → none，状态行不挂文案', () async {
     fetcher.handler = (_) async => const TranslationResult(status: 'not-found', reason: 'song-not-matched');
     lyrics.attach(track());
     final state = build();
     await state.settle();
     expect(state.state, TranslationState.none);
-    expect(state.note, '译文库没匹配到这首歌（曲名/歌手对不上）');
+    // 歌词已经正常显示，译文库认不到歌不该在歌词页顶上喊「没匹配到这首歌」；
+    // 原因只留在「双语」开关的 hint 里。
+    expect(state.note, '');
   });
 
-  test('没有译文：no-translation → 另一句文案', () async {
+  test('没有译文：no-translation → 同样不给状态行文案', () async {
     fetcher.handler = (_) async => const TranslationResult(status: 'not-found', reason: 'no-translation');
     lyrics.attach(track());
     final state = build();
     await state.settle();
-    expect(state.note, '这首歌还没有中文译文');
+    expect(state.state, TranslationState.none);
+    expect(state.note, '');
   });
 
   test('网络失败 → error + 文案，且结论不进会话缓存（再打开会重试）', () async {
@@ -423,13 +426,13 @@ void main() {
     expect(fetcher.calls, callsBefore);
   });
 
-  test('none 但 reason 缺失 → 通用文案', () async {
+  test('none 但 reason 缺失 → 一样不给状态行文案', () async {
     fetcher.handler = (_) async => const TranslationResult(status: 'not-found');
     lyrics.attach(track());
     final state = build();
     await state.settle();
     expect(state.state, TranslationState.none);
-    expect(state.note, '译文库里没有这首歌的中文译文');
+    expect(state.note, '');
   });
 
   test('切到中文歌：清空译文回 idle，不再请求', () async {

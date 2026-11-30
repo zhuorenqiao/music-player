@@ -23,11 +23,11 @@
 //   供上游失败时回退过期缓存用；文件不存在 / 解析失败 / 写失败都不抛。
 // * `（离线缓存）` 的追加由调用方（TranslateSource）负责，缓存层不动 source 字符串。
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
 import '../core/app_prefs.dart';
+import '../core/platform_files.dart';
 
 /// 条目存活时长（毫秒）：命中 30 天、未命中 3 天（translate-source.js:30-31、
 /// music-api.ts:46-47，两层同值）。
@@ -222,16 +222,18 @@ class TranslationDiskCache {
   /// 读一条：`allowStale` 跳过 TTL 检查，供上游失败时回退过期缓存。
   Future<TranslationRecord?> read(String key, {bool allowStale = false}) async {
     try {
-      final file = File('$directory/$key.json');
-      final decoded = jsonDecode(await file.readAsString());
+      final ref = platformJoin(directory, '$key.json');
+      final bytes = await platformReadBytes(ref);
+      if (bytes == null) return null;
+      final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: true));
       if (decoded is! Map<String, Object?>) return null;
       final record = _recordFromDiskJson(decoded);
       if (!allowStale) {
-        final stat = await file.stat();
+        final modified = await platformModifiedMs(ref);
         final ttl = record.isOk ? _ttlHitMs : _ttlMissMs;
-        final ageMs =
-            _now().millisecondsSinceEpoch -
-            stat.modified.millisecondsSinceEpoch;
+        final ageMs = modified == null
+            ? 0
+            : _now().millisecondsSinceEpoch - modified;
         if (ageMs > ttl) return null;
       }
       return record;
@@ -244,9 +246,11 @@ class TranslationDiskCache {
     // 网络类错误不写缓存（两层同一条规矩）。
     if (!record.isOk && record.status != 'not-found') return;
     try {
-      await Directory(directory).create(recursive: true);
-      await File('$directory/$key.json')
-          .writeAsString(jsonEncode(record.toJson()));
+      await platformWriteBytes(
+        directory,
+        '$key.json',
+        utf8.encode(jsonEncode(record.toJson())),
+      );
     } catch (_) {
       // 缓存写失败不影响本次响应（music-api.ts:196-202）
     }

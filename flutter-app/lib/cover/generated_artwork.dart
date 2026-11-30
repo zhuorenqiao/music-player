@@ -20,12 +20,13 @@
 //   * 文件名按派生量哈希：同一位歌手的同一首曲子（哪怕是重启后再算）落到
 //     同一个文件，不重复画；不同曲名（生成卡底部小字不同）各占一份。
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
+import '../core/platform_files.dart';
 import 'generated_cover.dart';
 
 /// 系统封面用的边长（px）。Android 通知大图标与 Windows SMTC 缩略图都在
@@ -65,7 +66,7 @@ class GeneratedArtworkCache extends ChangeNotifier {
     final ready = _ready[path];
     if (ready != null) return ready;
     try {
-      if (File(path).existsSync()) {
+      if (platformExistsSync(path)) {
         _ready[path] = path;
         return path;
       }
@@ -99,16 +100,17 @@ class GeneratedArtworkCache extends ChangeNotifier {
   Future<void> _ensure(String path, GeneratedCoverSpec spec) async {
     var changed = false;
     try {
-      final file = File(path);
-      if (!file.existsSync()) {
-        await Directory(directory).create(recursive: true);
+      if (!platformExistsSync(path)) {
         final bytes = await _rasterize(spec);
         if (bytes == null) return;
-        // 先写临时文件再改名：外部（系统卡片）不会读到半张图。
-        final tmp = File('$path.tmp');
-        await tmp.writeAsBytes(bytes, flush: true);
-        await tmp.rename(path);
-        changed = true;
+        // 平台层负责落盘（Web 上这一支根本走不到：pathFor/prime 在 kIsWeb
+        // 处已经提前返回，系统卡片只存在于桌面与移动端）。
+        final name = p.basename(path);
+        final saved = await platformWriteBytes(directory, name, bytes);
+        if (saved != null) {
+          _ready[saved] = saved;
+          changed = true;
+        }
       }
       _ready[path] = path;
     } catch (error) {
@@ -126,6 +128,8 @@ class GeneratedArtworkCache extends ChangeNotifier {
       '${spec.key}\u0001${spec.label}\u0001${spec.sub}\u0001$size'
       '${hue == null ? '' : '\u0001hue$hue'}',
     );
+    // 保持原版的「正斜杠」形状：Windows 也认，测试与既有文件路径逐字一致。
+    // （不用 platformJoin：它会换成反斜杠，同一条路径在存档里就有两种写法。）
     return '$directory/gen-$hash-$size.png';
   }
 

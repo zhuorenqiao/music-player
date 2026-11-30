@@ -109,7 +109,7 @@ void main() {
       expect(find.byKey(const Key('cover-placeholder')), findsNothing);
     });
 
-    testWidgets('无路径 + 无歌手（空态）→ 音符占位碟', (tester) async {
+    testWidgets('无路径 + 无歌手（空态）→ 默认封面占位图', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(600, 600);
       addTearDown(tester.view.reset);

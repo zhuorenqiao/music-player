@@ -17,7 +17,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../playback/track.dart';
-import 'spectrum_pipeline.dart';
+import 'spectrum_table.dart';
 
 /// FNV-1a：同一个曲目 id 永远得到同一条装饰波形（wave-signal.ts:16-23）。
 int waveHash(String text) {
@@ -249,6 +249,16 @@ class WaveClock {
   }
 }
 
+/// 帧表覆盖边界之外还按真实帧读的余量（秒）。
+///
+/// 两个来源都会让「取帧进度」比表尾多出一点：
+///   * [WaveClock] 允许领跑音频 [WaveClock.maxLeadSeconds]=1.25s（事件式上报
+///     之间的正常外推）；
+///   * 分段解析的相邻两段在接缝处可能差一两帧（trimAudio 按同步帧切）。
+/// 这段余量内把进度钳到边缘帧（画面「停住」而不是换回装饰波形）；超出才
+/// 判为「这一段还没解到」，走装饰回退。
+const double kWaveCoverageToleranceSeconds = 1.6;
+
 /// 帧表读取器：挂一张 [SpectrumFrameTable]（可空），按 positionSeconds 插值
 /// 取帧；暂停冻结；无帧表走装饰。
 ///
@@ -274,11 +284,15 @@ class WaveSource {
   /// 帧表是否就位（live 判据）。
   bool get hasTable => _table != null;
 
-  /// 挂帧表（解析完成 / 从缓存读回）。换曲目时旧的冻结帧作废。
+  /// 挂帧表（解析完成 / 从缓存读回 / 分段追加）。
+  ///
+  /// 判重键带上 [SpectrumFrameTable.startMs]：分段解析换窗口（seek 到远处）时
+  /// 帧数可能恰好一样，只有起点不同；不带起点会把旧窗口当成同一张表。
   void attach(SpectrumFrameTable table, String trackId) {
-    if (_tableKey == '$trackId|${table.frameCount}|${table.frameMs}') return;
+    final key = '$trackId|${table.startMs}|${table.frameCount}|${table.frameMs}';
+    if (_tableKey == key) return;
     _table = table;
-    _tableKey = '$trackId|${table.frameCount}|${table.frameMs}';
+    _tableKey = key;
     _haveLive = false;
     _trackId = trackId;
   }
@@ -312,8 +326,16 @@ class WaveSource {
     final outWave = _wave;
 
     final table = _table;
-    final hasTable = table != null && _trackId == seed && seed.isNotEmpty;
-    if (hasTable) {
+    // 分段解析下，表只覆盖「已经解出来的那一段」：段外的进度不能硬拿首/尾帧
+    // 冒充真实频谱，也不能把上一段的最后一帧一直冻在那儿，走装饰回退。
+    final covered = table != null &&
+        _trackId == seed &&
+        seed.isNotEmpty &&
+        table.covers(
+          positionSeconds,
+          toleranceSeconds: kWaveCoverageToleranceSeconds,
+        );
+    if (covered) {
       if (playing || !_haveLive) {
         _readReal(table, positionSeconds, bandCount, waveCount, outBands, outWave);
         _haveLive = true;
@@ -337,12 +359,13 @@ class WaveSource {
       dt: dt,
       width: width,
       height: height,
-      live: hasTable,
+      live: covered,
       seed: seed,
     );
   }
 
-  /// 按 positionSeconds 从帧表插值取帧（帧 i 覆盖 [i*frameMs,(i+1)*frameMs)）。
+  /// 按 positionSeconds 从帧表插值取帧（帧 i 覆盖
+  /// [startMs+i*frameMs, startMs+(i+1)*frameMs)）。
   ///
   /// 两维插值：
   ///   * 时间维：相邻两帧按帧内进度线性插值（帧表 20fps，界面 60fps 取帧，
@@ -354,6 +377,9 @@ class WaveSource {
   ///     v1 的实现是 `srcB = b < 64 ? b : 63` —— 第 64 段以后每列都是同一个
   ///     字节值，约 78% 的宽度复制成同一根柱：形状被「一片等高格子」取代，
   ///     这就是用户看到的「假频谱」。
+  ///
+  /// [SpectrumFrameTable.startMs] 是分段窗口在曲目时间轴上的起点，先减掉它
+  /// 再算帧号；边界（接缝 / 领跑超出表尾）钳到首尾帧，不越界读。
   void _readReal(
     SpectrumFrameTable table,
     double positionSeconds,
@@ -362,8 +388,9 @@ class WaveSource {
     Float32List outBands,
     Float32List outWave,
   ) {
-    final pos = positionSeconds.clamp(0.0, 1e9);
-    final exact = pos * 1000 / table.frameMs;
+    final localMs = (positionSeconds - table.startSeconds) * 1000;
+    final exact = (localMs / table.frameMs)
+        .clamp(0.0, (table.frameCount - 1).toDouble());
     final i0 = exact.floor().clamp(0, table.frameCount - 1);
     final i1 = math.min(table.frameCount - 1, i0 + 1);
     final k = (exact - i0).clamp(0.0, 1.0);

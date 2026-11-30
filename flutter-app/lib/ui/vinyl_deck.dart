@@ -13,6 +13,7 @@
 //   * 旋转：`cover-rotate 24s linear infinite`；**暂停不摘动画、只冻在当前
 //     角度**（CSS `animation-play-state: paused` 的语义）—— 这里用
 //     AnimationController.stop/resume + 取当前值，恢复时接着转不跳回 0°。
+//     **换曲目时归零**：换一张唱片就从 12 点方向重新转起（见 [CoverDisc.spinResetKey]）。
 //     盘面与标签共用**同一个控制器、同一个角度** → 严丝合缝，不会错位。
 //   * 播放中光晕呼吸（`.stage__cover-wrap::before` + glow 4.2s，:939-964）。
 //
@@ -21,15 +22,16 @@
 //
 // 封面一律走 `Image.file`：指向缓存目录里的封面文件（见 metadata 层的
 // `cover_image.dart`）。文件不存在 / 读不出来都退回生成卡 / 占位碟，**绝不空着**。
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../core/platform_files.dart';
 import '../cover/generated_cover.dart';
 import '../theme/app_tokens.dart';
 import '../theme/vinyl_palette.dart';
 import 'generated_cover_view.dart';
+import 'local_track_cover.dart';
 
 /// 标签封面占碟面的比例（`--vinyl-label: 62%`，app.css:773）。
 const double _kVinylLabelRatio = 0.62;
@@ -46,6 +48,7 @@ class CoverDisc extends StatefulWidget {
     this.vinyl = true,
     this.fallbackArtist,
     this.fallbackTitle = '',
+    this.spinResetKey,
     super.key,
   });
 
@@ -72,6 +75,13 @@ class CoverDisc extends StatefulWidget {
   /// （原版 React 也恒画生成卡：covers.tsx:52 `generatedCoverUrl`）。
   final String? fallbackArtist;
   final String fallbackTitle;
+
+  /// 曲目身份（换歌时换掉这个值）：变化时旋转相位置回 0°。
+  ///
+  /// 换曲目 = 换一张唱片 —— 新歌的第一圈要从 12 点方向开始，而不是接着上一张
+  /// 停下的角度转。暂停 / 恢复的语义不变（停住还是停在当前角度），只有这个
+  /// key 变化的那一下归零。null = 纯展示调用点，不跟踪换歌。
+  final Object? spinResetKey;
 
   @override
   State<CoverDisc> createState() => _CoverDiscState();
@@ -106,6 +116,7 @@ class _CoverDiscState extends State<CoverDisc>
     if (widget.spinning && !reduced) {
       if (!_spin.isAnimating) {
         // 从暂停恢复：接着当前角度转，不跳回 0°（冻 play-state 的语义）。
+        // 换曲目时 [didUpdateWidget] 已经把 value 置 0，这里就是从 0° 起转。
         // repeat() 会以 _spin.value 作为 _RepeatingSimulation 的初始相位，
         // 循环区间仍是完整 0→1；不能传 min: _spin.value，那会把循环缩成
         // [当前角度, 1.0]，转一圈就跳回当前角度。
@@ -127,6 +138,11 @@ class _CoverDiscState extends State<CoverDisc>
   @override
   void didUpdateWidget(covariant CoverDisc old) {
     super.didUpdateWidget(old);
+    if (widget.spinResetKey != old.spinResetKey) {
+      // 换曲目 = 换一张唱片：相位置回 0°。`value` 的 setter 会先 stop()，
+      // 下面 _syncSpin() 再按播放态从 0 重新 repeat()（初始相位取 _spin.value）。
+      _spin.value = 0;
+    }
     _syncSpin();
   }
 
@@ -140,8 +156,12 @@ class _CoverDiscState extends State<CoverDisc>
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final widget = this.widget;
-    final hasFile = widget.coverPath.isNotEmpty &&
-        File(widget.coverPath).existsSync();
+    // 图源走平台层：桌面 = 磁盘文件，Web = 内存图片。
+    final provider = widget.coverPath.isNotEmpty &&
+            platformExistsSync(widget.coverPath)
+        ? platformImageProvider(widget.coverPath)
+        : null;
+    final hasFile = provider != null;
     final useGenerated =
         !hasFile && widget.fallbackArtist != null;
     // 唱机形态：封面是唱片中间的标签位（62%）；非唱机形态：封面铺满整张碟。
@@ -184,17 +204,17 @@ class _CoverDiscState extends State<CoverDisc>
               width: labelSize,
               height: labelSize,
               child: hasFile
-                  ? Image.file(
-                      File(widget.coverPath),
+                  ? Image(
+                      image: ResizeImage(
+                        provider,
+                        width: _decodePx(context, labelSize),
+                        height: _decodePx(context, labelSize),
+                      ),
                       fit: BoxFit.cover,
-                      // 碟面按圆形显示尺寸 × 设备像素比解码：一张 500×500
-                      // 的图缩到 300 逻辑像素画，没必要留全幅解码位图。
-                      cacheWidth: _decodePx(context, labelSize),
-                      cacheHeight: _decodePx(context, labelSize),
                       // 切歌时保留上一帧，避免封面闪成白块
                       gaplessPlayback: true,
                       errorBuilder: (imageContext, error, stack) =>
-                          const _DiscPlaceholder(),
+                          _DiscPlaceholder(size: labelSize),
                     )
                   : useGenerated
                       ? GeneratedCoverView(
@@ -204,7 +224,7 @@ class _CoverDiscState extends State<CoverDisc>
                           ),
                           size: labelSize,
                         )
-                      : const _DiscPlaceholder(),
+                      : _DiscPlaceholder(size: labelSize),
             ),
           ),
         ),
@@ -593,20 +613,29 @@ int _decodePx(BuildContext context, double logicalSize) {
   return px.clamp(64, 512);
 }
 
-/// 没有封面且无生成卡信息时的占位碟：与盘面同形的暗底 + 一个音符。
+/// 没有封面且无生成卡信息时的占位碟（空态：连曲目都没有）。
+///
+/// 画的是 React 的默认封面 `cover-default.svg`（`DEFAULT_COVER`：深色渐变 +
+/// 三道同心环 + 一个音符 + 底部「LOCAL TRACK」）—— 从前这里是「纯色底 + 一个
+/// 音符图标」，与 React 那张图差一整张卡。
+///
+/// 圆裁已经由外层标签位的 [ClipOval] 负责，所以这里按**方图**铺满标签位：
+/// 与 React `.stage__cover`（`object-fit: cover` + `border-radius: 50%`）的
+/// 裁切方式一致 —— 底部那行字被圆裁掉左半、只剩 `TRACK`，是原版的既有效果。
+///
 /// key 给测试与骨架微光用：封面就绪与否是可见的状态差异，不该静默。
 class _DiscPlaceholder extends StatelessWidget {
-  const _DiscPlaceholder();
+  const _DiscPlaceholder({required this.size});
+
+  final double size;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return ColoredBox(
+    return SizedBox(
       key: const Key('cover-placeholder'),
-      color: tokens.progressTrack,
-      child: Center(
-        child: Icon(Icons.music_note, size: 28, color: tokens.textFaint),
-      ),
+      width: size,
+      height: size,
+      child: LocalTrackCover(size: size),
     );
   }
 }
