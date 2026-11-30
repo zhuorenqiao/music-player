@@ -134,60 +134,83 @@ class _SleepPageState extends State<SleepPage> {
                       contentMaxWidth(width),
                     )
                   : width;
-              // 内容短于视口时也必须贴顶：`Center` 会把整页垂直居中，
-              // 页面看起来像「浮在半空」，与 React 的 top 对齐不一致。
-              return Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: maxWidth),
-                  child: SingleChildScrollView(
-                    key: const Key('sleep-scroll'),
-                    physics: const SoftBouncingScrollPhysics(),
-                    padding: desktop
-                        ? EdgeInsets.fromLTRB(inset, insetTop, inset, 32)
-                        : EdgeInsets.fromLTRB(
-                            16,
-                            // 页头内容顶部内缩 18（与 Web 侧 `.app--sleep` 的
-                            // `padding-top: calc(18px + env(safe-area-inset-top))` 同档）；
-                            // 刘海 / 状态栏那截由外层 SafeArea 让出。
-                            18,
-                            16,
-                            24 + MediaQuery.paddingOf(context).bottom,
-                          ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _Header(
-                          onBack: widget.onBack,
-                          onOpenRadio: widget.onOpenRadio,
-                        ),
-                        _Greeting(desktop: desktop, wide: wide),
-                        SizedBox(height: wide ? 26 : (desktop ? 24 : 20)),
-                        _HeroCard(sleep: sleep, desktop: desktop, wide: wide),
-                        const SizedBox(height: 14),
-                        _StatusLine(sleep: sleep),
-                        SizedBox(height: desktop ? 22 : 18),
-                        TabSlide(
-                          index: kSleepTabs.indexWhere(
-                            (tab) => tab.id == _active,
-                          ),
-                          count: kSleepTabs.length,
-                          onChanged: (next) => _selectTab(kSleepTabs[next].id),
-                          tabs: _TabBar(active: _active, onChange: _selectTab),
-                          builder: (next) => _SleepList(
-                            tracks: sleepTracksOf(kSleepTabs[next].id),
-                            sleep: sleep,
-                            desktop: desktop,
-                            wide: wide,
-                            gap: isUltraWide(width) ? 72 : 56,
-                          ),
-                        ),
-                        const SizedBox(height: 26),
-                        const _FootLine(text: '晚安，好梦。'),
-                      ],
+              // 版心实际宽度（顶部居中后卡与行表站的那一列）。
+              final columnWidth = math.min(maxWidth, width);
+              // 窗口两侧留给版心的留白（居中）。
+              final outer = math.max(0.0, (width - columnWidth) / 2);
+              // 右上角那一排 2026-11-30 起贴**窗口**右上角（上缘 12、右侧 10）：
+              // 与音乐页整卡铺满后的顶栏同一口径。桌面用一层全窗宽的 Stack 把它
+              // 绝对摆在窗口角（版心 760 / 1304 / 1616 与页边照旧）——
+              // 单纯平移进版心外会被 SingleChildScrollView 裁剪、也点不到。
+              final actions = _HeadActions(
+                onBack: widget.onBack,
+                onOpenRadio: widget.onOpenRadio,
+                narrow: false,
+              );
+              final body = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Header(
+                    onBack: widget.onBack,
+                    onOpenRadio: widget.onOpenRadio,
+                    showActions: !desktop,
+                  ),
+                  _Greeting(desktop: desktop, wide: wide),
+                  SizedBox(height: wide ? 26 : (desktop ? 24 : 20)),
+                  _HeroCard(sleep: sleep, desktop: desktop, wide: wide),
+                  const SizedBox(height: 14),
+                  _StatusLine(sleep: sleep),
+                  SizedBox(height: desktop ? 22 : 18),
+                  TabSlide(
+                    index: kSleepTabs.indexWhere((tab) => tab.id == _active),
+                    count: kSleepTabs.length,
+                    onChanged: (next) => _selectTab(kSleepTabs[next].id),
+                    tabs: _TabBar(active: _active, onChange: _selectTab),
+                    builder: (next) => _SleepList(
+                      tracks: sleepTracksOf(kSleepTabs[next].id),
+                      sleep: sleep,
+                      desktop: desktop,
+                      wide: wide,
+                      gap: isUltraWide(width) ? 72 : 56,
                     ),
                   ),
-                ),
+                  const SizedBox(height: 26),
+                  const _FootLine(text: '晚安，好梦。'),
+                ],
+              );
+              // 内容短于视口时也必须贴顶：滚动视口本身撑满整屏，
+              // 页面不会「浮在半空」（与 React 的 top 对齐一致）。
+              return SingleChildScrollView(
+                key: const Key('sleep-scroll'),
+                physics: const SoftBouncingScrollPhysics(),
+                // 桌面把页边挪进里面的 Padding（Stack 要占满整窗，才放得下窗口角那一排）。
+                padding: desktop
+                    ? EdgeInsets.zero
+                    : EdgeInsets.fromLTRB(
+                        16,
+                        // 页头内容顶部内缩 18（与 Web 侧 `.app--sleep` 的
+                        // `padding-top: calc(18px + env(safe-area-inset-top))` 同档）；
+                        // 刘海 / 状态栏那截由外层 SafeArea 让出。
+                        18,
+                        16,
+                        24 + MediaQuery.paddingOf(context).bottom,
+                      ),
+                child: desktop
+                    ? Stack(
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              outer + inset,
+                              insetTop,
+                              outer + inset,
+                              32,
+                            ),
+                            child: body,
+                          ),
+                          Positioned(top: 12, right: 10, child: actions),
+                        ],
+                      )
+                    : body,
               );
             },
           ),
@@ -200,10 +223,17 @@ class _SleepPageState extends State<SleepPage> {
 /// 页头：左侧夜色 logo + 休眠 / SLEEP MODE；
 /// 右侧睡眠定时器 + 「电台」互跳 + 音乐回退 + 更多。
 class _Header extends StatelessWidget {
-  const _Header({required this.onBack, required this.onOpenRadio});
+  const _Header({
+    required this.onBack,
+    required this.onOpenRadio,
+    this.showActions = true,
+  });
 
   final VoidCallback onBack;
   final VoidCallback? onOpenRadio;
+
+  /// 桌面档这一排由外层 Stack 摆到窗口角，页头里不再放（见 `SleepPage.build`）。
+  final bool showActions;
 
   @override
   Widget build(BuildContext context) {
@@ -261,7 +291,12 @@ class _Header extends StatelessWidget {
           ],
         ),
         const Spacer(),
-        _HeadActions(onBack: onBack, onOpenRadio: onOpenRadio, narrow: narrow),
+        if (showActions)
+          _HeadActions(
+            onBack: onBack,
+            onOpenRadio: onOpenRadio,
+            narrow: narrow,
+          ),
       ],
     );
   }

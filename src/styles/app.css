@@ -7930,3 +7930,72 @@ body.is-sleep-page .app {
     display: none;
   }
 }
+
+/* --------------------------------------------------------------------------
+   11.6 电台 / 休眠也贴角：右上角那一排落到窗口右上（12 / 10）
+   --------------------------------------------------------------------------
+   音乐页整卡铺满后，右上角那一排（模式切换 / 助眠 / 电台 / 更多）是贴在
+   窗口角上的（11.5）。电台 / 休眠两页还是「带版心的长页」，那一排跟着版心
+   落在 1680 框里 —— 1912 窗口下差 174px（⋯ 1728 对 1902），切页时这排会横跳
+   一大截（2026-11-30 用户接着要求「这两页也贴角」）。
+
+   版心与页边不动（760 / 1304 / 1616 与 24、28 那几档逐档保留），否则整页
+   卡片与列表会跟着重排。做法只是把**页盒**（.app--radio / .app--sleep）
+   放开到窗口宽、内边距归零，再把原来的版心 + 页边原样搬到 .radio-page /
+   .sleep-page 上 —— 内容几何与改之前逐像素相同；右上角那组从页头流内摘出来，
+   绝对定位到页盒右上角（上缘 12、右侧 10），与音乐页顶栏、与小屏同一口径。
+
+   两页的页头品牌仍留在版心左缘（它们不是铺满的卡，品牌不该跟着跑到窗口边）。
+   ---- */
+@media (min-width: 900px) {
+  .app--radio,
+  body.is-radio-page .app,
+  .app--sleep,
+  body.is-sleep-page .app {
+    position: relative;
+    max-width: none;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* 900~1279：本站这一档的版心是 760（.radio-page / .sleep-page 上那条
+     `max-width: 760px`），页边 24/28/28 原本在 .app 上 —— 搬到内容盒后
+     max-width 要按 border-box 把两侧内边距加回来，内容才是原来的 760。 */
+  .radio-page,
+  .sleep-page {
+    max-width: 816px;
+    margin: 0 auto;
+    padding: 24px 28px 28px;
+  }
+
+  /* 右上角那三颗（休眠/电台互跳 + 音乐 + 更多）：与音乐页顶栏同一条角线。
+     页头本身还在流内（品牌不动），只把这一组脱出来贴着窗口。 */
+  .radio-head__actions,
+  .sleep-head__actions {
+    position: absolute;
+    top: 12px;
+    right: 10px;
+    margin-left: 0;
+    z-index: 6;
+  }
+}
+
+@media (min-width: 1280px) {
+  /* 这一档原先整页放开（.radio-page/.sleep-page `max-width: none`），
+     内容宽 = 1360 - 28×2 = 1304 —— 换到内容盒上同样要还原 1304。 */
+  .radio-page,
+  .sleep-page {
+    max-width: 1360px;
+    padding: 24px 28px 28px;
+  }
+}
+
+@media (min-width: 1680px) {
+  /* 满宽档：1680 框、32 的页边，内容 1616（原先由 .app 的 28/32/32 给）。 */
+  .radio-page,
+  .sleep-page {
+    max-width: 1680px;
+    padding: 28px 32px 32px;
+  }
+}

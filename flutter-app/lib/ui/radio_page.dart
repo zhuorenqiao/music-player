@@ -112,60 +112,87 @@ class _RadioPageState extends State<RadioPage> {
                       contentMaxWidth(width),
                     )
                   : width;
-              return Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: maxWidth),
-                  child: SingleChildScrollView(
-                    key: const Key('radio-scroll'),
-                    // iOS 橡皮筋手感，但触边回弹压浅、放软：5000px/s 甩到底
-                    // 从 122px 收到 46px，首帧位移不再跳一大截
-                    //（细节见 scroll_physics.dart 的注释）。
-                    physics: const SoftBouncingScrollPhysics(),
-                    padding: desktop
-                        ? EdgeInsets.fromLTRB(inset, insetTop, inset, 32)
-                        : EdgeInsets.fromLTRB(
-                            16,
-                            // 页头内容顶部内缩 18（与 Web 侧 `.app--radio` 的
-                            // `padding-top: calc(18px + env(safe-area-inset-top))` 同档）；
-                            // 刘海 / 状态栏那截由外层 SafeArea 让出。
-                            18,
-                            16,
-                            24 + MediaQuery.paddingOf(context).bottom,
-                          ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _Header(
-                          onBack: widget.onBack,
-                          onOpenSleep: widget.onOpenSleep,
-                        ),
-                        _Greeting(desktop: desktop, wide: wide),
-                        SizedBox(height: wide ? 26 : (desktop ? 24 : 20)),
-                        _HeroCard(radio: radio, desktop: desktop, wide: wide),
-                        const SizedBox(height: 14),
-                        _StatusLine(radio: radio),
-                        SizedBox(height: desktop ? 22 : 18),
-                        TabSlide(
-                          index: radioTabs().indexWhere(
-                            (tab) => tab.id == _active,
-                          ),
-                          count: radioTabs().length,
-                          onChanged: (next) => _selectTab(radioTabs()[next].id),
-                          tabs: _TabBar(active: _active, onChanged: _selectTab),
-                          builder: (next) => _StationList(
-                            stations: radioStationsOf(radioTabs()[next].id),
-                            radio: radio,
-                            desktop: desktop,
-                            wide: wide,
-                            gap: isUltraWide(width) ? 72 : 56,
-                          ),
-                        ),
-                        const SizedBox(height: 26),
-                        _FootLine(text: '让声音，慢一点。'),
-                      ],
+              // 版心实际宽度（居中后卡与行表站的那一列）。
+              final columnWidth = math.min(maxWidth, width);
+              // 窗口两侧留给版心的留白（居中）。
+              final outer = math.max(0.0, (width - columnWidth) / 2);
+              // 右上角那一排 2026-11-30 起贴**窗口**右上角（上缘 12、右侧 10），
+              // 与音乐页整卡铺满后的顶栏、与小屏同一口径。它和页头品牌不在
+              // 同一列里了：桌面用一层全窗宽的 Stack 把它绝对摆到窗口角，
+              // 版心（760 / 1304 / 1616）与页边照旧 —— 平移进版心外的做法会被
+              // SingleChildScrollView 的裁剪和命中测试卡住（点不到）。
+              final actions = _HeadActions(
+                onBack: widget.onBack,
+                onOpenSleep: widget.onOpenSleep,
+                narrow: false,
+              );
+              final body = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Header(
+                    onBack: widget.onBack,
+                    onOpenSleep: widget.onOpenSleep,
+                    showActions: !desktop,
+                  ),
+                  _Greeting(desktop: desktop, wide: wide),
+                  SizedBox(height: wide ? 26 : (desktop ? 24 : 20)),
+                  _HeroCard(radio: radio, desktop: desktop, wide: wide),
+                  const SizedBox(height: 14),
+                  _StatusLine(radio: radio),
+                  SizedBox(height: desktop ? 22 : 18),
+                  TabSlide(
+                    index: radioTabs().indexWhere((tab) => tab.id == _active),
+                    count: radioTabs().length,
+                    onChanged: (next) => _selectTab(radioTabs()[next].id),
+                    tabs: _TabBar(active: _active, onChanged: _selectTab),
+                    builder: (next) => _StationList(
+                      stations: radioStationsOf(radioTabs()[next].id),
+                      radio: radio,
+                      desktop: desktop,
+                      wide: wide,
+                      gap: isUltraWide(width) ? 72 : 56,
                     ),
                   ),
-                ),
+                  const SizedBox(height: 26),
+                  _FootLine(text: '让声音，慢一点。'),
+                ],
+              );
+              return SingleChildScrollView(
+                key: const Key('radio-scroll'),
+                // iOS 橡皮筋手感，但触边回弹压浅、放软：5000px/s 甩到底
+                // 从 122px 收到 46px，首帧位移不再跳一大截
+                //（细节见 scroll_physics.dart 的注释）。
+                physics: const SoftBouncingScrollPhysics(),
+                // 桌面把页边挪到里面的 Padding（Stack 要占满整窗，才放得下窗口角的那一排）；
+                // 窄屏仍是 16 的页边。
+                padding: desktop
+                    ? EdgeInsets.zero
+                    : EdgeInsets.fromLTRB(
+                        16,
+                        // 页头内容顶部内缩 18（与 Web 侧 `.app--radio` 的
+                        // `padding-top: calc(18px + env(safe-area-inset-top))` 同档）；
+                        // 刘海 / 状态栏那截由外层 SafeArea 让出。
+                        18,
+                        16,
+                        24 + MediaQuery.paddingOf(context).bottom,
+                      ),
+                child: desktop
+                    // 版心（内容宽与改之前逐像素相同）+ 贴在窗口角的那一排
+                    ? Stack(
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              outer + inset,
+                              insetTop,
+                              outer + inset,
+                              32,
+                            ),
+                            child: body,
+                          ),
+                          Positioned(top: 12, right: 10, child: actions),
+                        ],
+                      )
+                    : body,
               );
             },
           ),
@@ -264,10 +291,17 @@ class _HeadActions extends StatelessWidget {
 /// 添加 / 清空播放列表，免得听着电台误操作了音乐曲库；定时器与换肤都在里面。
 /// 右侧几颗都在这一行里（窄屏只剩 32×32 的图标），页头随页面滚动，滚出去就跟着看不见。
 class _Header extends StatelessWidget {
-  const _Header({required this.onBack, required this.onOpenSleep});
+  const _Header({
+    required this.onBack,
+    required this.onOpenSleep,
+    this.showActions = true,
+  });
 
   final VoidCallback onBack;
   final VoidCallback? onOpenSleep;
+
+  /// 桌面档这一排由外层 Stack 摆到窗口角，页头里不再放（见 `RadioPage.build`）。
+  final bool showActions;
 
   @override
   Widget build(BuildContext context) {
@@ -323,7 +357,12 @@ class _Header extends StatelessWidget {
           ],
         ),
         const Spacer(),
-        _HeadActions(onBack: onBack, onOpenSleep: onOpenSleep, narrow: narrow),
+        if (showActions)
+          _HeadActions(
+            onBack: onBack,
+            onOpenSleep: onOpenSleep,
+            narrow: narrow,
+          ),
       ],
     );
   }
