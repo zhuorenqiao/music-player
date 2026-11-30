@@ -253,8 +253,54 @@ void main() {
       expect(toasts.items.last.$2, 6000);
     });
 
-    test('前 2 个对不上逐条提示，其余汇总，且不改任何曲目', () async {
-      final playlist = Playlist(tracks: [t('1', title: '十年')]);
+    test('文件名对不上 → 挂到当前曲目并说明原因（不再拒绝）', () async {
+      // 2026-11-30：撤掉「必须同名」的限制。歌词站 / 剪辑软件导出的名字常带
+      // 前后缀（如「火影忍者-myanswer.lrc」配曲目「myanswer」），名字对不上
+      // 不代表歌词不对，一律拒绝等于用户没法手动挂词。
+      final playlist = Playlist(
+        tracks: [
+          t('1', title: 'myanswer', artist: 'Seamo', src: '/m/myanswer.flac'),
+        ],
+      );
+      playlist.setCurrentById('1');
+      final toasts = RecordingToasts();
+      final manual = ManualLyrics(playlist: playlist, toasts: toasts);
+      final dir = await Directory.systemTemp.createTemp('lrc-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/火影忍者-myanswer.lrc')
+        ..writeAsStringSync('[00:01]甲\n[00:02]乙');
+
+      final result = await manual.apply([file.path]);
+      expect(result.matched, 1);
+      expect(result.unmatched, 0);
+      final track = playlist.byId('1')!;
+      expect(track.lyrics, '[00:01]甲\n[00:02]乙');
+      expect(track.lyricsSource, 'manual');
+      expect(
+        toasts.items.last.$1,
+        '文件名没对上，已把「火影忍者-myanswer.lrc」挂到正在播放的「myanswer」：2 行歌词',
+      );
+      expect(toasts.items.last.$2, 6000);
+    });
+
+    test('没有当前曲目、列表只有一首 → 也挂到那一首（文案不提「正在播放」）', () async {
+      final playlist = Playlist(tracks: [t('1', title: 'myanswer')]);
+      playlist.clearCurrent();
+      final toasts = RecordingToasts();
+      final manual = ManualLyrics(playlist: playlist, toasts: toasts);
+      final dir = await Directory.systemTemp.createTemp('lrc-');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/随便什么名字.lrc')
+        ..writeAsStringSync('[00:01]甲');
+
+      final result = await manual.apply([file.path]);
+      expect(result.matched, 1);
+      expect(playlist.byId('1')!.lyricsSource, 'manual');
+      expect(toasts.items.last.$1, '文件名没对上，已把「随便什么名字.lrc」挂到「myanswer」：1 行歌词');
+    });
+
+    test('确实没处可挂（空列表）：前 2 个逐条提示，其余汇总，且不改任何曲目', () async {
+      final playlist = Playlist(tracks: const []);
       final toasts = RecordingToasts();
       final manual = ManualLyrics(playlist: playlist, toasts: toasts);
       final dir = await Directory.systemTemp.createTemp('lrc-');
@@ -267,15 +313,14 @@ void main() {
 
       final result = await manual.apply(paths);
       expect(result.unmatched, 4);
-      expect(playlist.byId('1')!.lyrics, '');
+      expect(playlist.size, 0);
       final messages = toasts.items.map((e) => e.$1).toList();
-      expect(messages.where((m) => m.startsWith('未找到与')).length, 2);
-      // 逐字断言前两条的完整话术，不只断前缀 —— 后半句「同名的曲目，已拒绝替换」
-      // 是用户唯一能看到的「为什么没换上」的说明，必须钉住。
-      expect(messages[0], '未找到与「不存在0.lrc」同名的曲目，已拒绝替换');
-      expect(messages[1], '未找到与「不存在1.lrc」同名的曲目，已拒绝替换');
-      expect(messages.last, '另有 2 个歌词文件没有找到对应曲目');
-      // 配对失败与汇总都是 info 级、6000ms（React 传的是 'info'）。
+      // 逐字断言前两条的完整话术，不只断前缀 —— 「没有正在播放的歌可挂歌词」
+      // 是用户唯一能看到的「为什么没挂上」的说明，必须钉住。
+      expect(messages[0], '「不存在0.lrc」没找到同名曲目，也没有正在播放的歌可挂歌词，已跳过');
+      expect(messages[1], '「不存在1.lrc」没找到同名曲目，也没有正在播放的歌可挂歌词，已跳过');
+      expect(messages.last, '另有 2 个歌词文件没有可挂载的曲目');
+      // 没处可挂与汇总都是 info 级、6000ms（React 传的是 'info'）。
       expect(toasts.items.last.$2, 6000);
     });
 

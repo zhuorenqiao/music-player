@@ -34,7 +34,9 @@ function isRealArtist(artist: string): boolean {
  *   45 拆出歌名且歌手也对得上
  *   40 曲名完全一致
  *   30 只有拆出的歌名一致
- * 一分都没有就返回 null（宁可跳过，也别把 N 份歌词轮流盖到同一首正在播的歌上）。
+ * 一分都没有就返回 null —— 名字猜不出归属，由调用方（`library.tsx` 的
+ * `applyLyricsFiles`）兜底挂到当前曲目；这里不自己决定落到哪首，
+ * 免得同一份歌词被轮流盖到列表里所有曲目上。
  * @param fileName 歌词文件名
  * @param tracks 播放列表里的曲目
  * @returns 匹配到的曲目或 null

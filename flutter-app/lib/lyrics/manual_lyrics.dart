@@ -18,7 +18,8 @@
 // * 打分是 **Math.max 叠加**而不是覆盖：三条规则可能先后命中同一首曲目，先写的
 //   40 分与后写的 30 分取大；`score > bestScore` 是**严格**大于，所以同分取列表里
 //   靠前的那首；`bestScore > 0` 才返回曲目，一分都没有就给 null ——
-//   「宁可跳过，也别把 N 份歌词轮流盖到同一首正在播的歌上」（原版注释）；
+//   配对函数本身只负责「按名字猜」，猜不到交给 [ManualLyrics.apply] 兜底挂到
+//   当前曲目（2026-11-30 起不再拒绝：名字对不上不等于歌词不对）；
 // * hasArtist 排除「本地文件」与「未知歌手」两个占位名：本地导入没有标签时
 //   artist 正是这个占位值，若参与 50 分判定，`<artist> - <title>` 就成了恒真的
 //   兜底匹配，会把真正该赢的 40 分候选挤掉；
@@ -51,7 +52,7 @@ const int kMaxLyricsBytes = 512 * 1024;
 /// 比默认的 3200 长一倍，因为文件名配对失败时用户需要读完整句才知道是哪个文件。
 const int _lyricsToastMs = 6000;
 
-/// 逐条点名「没找到同名曲目」的上限，其余合成一句汇总（library.tsx:82-88 / 105-107）。
+/// 逐条点名「没处可挂」的上限，其余合成一句汇总（library.tsx:82-88 / 105-107）。
 const int _maxNamedUnmatched = 2;
 
 /// 空白压缩用的正则。与 [_normalizeName] 的注释同一条：这里只是**压缩**。
@@ -116,8 +117,8 @@ String _displayNameOf(String path) {
 ///
 /// 四档分数一字不改：50 = 「歌手 - 歌名」组合名完全一致；45 = 拆出的歌名与歌手
 /// 都对得上；40 = 曲名完全一致；30 = 只有拆出的歌名一致。
-/// 一分都没有就返回 null —— **不兜底挂到当前曲目**（原版 66-67 的注释：
-/// 名字对不上的歌词很可能属于另一首歌，覆盖上去比不挂更糟）。
+/// 一分都没有就返回 null —— 名字猜不出归属，由 [ManualLyrics.apply] 兜底挂到
+/// 当前曲目；这里不自己决定落到哪首，免得同一份歌词被轮流盖到列表里所有曲目上。
 Track? matchLyricsTrack(String fileName, List<Track> tracks) {
   final raw = _stripExtension(fileName);
   final base = _normalizeName(raw);
@@ -191,7 +192,7 @@ Future<LyricsFileRead> readLyricsFile(
   }
 }
 
-/// 手动 `.lrc` 的批量应用：逐条读、逐条配对、成功就改活对象并提示。
+/// 手动 `.lrc` 的批量应用：逐条读、逐条配对（配不上就挂当前曲目）、成功就改活对象并提示。
 ///
 /// **不落库**：返回 `(matched, unmatched)`，由调用方（`LibraryState`）在整批结束后
 /// 落一次。这是与原版唯一的**有意差异** —— React 在循环里每成功一条就
@@ -204,18 +205,24 @@ class ManualLyrics {
   final Playlist playlist;
   final ToastSink toasts;
 
-  /// 应用一批歌词文件，返回 (命中, 未命中)。
+  /// 应用一批歌词文件，返回 (命中, 没处可挂)。
+  ///
+  /// 文件名只用来「猜」这份歌词属于哪首：猜得到按名字配；猜不到就交给用户
+  /// 眼前这首（正在播的那首，列表里只有一首时就是那一首）。歌词站 / 剪辑软件
+  /// 导出的 `.lrc` 名字常带一堆前后缀，名字对不上不代表歌词不对 —— 所以不再
+  /// 拒绝，只有确实没处可挂（空列表 / 没有当前曲目）时才跳过。
   ///
   /// 提示级别与时长对齐原版三处：
   ///   - 读取 / 解析失败 → [ToastSink.error]、6000ms（原版 'error' 色）；
-  ///   - 配对失败、汇总、成功 → [ToastSink.show]、6000ms（文案不含「失败 /
+  ///   - 没处可挂、汇总、成功 → [ToastSink.show]、6000ms（文案不含「失败 /
   ///     不支持 / 无法」，自然落在 info 色，与 React 传 'info' 等价）。
   Future<({int matched, int unmatched})> apply(List<String> paths) async {
     var matched = 0;
     var unmatched = 0;
-    // 当前曲目只影响成功话术的措辞。配对与写回都不移动光标，所以整个循环里
-    // current 不变，读一次就够（原版在循环内读，值相同）。
+    // 当前曲目决定兜底挂到哪首，也影响成功话术的措辞。配对与写回都不移动
+    // 光标，所以整个循环里 current 不变，读一次就够（原版在循环内读，值相同）。
     final currentId = playlist.current?.id;
+    final current = playlist.current;
 
     for (final path in paths) {
       final displayName = _displayNameOf(path);
@@ -224,13 +231,18 @@ class ManualLyrics {
         toasts.error(read.error, durationMs: _lyricsToastMs);
         continue;
       }
-      final target = matchLyricsTrack(displayName, playlist.tracks);
+      final hit = matchLyricsTrack(displayName, playlist.tracks);
+      // 配不上名字时的兜底：当前曲目优先，其次列表里唯一的一首。
+      final target =
+          hit ??
+          current ??
+          (playlist.tracks.length == 1 ? playlist.tracks.first : null);
       if (target == null) {
         unmatched += 1;
         // 只点名前两个，其余交给循环外的汇总句（原版 `unmatched <= 2`）。
         if (unmatched <= _maxNamedUnmatched) {
           toasts.show(
-            '未找到与「$displayName」同名的曲目，已拒绝替换',
+            '「$displayName」没找到同名曲目，也没有正在播放的歌可挂歌词，已跳过',
             durationMs: _lyricsToastMs,
           );
         }
@@ -246,8 +258,11 @@ class ManualLyrics {
       target.lyricsOrigin = '';
       matched += 1;
 
+      final isCurrent = target.id == currentId;
       toasts.show(
-        target.id == currentId
+        hit == null
+            ? '文件名没对上，已把「$displayName」挂到${isCurrent ? '正在播放的' : ''}「${target.title}」：${read.lineCount} 行歌词'
+            : isCurrent
             ? '已为「${target.title}」加载 ${read.lineCount} 行歌词'
             : '已为「${target.title}」配好 ${read.lineCount} 行歌词，切到这首即可查看',
         durationMs: _lyricsToastMs,
@@ -257,7 +272,7 @@ class ManualLyrics {
     // 汇总句里的 N 是**剩余**个数（总数减去已经点名的那两个），不是总数。
     if (unmatched > _maxNamedUnmatched) {
       toasts.show(
-        '另有 ${unmatched - _maxNamedUnmatched} 个歌词文件没有找到对应曲目',
+        '另有 ${unmatched - _maxNamedUnmatched} 个歌词文件没有可挂载的曲目',
         durationMs: _lyricsToastMs,
       );
     }

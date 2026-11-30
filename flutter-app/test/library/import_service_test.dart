@@ -918,9 +918,9 @@ void main() {
     expect(result.rejected, 0);
     expect(result.rejectedNames, isEmpty);
     expect(playlist.size, 0, reason: '.lrc 是歌词，不是曲目');
-    // 列表里没有同名曲目 → 只发一句「未找到…」，绝不是「不支持的文件格式」。
+    // 列表空、没有当前曲目 → 没处可挂，只发一句「已跳过」，绝不是「不支持的文件格式」。
     expect(toasts.errors, isEmpty);
-    expect(toasts.messages, ['未找到与「十年.lrc」同名的曲目，已拒绝替换']);
+    expect(toasts.messages, ['「十年.lrc」没找到同名曲目，也没有正在播放的歌可挂歌词，已跳过']);
   });
 
   test('没装配 manualLyrics 时 .lrc 退回原样：仍算拒绝', () async {

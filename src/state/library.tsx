@@ -98,12 +98,16 @@ export function useLibrary() {
    *
    * 手动歌词优先级最高：挂上后 `lyricsSource = 'manual'`，
    * 自动匹配那条路会显式跳过它（见 state/lyrics.tsx）。
-   * 文件名匹配不到曲目时一律拒绝（不再兜底挂到当前曲目）——
-   * 名字对不上的歌词很可能属于另一首歌，覆盖上去比不挂更糟。
+   *
+   * 文件名只拿来「猜」这份歌词属于哪首：猜得到就按名字配；猜不到就交给
+   * 用户眼前这首（正在播的那首，列表里只有一首时就是那一首）。歌词站、
+   * 剪辑软件导出的 .lrc 名字常带一堆前后缀，名字对不上不代表歌词不对，
+   * 拦下来只会让用户没法手动挂词 —— 所以不再拒绝，只在确实没处可挂
+   * （空列表 / 没有当前曲目）时跳过并说明。
    */
   const applyLyricsFiles = useCallback(async (files: File[]) => {
     const live = () => playlist.tracks as Track[];
-    let unmatched = 0;
+    let skipped = 0;
 
     for (const file of files) {
       const result = await readLyricsFile(file);
@@ -111,13 +115,21 @@ export function useLibrary() {
         show(result.error, 'error', 6000);
         continue;
       }
-      const current = playlist.current as Track | null;
-      const target = matchLyricsTrack(file.name, live());
+      const tracks = live();
+      const currentId = (playlist.current as Track | null)?.id ?? null;
+      const current = currentId ? tracks.find((track) => track.id === currentId) ?? null : null;
+      const matched = matchLyricsTrack(file.name, tracks);
+      // 配不上名字时的兜底：当前曲目优先，其次列表里唯一的一首。
+      const target = matched ?? current ?? (tracks.length === 1 ? tracks[0] : null);
 
       if (!target) {
-        unmatched += 1;
-        if (unmatched <= 2) {
-          show(`未找到与「${file.name}」同名的曲目，已拒绝替换`, 'info', 6000);
+        skipped += 1;
+        if (skipped <= 2) {
+          show(
+            `「${file.name}」没找到同名曲目，也没有正在播放的歌可挂歌词，已跳过`,
+            'info',
+            6000,
+          );
         }
         continue;
       }
@@ -136,17 +148,20 @@ export function useLibrary() {
       });
       refresh();
       persist();
+      const isCurrent = target.id === currentId;
       show(
-        target.id === current?.id
-          ? `已为「${target.title}」加载 ${result.lineCount} 行歌词`
-          : `已为「${target.title}」配好 ${result.lineCount} 行歌词，切到这首即可查看`,
+        matched
+          ? isCurrent
+            ? `已为「${target.title}」加载 ${result.lineCount} 行歌词`
+            : `已为「${target.title}」配好 ${result.lineCount} 行歌词，切到这首即可查看`
+          : `文件名没对上，已把「${file.name}」挂到${isCurrent ? '正在播放的' : ''}「${target.title}」：${result.lineCount} 行歌词`,
         'info',
         6000,
       );
     }
 
-    if (unmatched > 2) {
-      show(`另有 ${unmatched - 2} 个歌词文件没有找到对应曲目`, 'info', 6000);
+    if (skipped > 2) {
+      show(`另有 ${skipped - 2} 个歌词文件没有可挂载的曲目`, 'info', 6000);
     }
   }, [persist, playlist, refresh, show]);
 
