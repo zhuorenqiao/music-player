@@ -244,8 +244,8 @@ void main() {
 
   group('休眠页', () {
     testWidgets('三个页签、首曲夜色卡、点行起播', (tester) async {
-      // 取 900~1279 这一档：版心是 760（≥1280 会放开到整页内容宽，见
-      // breakpoints.dart 的 longPageMaxWidth）
+      // 取 900~1279 这一档：桌面通栏铺满（2026-11-30 「铺满」），页边 28，
+      // 所以内容宽 = 视口宽 − 56。
       _setViewport(tester, const Size(1200, 900));
       final h = _Harness();
       addTearDown(h.dispose);
@@ -262,13 +262,13 @@ void main() {
       expect(find.text('夜雨 · 屋檐'), findsNWidgets(2)); // 卡面 + 行表
       expect(
         tester.getSize(find.byKey(const Key('sleep-art-card'))).width,
-        760,
-        reason: '900~1279 版心 760，与 React `.sleep-page` 的 max-width 一致',
+        1144,
+        reason: '桌面铺满：1200 视口去掉左右 28 页边（与 React `.sleep-page` 一致）',
       );
       final cardTopLeft = tester.getTopLeft(
         find.byKey(const Key('sleep-art-card')),
       );
-      expect(cardTopLeft.dx, 220, reason: '1200 视口下 760+56 的版心居中');
+      expect(cardTopLeft.dx, 28, reason: '铺满后内容贴页边 28');
       expect(cardTopLeft.dy, closeTo(182, 2), reason: '页头 + 问候 + 24 间距');
       expect(find.byKey(const Key('sleep-row-sleep-ocean')), findsOneWidget);
       expect(find.text('晚安，好梦。'), findsOneWidget);

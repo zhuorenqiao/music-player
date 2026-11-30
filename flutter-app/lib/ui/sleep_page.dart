@@ -38,10 +38,10 @@ import 'tab_slide.dart';
 /// 播放卡圆角：与音乐页 / 电台页同一档（`--radius-xl`）。
 const double _radius = 24;
 
-/// 桌面版心：与电台页同一条 —— 900~1279 走 760，≥1280 由 [longPageMaxWidth]
-/// 放开到整页内容宽（台表同时拆成两列）。
+/// 桌面版式：与电台页同一条 —— 2026-11-30 第三轮起通栏铺满窗口（只留页边），
+/// 台表在桌面档拆成两列。
 
-/// 桌面版心的左右内边距（React `.app--sleep` 的 28px）。
+/// 桌面铺满时的左右页边（React `.sleep-page` 的 28px，满宽档 32）。
 const double _desktopInset = 28;
 
 /// 卡面上的星点：固定坐标（比例 + 直径 + 透明度），两端共用同一张表。
@@ -125,23 +125,14 @@ class _SleepPageState extends State<SleepPage> {
               final ultra = isUltraWide(width);
               final inset = ultra ? 32.0 : _desktopInset;
               final insetTop = ultra ? 28.0 : 24.0;
-              // 760 是**版心内容**宽（卡与行表 760，与 React `.sleep-page`
-              // max-width 一致）；≥1280 放开到整页内容宽（1360 / 1680 - 56），
-              // 左右的内边距仍在版心之外，所以约束要把两侧加回来。
-              final maxWidth = desktop
-                  ? math.min(
-                      longPageMaxWidth(width) + inset * 2,
-                      contentMaxWidth(width),
-                    )
-                  : width;
-              // 版心实际宽度（顶部居中后卡与行表站的那一列）。
-              final columnWidth = math.min(maxWidth, width);
-              // 窗口两侧留给版心的留白（居中）。
-              final outer = math.max(0.0, (width - columnWidth) / 2);
-              // 右上角那一排 2026-11-30 起贴**窗口**右上角（上缘 12、右侧 10）：
-              // 与音乐页整卡铺满后的顶栏同一口径。桌面用一层全窗宽的 Stack 把它
-              // 绝对摆在窗口角（版心 760 / 1304 / 1616 与页边照旧）——
-              // 单纯平移进版心外会被 SingleChildScrollView 裁剪、也点不到。
+              // 2026-11-30 第三轮「铺满」：内容不再走 760 / 1304 / 1616 的版心，
+              // 通栏铺到窗口、只留页边（900~1679 = 28、满宽档 = 32），与 React
+              // `.sleep-page` 的 `padding: 24px 28px 28px`（满宽档 `28px 32px 32px`）
+              // 同档；页头品牌因此落在窗口左缘 28。
+              final padBottom = ultra ? 32.0 : 28.0;
+              // 右上角那一排贴**窗口**右上角（上缘 12、右侧 10）：与音乐页整卡
+              // 铺满后的顶栏同一口径。桌面用一层全窗宽的 Stack 把它绝对摆在窗口角
+              // —— 单纯平移进版心外会被 SingleChildScrollView 裁剪、也点不到。
               final actions = _HeadActions(
                 onBack: widget.onBack,
                 onOpenRadio: widget.onOpenRadio,
@@ -200,10 +191,10 @@ class _SleepPageState extends State<SleepPage> {
                         children: [
                           Padding(
                             padding: EdgeInsets.fromLTRB(
-                              outer + inset,
+                              inset,
                               insetTop,
-                              outer + inset,
-                              32,
+                              inset,
+                              padBottom,
                             ),
                             child: body,
                           ),

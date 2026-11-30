@@ -38,9 +38,9 @@ import 'tab_slide.dart';
 /// 播放卡圆角：与音乐页那张卡同档（`--radius-xl`）。
 const double _radius = 24;
 
-/// 桌面版心：900~1279 走 760（参考图是手机版式，那一档再摊开反而挤）；
-/// ≥1280 由 [longPageMaxWidth] 放开到整页内容宽，台表同时拆成两列。
-/// （`_maxContent = 760` 这一档写在 [longPageMaxWidth] 的 <1280 分支里。）
+/// 桌面版式：2026-11-30 第三轮起整页**通栏铺满**窗口，只留页边（900~1679 = 28、
+/// 满宽档 = 32），右上角那排按钮贴窗口角 12/10；台表在桌面档拆成两列。
+/// （原 760 / 1304 / 1616 的版心已随「铺满」放开，对应 React 侧同一处 CSS。）
 ///
 /// 滑动的阈值 / 时长都在 `tab_slide.dart` 里（电台与休眠共用一份）。
 
@@ -103,23 +103,14 @@ class _RadioPageState extends State<RadioPage> {
               final ultra = isUltraWide(width);
               final inset = ultra ? 32.0 : kLongPageInset;
               final insetTop = ultra ? 28.0 : 24.0;
-              // 版心是**内容宽**（卡与行表），左右内边距在版心之外，
-              // 所以约束要把两侧加回来：900~1279 = 760 + 56；≥1280 放开到
-              // 整页骨架的内容宽（1360 / 1680 - 56），与 React 同档。
-              final maxWidth = desktop
-                  ? math.min(
-                      longPageMaxWidth(width) + inset * 2,
-                      contentMaxWidth(width),
-                    )
-                  : width;
-              // 版心实际宽度（居中后卡与行表站的那一列）。
-              final columnWidth = math.min(maxWidth, width);
-              // 窗口两侧留给版心的留白（居中）。
-              final outer = math.max(0.0, (width - columnWidth) / 2);
-              // 右上角那一排 2026-11-30 起贴**窗口**右上角（上缘 12、右侧 10），
-              // 与音乐页整卡铺满后的顶栏、与小屏同一口径。它和页头品牌不在
-              // 同一列里了：桌面用一层全窗宽的 Stack 把它绝对摆到窗口角，
-              // 版心（760 / 1304 / 1616）与页边照旧 —— 平移进版心外的做法会被
+              // 2026-11-30 第三轮「铺满」：内容不再走 760 / 1304 / 1616 的版心，
+              // 而是通栏铺到窗口、只留页边（900~1679 = 28、满宽档 = 32），
+              // 与 React `.radio-page` 的 `padding: 24px 28px 28px`（满宽档
+              // `28px 32px 32px`）同档。页头品牌因此落在窗口左缘 28。
+              final padBottom = ultra ? 32.0 : 28.0;
+              // 右上角那一排贴**窗口**右上角（上缘 12、右侧 10），与音乐页整卡
+              // 铺满后的顶栏、与小屏同一口径。它和页头品牌不在同一列里：桌面用
+              // 一层全窗宽的 Stack 把它绝对摆到窗口角 —— 平移进版心外的做法会被
               // SingleChildScrollView 的裁剪和命中测试卡住（点不到）。
               final actions = _HeadActions(
                 onBack: widget.onBack,
@@ -177,15 +168,15 @@ class _RadioPageState extends State<RadioPage> {
                         24 + MediaQuery.paddingOf(context).bottom,
                       ),
                 child: desktop
-                    // 版心（内容宽与改之前逐像素相同）+ 贴在窗口角的那一排
+                    // 通栏铺满（只留页边）+ 贴在窗口角的那一排
                     ? Stack(
                         children: [
                           Padding(
                             padding: EdgeInsets.fromLTRB(
-                              outer + inset,
+                              inset,
                               insetTop,
-                              outer + inset,
-                              32,
+                              inset,
+                              padBottom,
                             ),
                             child: body,
                           ),
