@@ -1,12 +1,15 @@
 // test/ui/chrome_alignment_test.dart
 //
-// 三页右上角那一排的**绝对落位**必须一致：音乐页顶栏、电台页页头、休眠页页头
-// 切来切去时，同一颗按钮（「更多」）不该横跳 / 上下跳。
+// 三页右上角那一排的**绝对落位**：
 //
-// 2026-11-30 用户报「大屏切页时右上角按钮抖」：满宽档（≥1680）音乐页的外边距
-// 是 32/28/32/32（`kUltraPadding`），而电台 / 休眠页还按 28/24 排 —— ⋯ 在
-// 前者是 (1768, 30)，后者是 (1772, 26)，差 4px + 4px。这里把三页在同一尺寸下
-// 摆在一起量，锁住这条口径。
+//   - 音乐页 2026-11-30 起整卡铺满窗口、顶栏浮在卡片右上角 —— ⋯ 上缘 12、
+//     右缘缩进 10（`app.css` 桌面铺满档，与小屏同一口径）；
+//   - 电台 / 休眠两页是带页边的长页（不是铺满的卡），仍按各自的页边距
+//     （900 档 28/24、满宽档 32/28）落位。
+//
+// 两页外页之间必须仍然严格同落位（2026-11-30 用户报过「大屏切页时右上角按钮
+// 抖」：满宽档 32/28/32/32 对 28/24，⋯ 差 4px + 4px）。音乐页那排现在按
+// 卡片角走，与外页的差值是这一版设计有意留下的（见 app.css「11.5 桌面铺满」）。
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_music/core/app_prefs.dart';
@@ -54,7 +57,7 @@ void main() {
     Size(1440, 900),
     Size(1280, 800),
   ]) {
-    testWidgets('三页「更多」同落位 @${size.width.toInt()}', (tester) async {
+    testWidgets('音乐页 ⋯ 贴卡片角、两张外页同落位 @${size.width.toInt()}', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
       addTearDown(tester.view.reset);
@@ -160,14 +163,21 @@ void main() {
       );
 
       final where = '@${size.width.toInt()}';
-      expect(radioMore, musicMore, reason: '$where：电台页「更多」要和音乐页同落位');
-      expect(sleepMore, musicMore, reason: '$where：休眠页「更多」要和音乐页同落位');
+      // 音乐页：整卡铺满，⋯ 贴卡片右上角 —— 上缘 12、右侧缩进 10
+      expect(musicMore.top, closeTo(12, 0.5), reason: '$where：音乐页 ⋯ 上缘 12');
+      expect(
+        size.width - musicMore.right,
+        closeTo(10, 0.5),
+        reason: '$where：音乐页 ⋯ 右侧缩进 10',
+      );
+      // 两张外页（电台 / 休眠）彼此严格同落位
+      expect(radioMore, sleepMore, reason: '$where：电台页「更多」要和休眠页同落位');
       // 两张外页的「音乐」回退与邻居入口同一行（y / height 一致）
-      expect(radioBack.top, musicMore.top, reason: '$where：电台页「音乐」与 ⋯ 同一行');
-      expect(radioBack.height, musicMore.height, reason: '$where：都是 36 高的胶囊');
-      expect(radioSleep.top, musicMore.top, reason: '$where：电台页「助眠」同一行');
-      expect(sleepBack.top, musicMore.top, reason: '$where：休眠页「音乐」同一行');
-      expect(sleepRadio.top, musicMore.top, reason: '$where：休眠页「电台」同一行');
+      expect(radioBack.top, radioMore.top, reason: '$where：电台页「音乐」与 ⋯ 同一行');
+      expect(radioBack.height, radioMore.height, reason: '$where：都是 36 高的胶囊');
+      expect(radioSleep.top, radioMore.top, reason: '$where：电台页「助眠」同一行');
+      expect(sleepBack.top, sleepMore.top, reason: '$where：休眠页「音乐」同一行');
+      expect(sleepRadio.top, sleepMore.top, reason: '$where：休眠页「电台」同一行');
 
       await tester.pumpWidget(const SizedBox());
     });

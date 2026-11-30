@@ -86,11 +86,19 @@ Future<void> openMenu(WidgetTester tester) async {
 }
 
 void main() {
-  headerTest('桌面显示品牌标题与副标题，只一个菜单按钮', (tester) async {
-    await pumpHeader(tester, 1200);
+  headerTest('桌面也没有品牌区：顶栏只剩那一排按钮', (tester) async {
+    await pumpHeader(tester, 1200, onSwitchView: () {}, onOpenSleep: () {}, onOpenRadio: () {});
 
-    expect(find.text('流光音乐'), findsOneWidget);
-    expect(find.text('LIGHT MUSIC PLAYER'), findsOneWidget);
+    // 2026-11-30 起桌面卡片铺满窗口，左上角就是播放列表本身，品牌（logo +
+    // 「流光音乐」+ 英文副标题）整块不再渲染 —— 与小屏同一套。
+    expect(find.text('流光音乐'), findsNothing);
+    expect(find.text('LIGHT MUSIC PLAYER'), findsNothing);
+    expect(find.byKey(const Key('brand-logo')), findsNothing);
+    // 右侧那一排入口都在，且整条顶栏收成按钮自身的大小（浮在卡片角上，
+    // 不能撑满整行横着压住曲目区）
+    expect(find.byKey(const Key('view-mode-button')), findsOneWidget);
+    expect(find.bySemanticsLabel('助眠'), findsOneWidget);
+    expect(find.bySemanticsLabel('电台'), findsOneWidget);
     expect(find.bySemanticsLabel('更多'), findsOneWidget);
     // 视觉文字与读屏名都是「更多」（React `LibraryMenu.tsx:65` 的
     // `<span className="btn__text">更多</span>`）：语义里只能有一套名字，

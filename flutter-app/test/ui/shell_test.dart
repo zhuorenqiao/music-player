@@ -1,8 +1,9 @@
 // test/ui/shell_test.dart
 //
-// 双栏骨架（T24）：900 断点两档、控制条与左栏同底、窄屏贴底、整页不横向溢出、
-// 超宽时内容按大屏档封顶（1360 / 1680）并居中。桌面档两列**融合成一张卡**：
-// 外层一张整卡（[FusedCard]，边框/圆角/玻璃底/磨砂），里面是「面板 + 竖线 + 播放卡」。
+// 双栏骨架（T24）：900 断点两档、控制条与左栏同底、窄屏贴底、整页不横向溢出。
+// 桌面档两列**融合成一张卡**（外层一张整卡 [FusedCard]，边框/圆角/玻璃底/磨砂），
+// 里面是「面板 + 竖线 + 播放卡」。2026-11-30 起桌面也铺满窗口：融合卡直贴四边、
+// 顶栏浮在卡片右上角（12/10），不再有 24/28/28 的外边距与版心（1360/1680）。
 // 沉浸模式的左列面板与大屏歌词页骨架见 `shell_overlay_test.dart`。
 //
 // 只量几何，不碰业务状态：四个区域各挂一个带 key 的 Text，`getRect` 量到的
@@ -65,13 +66,32 @@ void main() {
     // 控制条贴着 stage 那一列的底边，且与左栏面板同底 —— 视觉验收项，不能放宽
     expect(transport.left, stage.left);
     expect(transport.bottom, closeTo(panel.bottom, 1));
-    // 桌面外层 padding 底部 28
-    expect(panel.bottom, closeTo(800 - 28, 0.5));
-    // `.app` 的 max-width 是 border-box：1200 窗口下整页盒仍是 1180，
-    // 内容 = 1180 - 28×2 = 1124，两侧各留 (1200-1180)/2 = 10 + 28 的边距。
-    expect(header.top, closeTo(24, 0.5));
-    expect(panel.left, closeTo(38, 0.5));
-    expect(stage.right, closeTo(1200 - 38, 0.5));
+    // 桌面铺满（app.css「11.5 桌面铺满」）：整卡贴到窗口四边，不再有 24/28/28
+    // 的外边距 —— 面板底边 / 左缘就是窗口底边 / 左缘。
+    expect(panel.bottom, closeTo(800, 0.5));
+    expect(panel.left, closeTo(0, 0.5));
+    expect(stage.right, closeTo(1200, 0.5));
+    // 顶栏浮在卡片右上角：上缘 12、右侧内侧 10（对译 `.app__header` 的
+    // `position: absolute; top: 12px; right: 0; padding: 0 10px`）。
+    expect(header.top, closeTo(12, 0.5));
+    expect(header.right, closeTo(1200 - 10, 0.5));
+  });
+
+  testWidgets('桌面铺满：融合卡贴满窗口四边，顶栏浮在卡上', (tester) async {
+    await pumpAt(tester, 1200, 800);
+
+    final card = tester.getRect(find.byType(FusedCard));
+    // 卡片四边 = 窗口四边（app.css「11.5 桌面铺满」：`.app { padding: 0 }` +
+    // `.app__main { border: none; border-radius: 0 }`）
+    expect(card.top, closeTo(0, 0.5));
+    expect(card.left, closeTo(0, 0.5));
+    expect(card.right, closeTo(1200, 0.5));
+    expect(card.bottom, closeTo(800, 0.5));
+    // 顶栏不占流：卡片从窗口顶边开始，按钮叠在它右上角
+    expect(find.byKey(const Key('header')), findsOneWidget);
+    final header = tester.getRect(find.byKey(const Key('header')));
+    expect(header.top, closeTo(12, 0.5));
+    expect(header.right, closeTo(1200 - 10, 0.5));
   });
 
   testWidgets('桌面双栏融合：只有一张整卡、一层磨砂，子卡不再自带卡面', (tester) async {
@@ -89,19 +109,17 @@ void main() {
     expect(find.byKey(const Key('fused-divider')), findsNothing);
   });
 
-  testWidgets('超宽 1920：整卡封顶 1680（内容 1616）且水平居中', (tester) async {
+  testWidgets('超宽 1920：卡片铺满整宽（不再封 1680）', (tester) async {
     await pumpAt(tester, 1920, 1080);
 
     final stage = tester.getRect(find.byKey(const Key('stage')));
     final panel = tester.getRect(find.byKey(const Key('panel')));
 
-    // 原版 `.app { max-width: 1680px }`（`@media (min-width: 1680px)`，
-    // app.css:5069-5072）数的是 **border-box**：1680 里含 28/32/32 的左右边距，
-    // 卡片本身只有 1680 - 32×2 = 1616（React 端 1912 窗口下的实拍值 1615）。
-    expect(stage.right - panel.left, closeTo(1616, 0.5));
-    // 整页盒 1680 居中 ⇒ 卡片左右各 (1920-1680)/2 + 32 = 152
-    expect(panel.left, closeTo(152, 0.5));
-    expect(1920 - stage.right, closeTo(152, 0.5));
+    // 2026-11-30 起桌面整卡铺满窗口：旧版 `.app { max-width: 1680 }`（含 32/32
+    // 左右边距、卡片只有 1616）作废，卡片左右直接贴到窗口。
+    expect(stage.right - panel.left, closeTo(1920, 0.5));
+    expect(panel.left, closeTo(0, 0.5));
+    expect(1920 - stage.right, closeTo(0, 0.5));
   });
 
   testWidgets('窄屏 420 宽：只有一张播放卡（stage + transport），列表收进弹层', (tester) async {

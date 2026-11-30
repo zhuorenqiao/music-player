@@ -287,11 +287,14 @@ class TransportBar extends StatelessWidget {
         // （`@media (max-width: 899px) { .transport { padding-bottom:
         // calc(30px + env(safe-area-inset-bottom)) } }`）。安全区在本层之外
         // 由 [SafeArea] 让出，与 CSS 的 env() 同效。
+        // 桌面档 2026-11-30 也跟着铺满（卡片贴窗口四边）：底边从 12 补到 20，
+        // 与 React 桌面铺满档 `padding-bottom: calc(20px + env(...))` 同值 ——
+        // 否则控制行离窗口底边比 Web 近 8px。
         padding: EdgeInsets.fromLTRB(
           desktop ? 16 : 14,
           14,
           desktop ? 16 : 14,
-          desktop ? 12 : 30,
+          desktop ? 20 : 30,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

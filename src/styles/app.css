@@ -5308,6 +5308,77 @@ body.is-lightbox-open {
 }
 
 /* --------------------------------------------------------------------------
+   11.5 桌面铺满：整页只剩一张卡（2026-11-30 用户反馈）
+   --------------------------------------------------------------------------
+   桌面档（≥900）不再让顶栏单独占一行、卡片四周也不再留白：
+   · 左侧品牌（logo + 名称）整块隐藏，顶栏不再有「左半边」；
+   · 右侧那排（模式切换 / 助眠 / 电台 / 更多）浮到卡片自己的右上角，
+     位置与小屏同一口径 —— 上缘 12px、右侧缩进 10px；
+   · 播放卡去边框去圆角、贴满窗口四边，不再有 16/24/28 那圈外边距，
+     与小屏一样是「一张卡铺满窗口」，只是桌面上仍保留左列播放列表；
+   · 简约 / 沉浸两种模式同一套（沉浸页的页头右端让出那排按钮，见下）。
+
+   电台 / 休眠两页有自己的页头与版心（`.app--radio` / `.app--sleep`，
+   ≥1680 那档还单独给 28/32/32），这里用 :not() 把两页排除在外，
+   免得把另外两页的版心一起改掉。 */
+@media (min-width: 900px) {
+  .app:not(.app--radio):not(.app--sleep) {
+    /* 铺满：外边距全部去掉（含 ≥1680 那档的 28/32/32） */
+    position: relative;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    /* 顶栏浮上去之后，纵向只剩主卡这一段 */
+    gap: 0;
+  }
+
+  /* 品牌整块隐藏：卡片右上角只留那排按钮 */
+  .app:not(.app--radio):not(.app--sleep) .brand {
+    display: none;
+  }
+
+  /* 顶栏浮到卡片右上角：与小屏同一条口径（上缘 12px、右侧缩进 10px），
+     简约 / 沉浸两页同一个位置 —— 切模式时这一排不会上下跳。
+     只贴右边、不给 left：盒子按按钮大小收窄，横着不会盖住曲目信息。 */
+  .app:not(.app--radio):not(.app--sleep) .app__header {
+    position: absolute;
+    top: 12px;
+    right: 0;
+    /* 主卡自己有 isolation，顶栏浮上去要明确压在卡片内容之上 */
+    z-index: 6;
+    padding: 0 10px;
+    justify-content: flex-end;
+  }
+
+  /* 整卡铺满：边框与圆角去掉，四角交给窗口自己裁 */
+  .app:not(.app--radio):not(.app--sleep) > .app__main {
+    border: none;
+    border-radius: 0;
+  }
+
+  /* 玻璃糊图那两条（简约 / 沉浸各一条）写死了 var(--radius-xl)，
+     卡片归零后要跟着归零，否则四角会露出圆角剪切边 */
+  body:not(.is-lyrics-page) .player > .glass-frost,
+  body.is-lyrics-page .player > .glass-frost {
+    border-radius: 0;
+  }
+
+  /* 沉浸页：页头右端让出浮着的那一排 —— 模式切换 96 + 助眠 71 + 电台 71 +
+     更多 43 + 三处 8px 间距（≈305）+ 10px 缩进 ≈ 315，再留 8px 余量。
+     歌名本身 `min-width: 0` + 省略号，扣掉这段就自动在图标左侧收起。 */
+  body.is-lyrics-page .lyrics-page__head {
+    padding-right: 323px;
+  }
+
+  /* 卡片贴到窗口底边后，控制条底边只剩 12px 会显得挤，补到 20px
+     （env() 保留：iPad 这类带安全区的宽屏仍要让位） */
+  .app:not(.app--radio):not(.app--sleep) .transport {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  }
+}
+
+/* --------------------------------------------------------------------------
    12. 无障碍：尊重「减少动态效果」
    -------------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {

@@ -1,15 +1,18 @@
 // lib/ui/header.dart
 //
-// 顶栏：左侧品牌区，右侧「模式切换」+「电台」+「更多」。
+// 顶栏：只有右侧那一排入口（模式切换 / 助眠 / 电台 / 更多）。
 //
+//   - 宽 ≥900：一排 36px 高的文字胶囊（图标 + 文字），浮在播放卡右上角 ——
+//     `HomeLayout` 把整条顶栏 `Positioned(top: 12, right: 10)` 叠在卡上
+//     （对译 app.css「11.5 桌面铺满」）。左侧品牌（logo + 「流光音乐」）2026-11-30
+//     起两种尺寸都不再出现：桌面卡片铺满窗口后，左上角就是播放列表本身，
+//     没有一行「品牌栏」了。
 //   - 宽 <900（`!isDesktop`，与 `@media (max-width: 899px)` 同档）：
-//     品牌整块不渲染（页面已铺满，品牌让位给卡片），按钮只留图标、
-//     并且**不再有按钮的「地」**（无底色 / 无描边 / 无圆角），看上去就是一枚
-//     浮在卡片右上角的 ⋯；「模式切换」整个不渲染 —— 点封面板 / 曲目区就能进歌词页，
-//     歌词页点空白处就能退回来，这颗按钮在小屏是重复的。顶栏只剩「电台」与「更多」。
-//     这一组按钮由 [HomeLayout] 浮到播放卡右上角，简约 / 沉浸两种模式同一个位置。
-//   - 宽 ≥900：品牌 40×40 logo + 中文标题 + 英文副标题；按钮是
-//     三点图标 + 文字胶囊（36px 高、999 圆角）。
+//     按钮只留图标、并且**不再有按钮的「地」**（无底色 / 无描边 / 无圆角），
+//     看上去就是一枚浮在卡片右上角的 ⋯；「模式切换」整个不渲染 —— 点封面板 /
+//     曲目区就能进歌词页，歌词页点空白处就能退回来，这颗按钮在小屏是重复的。
+//     顶栏只剩「助眠」/「电台」/「更多」。这一组按钮同样由 [HomeLayout] 浮到
+//     播放卡右上角，简约 / 沉浸两种模式同一个位置。
 //
 // 按钮的视觉文案与读屏名都是「更多」（React `LibraryMenu.tsx:65` 的
 // `btn__text` 与 `aria-label="更多"` 同名）—— 从前 Flutter 侧写的是「菜单」
@@ -34,7 +37,6 @@ import 'package:flutter/material.dart';
 
 import '../core/breakpoints.dart';
 import '../theme/app_tokens.dart';
-import 'glass_frost.dart' show cssLinearGradientPoints;
 import 'more_menu.dart';
 import 'sleep_moon.dart';
 
@@ -76,12 +78,10 @@ class AppHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final width = MediaQuery.sizeOf(context).width;
-    // 窄屏：没有品牌、按钮只留图标并收到 32px（app.css 的 `@media (max-width: 899px)`
-    // 里那三条 `.brand { display: none }` / `.btn__text { display: none }` /
-    // `.app__actions .btn { width: 32px; min-height: 32px }`）。
+    // 窄屏：按钮只留图标并收到 32px（app.css 的 `@media (max-width: 899px)`
+    // 里那两条 `.btn__text { display: none }` / `.app__actions .btn { width: 32px;
+    // min-height: 32px }`）。
     final narrow = !isDesktop(width);
-    // 极窄（<480）才隐藏副标题 —— 品牌现在只在桌面出现，这条留给未来复用。
-    final compact = isUltraCompact(width);
     // 模式切换：窄屏整个不渲染（简约模式点曲目区进歌词页、歌词页点空白处退出，
     // 这颗按钮在小屏是重复的；app.css 的 `@media (max-width: 899px)` 里
     // `.app__mode { display: none }`）。
@@ -91,12 +91,11 @@ class AppHeader extends StatelessWidget {
     // 休眠入口：排在电台**左侧**（用户明确的位置），见 [_SleepChip]。
     final openSleep = onOpenSleep;
 
+    // 左侧品牌（logo + 「流光音乐」）两种尺寸都不再渲染：桌面卡片铺满窗口后
+    // 左上角就是播放列表，窄屏原本就让位给卡片（app.css 小屏档 `.brand` 隐藏、
+    // 桌面铺满档「11.5」把同一条规则搬到桌面）。这一排无论宽窄都只剩按钮，
+    // 而且整条顶栏是 `HomeLayout` 里浮在卡片右上角的那一条。
     final children = <Widget>[];
-    if (!narrow) {
-      children
-        ..add(Expanded(child: _Brand(compact: compact)))
-        ..add(const SizedBox(width: 8));
-    }
     if (showMode) {
       final switchView = onSwitchView!;
       children
@@ -167,205 +166,15 @@ class AppHeader extends StatelessWidget {
       ),
     );
 
+    // 整条顶栏只装按钮：宽度收成按钮自身的大小（`MainAxisSize.min`），
+    // 由外层 `Positioned(top: 12, right: 10)` 贴到卡片右上角 —— 不能再撑满
+    // 整行，否则它会横着压住曲目区。
     return Row(
-      mainAxisAlignment: narrow
-          ? MainAxisAlignment.end
-          : MainAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.end,
       children: children,
     );
   }
-}
-
-/// 品牌区：40×40 圆角 logo + 中文标题（窄屏时不带英文副标题）。
-class _Brand extends StatelessWidget {
-  const _Brand({required this.compact});
-
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Row(
-      children: [
-        _BrandLogo(tokens: tokens),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '流光音乐',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.5,
-                  color: tokens.text,
-                ),
-              ),
-              if (!compact)
-                Text(
-                  'LIGHT MUSIC PLAYER',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    letterSpacing: 1.7,
-                    color: tokens.textFaint,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// `.brand__logo`（app.css:608-619）：40×40、13 圆角、`accent-line` 描边、
-/// `linear-gradient(150deg, accent/.24, accent/.04)` + `0 0 26px -10px accent/.75`
-/// 的外发光。
-///
-/// 里面的波形是 React `App.tsx` 品牌区那颗 `<svg viewBox="0 0 24 24">` 的
-/// 五根竖线（`M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4`，描边 1.8、圆端）。
-/// 从前这里用的是 18px 的 `Icons.graphic_eq`：墨迹只有 14×16，而 React 那颗
-/// 按 40 的盒子铺满是 28×34 —— 用户 2026-11-28 截图里「logo 里面的内容比 React
-/// 小」就是这颗图标的缩放差，盒子本身两边都是 40×40。
-class _BrandLogo extends StatelessWidget {
-  const _BrandLogo({required this.tokens});
-
-  final AppTokens tokens;
-
-  /// `.brand__logo { width: 40px; height: 40px }`。
-  static const double size = 40;
-
-  @override
-  Widget build(BuildContext context) {
-    // CSS 的渐变线端点按「盒子在该方向上的投影」算，落在盒外；Flutter 的
-    // Alignment 允许超出 ±1 并线性外推，换算过去就是逐像素同一个渐变。
-    final axis = cssLinearGradientPoints(const Size(size, size), 150);
-    Alignment align(Offset p) =>
-        Alignment(p.dx / (size / 2) - 1, p.dy / (size / 2) - 1);
-    return SizedBox(
-      key: const Key('brand-logo'),
-      width: size,
-      height: size,
-      child: Stack(
-        // 发光要溢出这 40 的盒子，Stack 默认会裁掉。
-        clipBehavior: Clip.none,
-        children: [
-          // 外发光单独一层：CSS 的 box-shadow 只画在 border-box **之外**，
-          // 而 Flutter 的 BoxShadow 是压在背景下面的 —— 这块的渐变是
-          // `accent/.24` 半透明的，阴影会从里面透出来把块内也染绿。这里按
-          // CSS 的口径手动裁到圆角外再模糊。
-          Positioned.fill(
-            child: CustomPaint(
-              painter: _BrandGlowPainter(color: tokens.accent),
-            ),
-          ),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(13),
-                gradient: LinearGradient(
-                  begin: align(axis.start),
-                  end: align(axis.end),
-                  colors: [
-                    tokens.accent.withValues(alpha: 0.24),
-                    tokens.accent.withValues(alpha: 0.04),
-                  ],
-                ),
-              ),
-              // svg 铺满整颗 40（不是 38）。
-              child: Center(
-                child: CustomPaint(
-                  size: const Size(size, size),
-                  painter: _BrandWavePainter(color: tokens.accent),
-                ),
-              ),
-            ),
-          ),
-          // 描边压在渐变与波形之上，画在盒子内侧 1px（与 CSS 的 border 同口径）。
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(color: tokens.accentLine),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// `.brand__logo` 的外发光：`box-shadow: 0 0 26px -10px rgb(accent / 0.75)`。
-///
-/// CSS 的模糊半径 26 → 高斯 σ = 13；`-10px` 的 spread 把形状四周各收 10
-/// （圆角 13 同步收到 3）。外阴影只落在 border-box 之外，所以先用
-/// evenOdd 裁掉圆角内的部分再画。
-class _BrandGlowPainter extends CustomPainter {
-  const _BrandGlowPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(13));
-    final outside = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(rect.inflate(48))
-      ..addRRect(rrect);
-    canvas.save();
-    canvas.clipPath(outside);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect.deflate(10), const Radius.circular(3)),
-      Paint()
-        ..color = color.withValues(alpha: 0.75)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 13),
-    );
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_BrandGlowPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-/// 品牌波形：viewBox 24×24 的五根竖线，按盒子尺寸等比放大。
-class _BrandWavePainter extends CustomPainter {
-  const _BrandWavePainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width / 24;
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.8 * s
-      ..strokeCap = StrokeCap.round;
-    for (final (x, y0, y1) in const [
-      (4.0, 10.0, 14.0),
-      (8.0, 6.0, 18.0),
-      (12.0, 3.0, 21.0),
-      (16.0, 7.0, 17.0),
-      (20.0, 10.0, 14.0),
-    ]) {
-      canvas.drawLine(Offset(x * s, y0 * s), Offset(x * s, y1 * s), stroke);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BrandWavePainter oldDelegate) =>
-      oldDelegate.color != color;
 }
 
 /// 模式切换按钮：桌面与菜单同档（36px 高、12.5px 字、16px 图标、999 圆角）；

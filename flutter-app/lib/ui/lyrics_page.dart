@@ -102,6 +102,14 @@ const double _kNarrowHeaderInset = 10;
 /// 歌名与那排图标之间留的空隙。
 const double _kHeaderActionsGap = 8;
 
+/// 桌面右上角那一排**文字胶囊**的总占位（含右侧 10 的缩进与 8 的空隙）。
+///
+/// 2026-11-30 起桌面也铺满、顶栏浮在卡片右上角：模式切换 + 助眠 + 电台 + 更多
+/// 四颗 36 高胶囊并排。React 侧写的是
+/// `body.is-lyrics-page .lyrics-page__head { padding-right: 323px }`（约
+/// 96 + 71 + 71 + 43 + 3×8 间距 + 10 缩进），这里取同一个数。
+const double _kDesktopHeaderReserve = 323;
+
 /// 歌名规格：`font-size: 18px; font-weight: 650`（:2300-2308）。
 const double _kTitleFontSize = 18;
 const FontWeight _kTitleWeight = FontWeight.w600;
@@ -198,8 +206,12 @@ class _LyricsPageState extends State<LyricsPage> {
     // `pagePadding.right`（窄屏 16），扣掉它才是 padding-right（共 114）。
     // 390 宽：390 - 16 - 114 = 260 留给歌名 / 艺人；320 宽也还剩 190，
     // 歌名一律省略，不会顶到月亮图标。
+    //
+    // 桌面档 2026-11-30 起顶栏也是浮在卡片右上角的一排胶囊（整卡铺满窗口），
+    // 同样要让位：React 侧是 `body.is-lyrics-page .lyrics-page__head
+    // { padding-right: 323px }`，这里扣掉页头自己的右内边距（20）即为本层要留的值。
     final headerReserve = desktop
-        ? 0.0
+        ? _kDesktopHeaderReserve - pagePadding.right
         : _kNarrowHeaderButton * _kNarrowHeaderCount +
               _kNarrowHeaderGap * (_kNarrowHeaderCount - 1) +
               _kNarrowHeaderInset +

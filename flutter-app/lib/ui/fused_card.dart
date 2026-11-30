@@ -36,9 +36,18 @@ class FusedCard extends StatelessWidget {
     required this.coverPath,
     required this.frostLevel,
     this.glassLevel = 1,
+    this.radius = kRadiusXl,
+    this.bordered = true,
     required this.child,
     super.key,
   });
+
+  /// 卡面圆角。桌面铺满（app.css「11.5 桌面铺满」）传 0：本卡直接贴窗口四边，
+  /// 形状交给窗口自己裁 —— 与窄屏 `.player { border-radius: 0 }` 同一口径。
+  final double radius;
+
+  /// 是否画那圈 1px 描边。铺满档传 false（React `.app__main { border: none }`）。
+  final bool bordered;
 
   /// 玻璃后垫的封面路径（`.glass-frost` 的模糊底）；空串不垫。
   final String coverPath;
@@ -60,15 +69,17 @@ class FusedCard extends StatelessWidget {
     // 卡面渐变交给 GlassFrostLayer：CSS 里卡面渐变要压在**磨砂膜与色雾之下**，
     // 画在这一层（孩子的装饰）就会把玻璃层盖掉（见 glass_frost.dart 顶部说明）。
     final decoration = BoxDecoration(
-      borderRadius: BorderRadius.circular(kRadiusXl),
-      border: tokens == null ? null : Border.all(color: tokens.border),
+      borderRadius: BorderRadius.circular(radius),
+      border: (tokens == null || !bordered)
+          ? null
+          : Border.all(color: tokens.border),
     );
     // DecoratedBox + ClipRRect 而不是 Container：Container 会把边框宽度算成
     // 内边距，两个子区的几何就整体缩进 1px（shell_test 量得到）。
     final card = DecoratedBox(
       decoration: decoration,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(kRadiusXl),
+        borderRadius: BorderRadius.circular(radius),
         child: child,
       ),
     );
@@ -81,6 +92,8 @@ class FusedCard extends StatelessWidget {
               glassLevel: glassLevel,
               colorA: tokens.cardA,
               colorB: tokens.cardB,
+              // 铺满档的直角也跟着传下去（磨砂层的裁剪与卡外投影都用这个半径）
+              radius: radius,
               // `.app__main { background: linear-gradient(165deg, …) }`（app.css:4815）
               gradientDegrees: 165,
               // 卡外投影归玻璃层（画在卡面之下）

@@ -2,28 +2,25 @@
 //
 // 应用骨架：对译 `src/styles/app.css` 的两档结构（`.app` + `.app__main`）。
 //
-//   - 宽 ≥900：外层 padding 24/28/28；左右两列**融合成一张卡**
-//     （`app.css` 桌面档把边框 / 圆角 / 玻璃底 / 磨砂搬到了 `.app__main`），
-//     左列是固定 400px 的面板、右列是曲目区 + 控制区，中间一条 1px 竖线
-//     （[FusedDivider]，上下各留 18px），两列同顶同底 —— 原版「控制区底边与
-//     左栏面板底边对齐」那条验收；
+//   - 宽 ≥900：整页只有**一张融合卡**（`app.css` 桌面档把边框 / 圆角 / 玻璃底 /
+//     磨砂搬到 `.app__main`），贴满窗口四边（直角、无描边 —— app.css「11.5 桌面
+//     铺满」，2026-11-30）；左列是固定 400px 的面板、右列是曲目区 + 控制区，
+//     中间一条 1px 竖线（[FusedDivider]，上下各留 18px），两列同顶同底 ——
+//     原版「控制区底边与左栏面板底边对齐」那条验收；
 //   - 宽 <900：单列，只有那张 `.player` 卡（曲目区吃掉封面/信息区以外的高度，
-//     控制条贴在卡内底部），padding 16/14/14、gap 14。列表面板按 React
+//     控制条贴在卡内底部），padding 0。列表面板按 React
 //     `App.tsx:1714` 的 `{!compact && <Panel/>}` 收进底部弹层，窄屏不再常驻
 //     一张中间卡片 —— 这是 React 窄屏截图与旧三段式布局最大的差别。
 //
-// 两档共用一条宽度上限，分三档放宽：`.app { max-width: 1180px }`，大屏
-// 抬到 1360（≥1280）、1680（≥1680）—— 原版「大屏适配」那一段就是为了
-// 避免 1920 窗口两侧留下两三百像素空场。
+// 两档的顶栏都不再占一行：它只是卡片右上角的一层浮标（上缘 12、右侧内侧 10，
+// 简约 / 沉浸两页同一处；品牌区在桌面也已整块不渲染，见 `header.dart`）。
 //
-// 这个数数的是**整页盒**（`max-width` 落在 `.app` 上，而全局
-// `* { box-sizing: border-box }`），所以它**含**左右内边距：1920 满宽档
-// 1680 里卡片只有 1680 - 32×2 = 1616，两侧各留 (1920-1680)/2 + 32 = 152。
-// Flutter 这边 Padding 在 ConstrainedBox 外面，因此约束要把内边距扣掉
-// （见 build 里的 `contentMax`）—— 从前只封 1680，卡片比 React 端整整宽 64。
+// 从前桌面档有「顶栏一行 + 18px 间距 + 版心 1180/1360/1680 居中 + 24/28/28
+// 外边距」，2026-11-30 用户要求卡片铺满、按钮进卡内，这套外边距随之作废
+// （[kDesktopPadding] / [kUltraPadding] 只剩电台 / 休眠两页自己的页头在用）。
 //
 // 沉浸模式（完整歌词页）在大屏（≥1280）把列表面板放回左列，与右列那张播放卡
-// 同住一张融合卡（`body.is-lyrics-page .panel`，app.css:5003-5018）；中小屏仍是
+// 同住一张融合卡（`body.is-lyrics-page .panel`，app.css）；中小屏仍是
 // 歌词页独占整宽、列表靠控制条入口唤出弹层。
 //
 // **只管摆放，不碰业务**：四个区域由调用方传入，后续任务只换子 widget，
@@ -37,14 +34,17 @@ import 'player_card.dart';
 /// 窄屏的内容最大宽度：`.app { max-width: 1180px }`（配合 `margin: 0 auto` 居中）。
 ///
 /// 窄屏档 `.app { padding: 0 }`，所以整页盒与内容同宽，直接拿这个数当约束。
-/// 桌面档由 `contentMaxWidth()` 逐级放宽到 1360 / 1680，且**要在外层 Padding
-/// 之外**扣掉左右边距（border-box，见文件头）。
+/// 桌面档铺满后不再有版心（见文件头）。
 const double kMaxContentWidth = 1180;
 
-/// 桌面外层边距：`padding: 24px 28px 28px`。
+/// 旧桌面档的外层边距：`padding: 24px 28px 28px`。
+///
+/// 音乐页 2026-11-30 起铺满窗口、不再用这条（卡片直贴四边）；这两个常量
+/// 现在只剩「电台 / 休眠两页页头按同一套边距落位」的参照意义，别再往
+/// `HomeLayout` 里加回去。
 const EdgeInsets kDesktopPadding = EdgeInsets.fromLTRB(28, 24, 28, 28);
 
-/// 满宽档外层边距：`padding: 28px 32px 32px`（app.css:5061-5064）。
+/// 旧满宽档外层边距：`padding: 28px 32px 32px`（电台 / 休眠两页仍按这档落位）。
 const EdgeInsets kUltraPadding = EdgeInsets.fromLTRB(32, 28, 32, 32);
 
 /// 窄屏外层边距：`padding: 0`。
@@ -123,7 +123,6 @@ class HomeLayout extends StatelessWidget {
         // （app.css:5003-5018）。窄屏 / 中等屏维持原样：歌词页独占整宽，
         // 列表靠控制条那颗入口唤出弹层。
         final wideLyrics = isWide(MediaQuery.sizeOf(context).width);
-        final ultra = isUltraWide(MediaQuery.sizeOf(context).width);
         // 系统栏占位（状态栏 / 手势条 / 刘海）。窄屏铺满时卡面要一直画到屏幕
         // 四边（见 [PlayerCard.contentInsets]），所以这里先取一份原始 insets，
         // 交给卡内内容与右上角那颗 ⋯ 各自内缩。
@@ -170,120 +169,90 @@ class HomeLayout extends StatelessWidget {
                 Expanded(child: player),
               ],
             );
-        // 外层边距与版心宽度：`.app { max-width: 1180 / 1360 / 1680 }` 是
-        // **border-box**（全局 `* { box-sizing: border-box }`，app.css:349-353），
-        // 那个数**含**左右内边距 —— 1920 满宽档 1680 里内容其实只有
-        // 1680 - 32 × 2 = 1616。这里 Padding 在外、ConstrainedBox 在内，所以必须
-        // 把两侧内边距扣掉；照原样只封 1680 的话卡片会比 React 端宽 64
-        // （1744 对 1680，两侧各多 32 —— 2026-11-26 用户报的「最外层卡片宽度不一致」）。
-        final outerPadding = ultra
-            ? kUltraPadding
-            : (desktop ? kDesktopPadding : kNarrowPadding);
-        final contentMax = desktop
-            ? contentMaxWidth(MediaQuery.sizeOf(context).width) -
-                  outerPadding.horizontal
-            : kMaxContentWidth;
-        // 安全区：桌面档整块让出（窗口里的 insets 通常为 0，只当装饰性边距）；
-        // **窄屏不让位** —— 卡面要铺到屏幕四边（状态栏 / 手势条底下也是卡面），
-        // 内缩交给 [PlayerCard.contentInsets] 与右上角那颗 ⋯（见下面的
-        // `Positioned`）。四条全 false 时 SafeArea 只剩透明的一层，等于原样。
-        return SafeArea(
-          top: desktop,
-          bottom: desktop,
-          left: desktop,
-          right: desktop,
-          child: Padding(
-            padding: outerPadding,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: contentMax),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // 窄屏的顶栏不再占一行：简约 / 沉浸两种模式都只有「电台 / 更多」
-                    // 两颗图标，位置由下面 Stack 里那一条 `Positioned` 统一给 ——
-                    // 贴卡片（= 视口）右上角、右侧内缩 10px，纵向 = 安全区 + 12
-                    // （三页同一口径：按钮上缘 12、图标中心 28；对译 app.css 小屏媒体块的
-                    //  `body:not(.is-lyrics-page) .app__header,
-                    //   body.is-lyrics-page .app__header { top: 12px;
-                    //   right: 0; padding: 0 10px }`）。
-                    // 从前沉浸模式的顶栏在流内（10 + 32 + 14 间距）：切模式时那颗 ⋯
-                    // 会跟着上下跳一截，卡片也被推下去；现在两处都浮在卡上、同源落位。
-                    if (desktop) ...[
-                      header,
-                      const SizedBox(height: 18),
-                    ],
-                    if (desktop)
-                      if (overlay != null)
-                        // 沉浸模式（完整歌词页）也只剩**一张卡**：歌词页与控制条
-                        // 同住在这张卡里，卡面 chrome（边框 / 圆角 / 玻璃底 /
-                        // 磨砂）由外层融合卡承担、与简约模式那张卡一模一样。
-                        //
-                        // 大屏（≥1280）左列把播放列表放回来 —— 1920 这类宽屏上
-                        // 歌词页原本两侧空出几百像素，列表放回左侧正好补上
-                        // （app.css:4980-5024）。歌词与控制条仍是右列那张
-                        // 播放卡里的两段，左列面板与它同住一张融合卡。
-                        Expanded(
-                          child: FusedCard(
-                            coverPath: coverPath,
-                            frostLevel: frostLevel,
-                            glassLevel: glassLevel,
-                            child: wideLyrics
-                                ? fusedColumns(
-                                    panelWidth: lyricsDockedPanelWidth(
-                                      MediaQuery.sizeOf(context).width,
-                                    ),
-                                    player: playerCard(overlay),
-                                  )
-                                : playerCard(overlay),
-                          ),
-                        )
-                      else
-                        Expanded(
-                          // 双栏融合成一张卡：外层 [FusedCard] 画边框 / 圆角 / 玻璃底
-                          // / 磨砂，里面才是「面板 + 竖线 + 播放卡」，两张子卡各自
-                          // 只留内容（`FusedCardScope`）。宽度仍是面板固定 400、
-                          // 播放卡吃掉余量（`grid-template-columns: 400px 1px minmax(0,1fr)`）。
-                          child: FusedCard(
-                            coverPath: coverPath,
-                            frostLevel: frostLevel,
-                            glassLevel: glassLevel,
-                            child: fusedColumns(
-                              panelWidth: kDesktopPanelWidth,
-                              player: playerCard(stage),
-                            ),
-                          ),
-                        )
-                    else
-                      // 窄屏：两种模式共用同一套 —— 卡片铺满整屏（歌词页的歌词与
-                      // 控制条也在这一张卡里），顶栏那颗 ⋯ 浮在卡片右上角。
-                      Expanded(
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              // 卡面铺满整屏（含系统栏底下），内容按 insets 内缩。
-                              child: playerCard(
-                                overlay ?? stage,
-                                contentInsets: insets,
-                              ),
-                            ),
-                            // 顶栏贴视口右上角、右侧内侧 10px，纵向 = 安全区 + 12
-                            // （三页同一口径：按钮上缘 12、图标中心 28，与电台 / 休眠
-                            //   两页右上角那几颗同一条水平线；对译 app.css 小屏媒体块的
-                            //  `body:not(.is-lyrics-page) .app__header,
-                            //   body.is-lyrics-page .app__header { top: 12px;
-                            //   right: 0; padding: 0 10px }`）。
-                            Positioned(
-                              top: insets.top + 12,
-                              right: insets.right + 10,
-                              child: header,
-                            ),
-                          ],
+        // 桌面铺满（app.css「11.5 桌面铺满」，2026-11-30）：外层不再留边距，
+        // 整页只有那张融合卡、贴满窗口四边（直角、无描边，形状交给窗口），
+        // 顶栏那排按钮浮在卡片右上角 —— 上缘 12、右侧内侧 10，与小屏同一口径。
+        // 从前桌面是「顶栏一行 + 下面一张卡 + 24/28/28 的外边距」，
+        // 品牌区也在顶栏左侧；现在品牌整块不渲染（见 `header.dart`），
+        // 顶栏只是卡上的一层浮标。
+        final card = overlay != null
+            // 沉浸模式（完整歌词页）也只剩**一张卡**：歌词页与控制条
+            // 同住在这张卡里，卡面 chrome（边框 / 圆角 / 玻璃底 /
+            // 磨砂）由外层融合卡承担、与简约模式那张卡一模一样。
+            //
+            // 大屏（≥1280）左列把播放列表放回来 —— 1920 这类宽屏上
+            // 歌词页原本两侧空出几百像素，列表放回左侧正好补上
+            // （app.css:4980-5024）。歌词与控制条仍是右列那张
+            // 播放卡里的两段，左列面板与它同住一张融合卡。
+            ? FusedCard(
+                coverPath: coverPath,
+                frostLevel: frostLevel,
+                glassLevel: glassLevel,
+                radius: 0,
+                bordered: false,
+                child: wideLyrics
+                    ? fusedColumns(
+                        panelWidth: lyricsDockedPanelWidth(
+                          MediaQuery.sizeOf(context).width,
                         ),
-                      ),
-                  ],
+                        player: playerCard(overlay),
+                      )
+                    : playerCard(overlay),
+              )
+            // 双栏融合成一张卡：外层 [FusedCard] 画边框 / 圆角 / 玻璃底
+            // / 磨砂，里面才是「面板 + 竖线 + 播放卡」，两张子卡各自
+            // 只留内容（`FusedCardScope`）。宽度仍是面板固定 400、
+            // 播放卡吃掉余量（`grid-template-columns: 400px 1px minmax(0,1fr)`）。
+            : FusedCard(
+                coverPath: coverPath,
+                frostLevel: frostLevel,
+                glassLevel: glassLevel,
+                radius: 0,
+                bordered: false,
+                child: fusedColumns(
+                  panelWidth: kDesktopPanelWidth,
+                  player: playerCard(stage),
                 ),
-              ),
+              );
+
+        if (desktop) {
+          // 卡片铺满整屏，顶栏浮在它右上角。版心宽度那套（`contentMaxWidth()`
+          // 的 1360 / 1680）只还在电台 / 休眠两页自己的页头里用 ——
+          // 音乐页铺满后不再有「版心」。
+          return Stack(
+            children: [
+              Positioned.fill(child: card),
+              // app.css: `.app__header { position: absolute; top: 12px;
+              // right: 0; padding: 0 10px }` —— 卡片铺满后它与视口同边。
+              Positioned(top: 12, right: 10, child: header),
+            ],
+          );
+        }
+
+        // 窄屏：两种模式共用同一套 —— 卡片铺满整屏（歌词页的歌词与
+        // 控制条也在这一张卡里），顶栏那颗 ⋯ 浮在卡片右上角。
+        return Center(
+          child: ConstrainedBox(
+            // `.app { max-width: 1180px; margin: 0 auto }`（窄屏档）
+            constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  // 卡面铺满整屏（含系统栏底下），内容按 insets 内缩。
+                  child: playerCard(overlay ?? stage, contentInsets: insets),
+                ),
+                // 顶栏贴视口右上角、右侧内侧 10px，纵向 = 安全区 + 12
+                // （三页同一口径：按钮上缘 12、图标中心 28，与电台 / 休眠
+                //   两页右上角那几颗同一条水平线；对译 app.css 小屏媒体块的
+                //  `body:not(.is-lyrics-page) .app__header,
+                //   body.is-lyrics-page .app__header { top: 12px;
+                //   right: 0; padding: 0 10px }`）。
+                Positioned(
+                  top: insets.top + 12,
+                  right: insets.right + 10,
+                  child: header,
+                ),
+              ],
             ),
           ),
         );
