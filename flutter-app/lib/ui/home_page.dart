@@ -10,6 +10,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/breakpoints.dart';
 import '../core/file_picking.dart';
 import '../state/cover_state.dart';
 import '../state/library_state.dart';
@@ -20,6 +21,7 @@ import '../theme/app_tokens.dart';
 import '../theme/theme_state.dart';
 import 'cover_lightbox.dart';
 import 'header.dart';
+import 'landscape_player.dart';
 import 'lyrics_page.dart';
 import 'page_reveal.dart';
 import 'panel.dart';
@@ -37,6 +39,12 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final viewport = MediaQuery.sizeOf(context);
+    // 小尺寸横屏：唯一视图，模式切换按钮不渲染，歌词页 overlay 也不接。
+    final handsetLandscape = isHandsetLandscape(
+      viewport.width,
+      viewport.height,
+    );
     // 抽屉的动作要落在同一份曲库状态上；先取出来，回调触发时再 await，
     // 不在 await 之后碰 context。
     final library = context.read<LibraryState>();
@@ -87,7 +95,9 @@ class HomePage extends StatelessWidget {
                 onOpenSleep: () => _openSleep(context),
                 // React `App.tsx:1700` 的 onSwitchView：在封面页 / 完整歌词页
                 // 之间切，与「点曲目区进歌词页」共用同一个控制器。
-                onSwitchView: page.toggle,
+                // 小横屏只有一个视图：按钮整个不渲染（传 null），与 React
+                // `.app--landscape .app__mode { display: none }` 同一条。
+                onSwitchView: handsetLandscape ? null : page.toggle,
                 immersive: page.isOpen,
               ),
               stage: const Stage(), // T26 起是真的播放卡
@@ -110,7 +120,15 @@ class HomePage extends StatelessWidget {
               frostLevel: frostLevel,
               // 融合卡整张底色的 alpha 缩放（`.app__main` 的 color-mix）
               glassLevel: glassLevel,
-              overlay: page.isOpen ? const LyricsPage() : null,
+              // 小尺寸横屏的唯一视图；HomeLayout 只在断点成立时采用它。
+              landscape: LandscapePlayer(
+                onOpenSleep: () => _openSleep(context),
+                onOpenRadio: () => _openRadio(context),
+              ),
+              // 小横屏不接歌词页 overlay：它只有一个视图，没有「简约 / 沉浸」可切。
+              overlay: !handsetLandscape && page.isOpen
+                  ? const LyricsPage()
+                  : null,
             ),
             // 放大层（M2b T11）：全屏 Stack 顶层；关闭走 controller.close
             //（焦点归还给封面热区，T11 的入口接线）。

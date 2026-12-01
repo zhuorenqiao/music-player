@@ -42,7 +42,7 @@ export const STORAGE_KEYS = Object.freeze({
   theme: 'theme',
   /** 整页切换的圆形扩散动画，小屏档（<=899px）；false = 即时换页。缺省开 */
   pageAnim: 'pageAnim',
-  /** 同一开关的大屏档（>=900px）；缺省关，用户可以自己打开 */
+  /** 同一开关的大屏档（>=900px）；缺省开（只有用户手动关过才写 false） */
   pageAnimWide: 'pageAnimWide',
 });
 

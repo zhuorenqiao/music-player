@@ -16,10 +16,10 @@
 //      这一层 OverlayEntry 的 opaque 置为 false，圆外照样画旧页；一旦动画走到
 //      completed 又置回路由声明的 true，旧页立刻从绘制列表里摘掉。所以停在电台
 //      页时不会一直白画一个音乐页（`opaque: false` 才会，那是持续的双页绘制）。
-//   2. **按屏档给不同的缺省**。断点与 `src/styles/app.css` 的紧凑布局同一条
-//      （<900，见 [isDesktop]）：小屏缺省播（手机上整页长在指尖底下说得通），
-//      大屏缺省不播（桌面上页面本来就是一整块，铺开只会平白多等 0.8 秒）。但大屏
-//      不是「一律不播」—— 抽屉里打开开关照样播，只是缺省值不同。
+//   2. **按屏档各记一份开关，缺省都播**。断点与 `src/styles/app.css` 的紧凑布局
+//      同一条（<900，见 [isDesktop]）：两档缺省值都是「播」（2026-12-01 起大屏不再
+//      默认原地换页 —— 页面切换的观感不按设备尺寸打折）。参数只留给「有人嫌 0.8 秒
+//      拖沓时自己关掉」，关掉之后走第 5 条那套时长 0。
 //   3. **拒绝被裁剪的子页重排**。[AnimatedBuilder] 把 [child] 单独传进去，每帧
 //      只换裁剪路径，页面树一帧都不重建；`shouldReclip` 也只在圆心/进度变了才
 //      认账。
@@ -111,7 +111,7 @@ class PageRevealRoute<T> extends PageRoute<T> {
   @override
   bool get maintainState => true;
 
-  /// 当下这一帧该不该播：**当前屏档**那一份开关打开（小屏缺省开、大屏缺省关）。
+  /// 当下这一帧该不该播：**当前屏档**那一份开关（两档缺省都开，关掉才不播）。
   bool get _playing =>
       animate ?? PageAnimPref.valueFor(isWide: isDesktop(size.width));
 

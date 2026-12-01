@@ -27,6 +27,15 @@ bool isDesktop(double width) => width >= Breaks.desktop;
 /// 宽 <480 为超窄屏。
 bool isUltraCompact(double width) => width < Breaks.compact;
 
+/// 小尺寸横屏（手机横过来 / 矮窗口）：与 React `HANDSET_LANDSCAPE_QUERY`
+/// 同一套数字 —— 横屏 + 高度 ≤700 + 宽高比 ≥3/2。
+///
+/// 不能只看宽度：932×430、844×390、667×375 这些横过来的手机有的比 900 还宽，
+/// 会落进桌面双栏（列表占掉 400）；而高度只有 400 上下，桌面那套纵向叠法
+/// 排不下。这一档改用「左歌词、右封面」的唯一视图。
+bool isHandsetLandscape(double width, double height) =>
+    width > height && height <= 700 && width >= height * 1.5;
+
 /// 宽 ≥1280 为大屏：沉浸模式左列常驻播放列表。
 bool isWide(double width) => width >= Breaks.wide;
 

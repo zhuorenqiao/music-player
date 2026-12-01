@@ -65,7 +65,7 @@ void main() {
     final state = await ThemeState.load(AppPrefs.inMemory());
     await tester.pumpWidget(wrap(state));
 
-    // 面板宽度：Web `.drawer__panel` 是 `min(340px, 88vw)`（旧的 Flutter 写死 312）。
+    // 面板宽度：Web `.drawer__panel` 是 `min(392px, 92vw)`（2026-12-01 起贴边整高）。
     expect(tester.getSize(find.byType(ThemeDrawer)).width, ThemeDrawer.width);
 
     // 抬头多了说明行（`.drawer__hint`，一级菜单那档没有）。

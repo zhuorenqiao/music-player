@@ -261,7 +261,7 @@ void main() {
     expect(find.byType(DrawerMenu), findsNothing);
     expect(find.text('选择音频文件'), findsOneWidget);
     expect(find.text('选择整个文件夹'), findsOneWidget);
-    // 二级抽屉也保持窄档、54px 行高，与一级菜单同一套小卡。
+    // 二级抽屉也保持窄档、58px 行高，与一级菜单同一套分组卡。
     final panel = tester.getRect(find.byType(AddDrawer));
     expect(panel.width, AddDrawer.width);
     final row = tester.getRect(
@@ -269,7 +269,7 @@ void main() {
           .ancestor(of: find.text('选择音频文件'), matching: find.byType(InkWell))
           .first,
     );
-    expect(row.height, 54);
+    expect(row.height, 58);
   });
 
   headerTest('Web 端没有「选择整个文件夹」：一次点击直选文件，不弹二级抽屉', (tester) async {
@@ -385,50 +385,55 @@ void main() {
     expect(find.byType(AddDrawer), findsNothing);
   });
 
-  headerTest('抽屉宽度收窄', (tester) async {
+  headerTest('抽屉贴右边缘、占满整高', (tester) async {
     await pumpHeader(tester, 1200);
 
     await tester.tap(find.bySemanticsLabel('更多'));
     await tester.pump();
+    // 滑入动画 240ms 走完再量位置：`SlideTransition` 在 t=0 时整页还在屏幕外。
+    await tester.pump(const Duration(milliseconds: 320));
 
     final sheet = tester.getRect(find.byType(DrawerMenu));
-    expect(sheet.width, lessThanOrEqualTo(320));
     expect(sheet.width, DrawerMenu.width);
+    // 2026-12-01 起是「贴边整高」的侧面板：右边、上边、下边都贴屏幕边。
+    expect(sheet.right, 1200);
+    expect(sheet.top, 0);
+    expect(sheet.height, tester.view.physicalSize.height);
   });
 
-  headerTest('与 Web 对齐：288 宽、54px 小卡、抬头是「更多」', (tester) async {
+  headerTest('与 Web 对齐：360 宽、58px 分组行、抬头是「更多」', (tester) async {
     await pumpHeader(tester, 1200);
     await openMenu(tester);
 
-    // `.drawer__panel--narrow { width: min(288px, 82vw) }`
-    expect(tester.getRect(find.byType(DrawerMenu)).width, 288);
+    // `.drawer__panel--narrow { width: min(360px, 86vw) }`
+    expect(tester.getRect(find.byType(DrawerMenu)).width, 360);
 
-    // `.menu-row { min-height: 54px }`：每行是一张 54px 小卡（旧实现平铺 44px）。
+    // `.menu-row { min-height: 58px }`：一行 58（旧版是 54 的独立小卡）。
     final row = tester.getRect(
       find
           .ancestor(of: find.text('添加音乐'), matching: find.byType(InkWell))
           .first,
     );
-    expect(row.height, 54);
+    expect(row.height, 58);
 
-    // `.menu-list { gap: 8px }` + `.drawer__body { padding: 4px 12px 16px }`：
-    // 行与行之间留 8px，左右各 12px（外加 1px 面板描边）。旧实现行是贴在一起的。
+    // 2026-12-01 起同组内行与行**贴着**（`.menu-group` 是一张卡里排若干行），
+    // 左右各留 14px（`.drawer__body { padding: 8px 14px 26px }`）+ 1px 面板左边线。
     final row2 = tester.getRect(
       find
           .ancestor(of: find.text('清空播放列表'), matching: find.byType(InkWell))
           .first,
     );
-    expect(row2.top - row.bottom, 8, reason: '行间距 8px');
+    expect(row2.top - row.bottom, 0, reason: '同组行间距 0');
     final panel = tester.getRect(find.byType(DrawerMenu));
     expect(
       row.left - panel.left,
-      closeTo(13, 0.1),
-      reason: '左边距 12px + 描边 1px',
+      closeTo(15, 0.1),
+      reason: '左边距 14px + 描边 1px',
     );
     expect(
       panel.right - row.right,
-      closeTo(13, 0.1),
-      reason: '右边距 12px + 描边 1px',
+      closeTo(15, 0.1),
+      reason: '右边距 14px + 描边 1px',
     );
 
     // 抬头标题与 Web 同名「更多」（旧实现写的是小字「菜单」）。

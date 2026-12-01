@@ -29,6 +29,8 @@ import 'package:light_music/state/player_state.dart';
 import 'package:light_music/state/recent_state.dart';
 import 'package:light_music/state/toast_state.dart';
 import 'package:light_music/ui/home_page.dart';
+import 'package:light_music/ui/page_reveal.dart'
+    show kRetractDuration, kRevealDuration;
 import 'package:light_music/ui/radio_page.dart';
 import 'package:light_music/ui/sleep_page.dart';
 import 'package:light_music/ui/toasts.dart';
@@ -571,13 +573,13 @@ void main() {
 
     await tester.tap(find.byKey(const Key('sleep-button')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(kRevealDuration + const Duration(milliseconds: 1));
     expect(find.byType(SleepPage), findsOneWidget);
     expect(find.text('把今天，轻轻放下'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('sleep-back-button')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(kRetractDuration + const Duration(milliseconds: 1));
     expect(find.byType(SleepPage), findsNothing);
     expect(find.byType(HomePage), findsOneWidget);
 
@@ -600,17 +602,16 @@ void main() {
     await tester.pumpWidget(LightMusicApp(bootstrap: bootstrap));
     await tester.pump();
 
-    /// 退场 240ms → 下一帧从音乐页推新页 → 淡入 320ms。
+    /// 等新路由的圆形扩散完整结束，旧路由才会被 replace 移除。
     Future<void> settleSwitch() async {
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pump(kRevealDuration + const Duration(milliseconds: 1));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 340));
     }
 
     await tester.tap(find.byKey(const Key('sleep-button')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(kRevealDuration + const Duration(milliseconds: 1));
     expect(find.byType(SleepPage), findsOneWidget);
 
     // 休眠页右上角「电台」→ 电台页（先把休眠页退掉，再推电台页）
@@ -628,7 +629,7 @@ void main() {
     // 最后从休眠页的「音乐」回音乐页：路由栈里确实只剩这一层
     await tester.tap(find.byKey(const Key('sleep-back-button')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(kRetractDuration + const Duration(milliseconds: 1));
     expect(find.byType(HomePage), findsOneWidget);
     expect(find.byType(SleepPage), findsNothing);
     expect(find.byType(RadioPage), findsNothing);

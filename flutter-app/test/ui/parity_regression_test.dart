@@ -81,7 +81,9 @@ void main() {
   group('头部：右上角是「更多」', () {
     testWidgets('视觉文案与读屏名都是「更多」', (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1200, 400);
+      // 1200×400 会命中「手机横屏」断点（高度 ≤700、宽高比 ≥3/2），头部按设计
+      // 只剩图标；这条测的是桌面档的「更多」文案，换成不会误判的竖高窗口。
+      tester.view.physicalSize = const Size(1200, 900);
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(

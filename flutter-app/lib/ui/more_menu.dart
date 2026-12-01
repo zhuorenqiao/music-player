@@ -80,18 +80,15 @@ class MoreMenu extends StatelessWidget {
       barrierLabel: '关闭菜单',
       barrierColor: scrimColor(tokens),
       transitionDuration: const Duration(milliseconds: 240),
-      pageBuilder: (context, animation, secondaryAnimation) => SafeArea(
-        minimum: const EdgeInsets.all(12),
-        child: Align(
-          alignment: Alignment.topRight,
-          child: DrawerMenu(
-            onAddFiles: onAddFiles ?? () async {},
-            onAddFolder: onAddFolder ?? () async {},
-            onClear: onClearPlaylist ?? () async {},
-            showLibraryActions: showLibraryActions,
-            showSleepTimer: showSleepTimer,
-            showFolderImport: showFolderImport,
-          ),
+      pageBuilder: (context, animation, secondaryAnimation) => Align(
+        alignment: Alignment.centerRight,
+        child: DrawerMenu(
+          onAddFiles: onAddFiles ?? () async {},
+          onAddFolder: onAddFolder ?? () async {},
+          onClear: onClearPlaylist ?? () async {},
+          showLibraryActions: showLibraryActions,
+          showSleepTimer: showSleepTimer,
+          showFolderImport: showFolderImport,
         ),
       ),
       transitionBuilder: (context, animation, secondaryAnimation, child) {

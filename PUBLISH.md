@@ -23,6 +23,25 @@ lark-cli apps +deploy --dir . --app-id app_17j7001a83g
 lark-cli apps +release-get --app-id app_17j7001a83g --release-id <上一步返回的 release_id>
 ```
 
+## 开屏（2026-12-01：同步 Flutter 的 2 秒开屏）
+
+React 版把 Flutter 的开屏搬了过来：`src/components/SplashPage.tsx` 照抄
+`flutter-app/lib/ui/splash_page.dart`（同一条 2 秒时间轴、同两套版式 —— 宽 <900 或
+高 <480 走窄屏版，否则走海报版），`SplashGate.tsx` 负责播完 360ms 淡出到首页。
+
+- **首页先挂载，开屏盖在上面淡出**；Flutter 那边是开屏结束后才建首页。Web 版的曲库、
+  封面、音频都要挂载之后才开始读，延后 2 秒建树等于让首屏数据白等 —— 别照 Flutter 改回去。
+- 开屏固定用暗色品牌色（`#0B0E0D` / `#F4F1E9` / `#2DE6A8`），不跟主题；系统开了
+  「减少动态效果」时整层跳过（与 Flutter 的 `disableAnimations` 同义）。
+- 版式数字全在 TSX 里算，CSS 只管定位与安全区：光点、声波振幅、文案块位置都挂在
+  主视觉字号上，写成媒体查询在缩放时就会和 Flutter 对不上。
+- 大字「听」的落位靠 canvas 字体度量反推**墨迹底边**（CSS 没有表意基线）。别把那套
+  测量换成 `bottom: 0` 之类 —— 按文本框底对齐，声波线会横在字腰上。
+- 时间轴是**逐帧累加**的，单帧步长夹 100ms（`MAX_FRAME_STEP_MS`）。别改回
+  `now - 起点`：标签切后台、窗口被遮挡、主线程被首屏解析占住时 rAF 会停发或掉帧，
+  按墙钟算的话回前台第一帧就直接 `t = 1`，表现就是「动画没播完就进了首页」。
+- 线上「首屏 → 可用内容」因此多约 2.4 秒（2s 动画 + 0.36s 淡出），量启动耗时时先减掉它。
+
 ## 两个坑（都是踩过的）
 
 **1. 必须用 `--dir`，不要用 `--file-path`。**

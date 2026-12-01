@@ -13,9 +13,9 @@
 // **按屏档分别记值**（与 React 端 `state/page-anim.tsx` 同语义、同键名）：
 //   · 小屏档（<900，[Breaks.desktop] 之下）缺省**开** —— 加开关之前的行为，
 //     手机上整页长在指尖底下这件事说得通；
-//   · 大屏档（>=900）缺省**关** —— 桌面上页面本来就是一整块，铺开 0.8 秒看不出
-//     从哪儿长出来；但**用户可以自己打开**，所以两档各存一个键
-//     （`pageAnim` / `pageAnimWide`），「手机开着、电脑关着」这种组合成立。
+//   · 大屏档（>=900）也缺省**开**（2026-12-01 起）—— 页面切换的观感不按设备尺寸
+//     打折，觉得 0.8 秒拖沓的人自己在抽屉里关掉；两档各存一个键
+//     （`pageAnim` / `pageAnimWide`），「手机开着、电脑关着」这种组合仍然成立。
 // 抽屉里那一行永远显示**当前屏档**的值，点了只改当前那档。
 import 'package:flutter/foundation.dart';
 
@@ -23,8 +23,8 @@ abstract final class PageAnimPref {
   /// 小屏档（<900）。true = 切页时播圆形扩散。缺省开。
   static final ValueNotifier<bool> compact = ValueNotifier<bool>(true);
 
-  /// 大屏档（>=900）。缺省关。
-  static final ValueNotifier<bool> wide = ValueNotifier<bool>(false);
+  /// 大屏档（>=900）。true = 切页时播圆形扩散。缺省开。
+  static final ValueNotifier<bool> wide = ValueNotifier<bool>(true);
 
   /// 当前屏档那一份可监听值 —— 「更多」抽屉里那一行订阅它。
   static ValueNotifier<bool> listenable({required bool isWide}) =>
@@ -36,11 +36,11 @@ abstract final class PageAnimPref {
 
   /// 装配层读完 prefs 调一次。
   ///
-  /// 小屏档只认 `'0'` 为关（键不存在 / 其它值都当开，这是加开关前的行为）；
-  /// 大屏档只认 `'1'` 为开（键不存在就是缺省关）。
+  /// 两档同一条规矩：只认 `'0'` 为关（键不存在 / 其它值都当开）。
+  /// 大屏档原来只认 `'1'` 为开（缺省关），2026-12-01 起改成与小屏一致。
   static void load({String? compactStored, String? wideStored}) {
     compact.value = compactStored != '0';
-    wide.value = wideStored == '1';
+    wide.value = wideStored != '0';
   }
 
   static void Function(bool isWide, bool value)? _persist;

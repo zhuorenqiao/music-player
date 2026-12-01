@@ -1,30 +1,34 @@
 // lib/ui/drawer_menu.dart
 //
-// 一级抽屉菜单：添加音乐 / 清空播放列表 / 睡眠定时器 / 换肤 四个入口。
+// 一级抽屉菜单：添加音乐 / 清空播放列表 / 睡眠定时器 / 换肤 / 页面切换动画。
 // 「添加音乐」再进一层二级抽屉，选「选择音频文件」或「选择整个文件夹」——
 // 系统选择器没法一次同时选文件和目录，两个动作保留、一级只占一行。
 // 「睡眠定时器」也进一层（2026-11-29 起音乐 / 电台 / 休眠三页的定时器入口都收进
 // 各自的「更多」，页头与控制条不再挂闹钟）。
 //
 // **Web 端没有「选择整个文件夹」**：浏览器不给目录选择（`pickAudioFolder()`
-// 在 Web 恒返回 null，`audio_filter_scan_web.dart` 也没有可枚举的目录树），
-// 那一行留着就是一颗点了没反应的死钮。所以 Web 上「添加音乐」直接接选文件，
-// 不再进一层只剩一行的二级抽屉（箭头也一并去掉）。
-// 外观逐条对译 Web 端 `src/components/LibraryMenu.tsx` + `app.css:3488-3560`：
+// 在 Web 恒返回 null），那一行留着就是一颗点了没反应的死钮。所以 Web 上
+// 「添加音乐」直接接选文件，不再进一层只剩一行的二级抽屉（箭头也一并去掉）。
 //
-//   ┌────────────────────────┐
-//   │ ● 更多            (×)  │  ← `.drawer__head`：点题圆点 + 16px 标题 + 正圆关闭钮
-//   │ [＋] 添加音乐      ›    │  ← `.menu-row--sub`：进二级选文件 / 文件夹
-//   │ [▤] 清空播放列表   (红) │  ← `.menu-row--danger`
-//   │ [⏰] 睡眠定时器     ›    │  ← 二级抽屉（`showSleepTimer` 时才有；计时中行尾显示剩余）
-//   │ [◐] 换肤           ›    │  ← `.menu-row--sub`
-//   └────────────────────────┘
+// ---- 2026-12-01 改版（对齐参考截图的右侧设置抽屉）----
+//   ┌──────────────────────────┐
+//   │ 更多                  (×) │  ← `.drawer__head`：19px 标题 + 说明行 + 正圆关闭钮
+//   │ 曲库、播放与外观          │
+//   │ ┌──────────────────────┐ │
+//   │ │ ⊕ 添加音乐            │ │  ← `MenuGroup`：一组一块 `--tint-1` 圆角面，
+//   │ │ ⌫ 清空播放列表（红）  │ │     组内行与行**不描边、不缝隙**（旧版一行一张小卡）
+//   │ ├──────────────────────┤ │
+//   │ │ ⏱ 睡眠定时器    剩余 › │ │  ← 二级入口：行尾一支 16px 细折线
+//   │ │ ◐ 换肤              › │ │
+//   │ │ ◎ 页面切换动画   (开关) │ │
+//   │ └──────────────────────┘ │
+//   └──────────────────────────┘
 //
-// 面板宽度是 `min(288px, 82vw)`（`.drawer__panel--narrow`），比换肤那档窄一档。
-// 只画内容与二级抽屉的打开时序；遮罩、滑入动画在 `more_menu.dart` 的宿主里。
-// 三个回调都由调用方注入，测试不碰 file_picker。
-import 'dart:math' as math;
-
+// 外观逐条对译 Web 端 `src/components/LibraryMenu.tsx` + `app.css`（`.menu-group` 一族）：
+// 行高 58、左右 16 内边距、22px 图标位 / 21px 线性图标、15px 文案、
+// 组卡 16 圆角 + 1px 描边、组间 12。
+// 面板宽度是 `min(360px, 86vw)`（`.drawer__panel--narrow`）。
+// 只画内容与二级抽屉的打开时序；遮罩、滑入、右滑收起在 `drawer_shell.dart` 里。
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -46,7 +50,7 @@ export 'drawer_shell.dart' show menuCardBorder, scrimColor;
 /// 抽屉里的一个入口动作。
 typedef MenuAction = Future<void> Function();
 
-/// 右侧一级抽屉。宽度固定 [width]，屏幕更窄时按 `82vw` 收。
+/// 右侧一级抽屉。宽度固定 [width]，屏幕更窄时按 `86vw` 收。
 class DrawerMenu extends StatelessWidget {
   const DrawerMenu({
     required this.onAddFiles,
@@ -76,8 +80,8 @@ class DrawerMenu extends StatelessWidget {
   /// 那种平台上「添加音乐」直接选中文件，不弹二级抽屉。
   final bool showFolderImport;
 
-  /// 一级菜单档位宽度：Web `.drawer__panel--narrow` 是 `min(288px, 82vw)`。
-  static const double width = 288;
+  /// 一级菜单档位宽度：Web `.drawer__panel--narrow` 是 `min(360px, 86vw)`。
+  static const double width = 360;
 
   @override
   Widget build(BuildContext context) {
@@ -88,73 +92,84 @@ class DrawerMenu extends StatelessWidget {
     final timer = context.watch<SleepTimerState?>();
     return DrawerPanel(
       baseWidth: width,
-      viewportFraction: 0.82,
+      viewportFraction: 0.86,
       title: '更多',
+      hint: showLibraryActions ? '曲库、播放与外观' : '播放与外观',
       closeLabel: '关闭菜单',
-      // `.menu-list { display: flex; flex-direction: column; gap: 8px }`
-      gap: 8,
+      // `.menu-groups { gap: 12px }`：组与组之间 12
+      gap: 12,
       onClose: () => Navigator.of(context).maybePop(),
       children: [
         // 曲库操作只在音乐页出现：电台页是另一条音频链路，那页的「更多」
-        // 只负责换肤，避免收听中被「清空播放列表」误导。
-        if (showLibraryActions) ...[
-          // 「添加音乐」是二级抽屉：里面再选音频文件 / 整个文件夹。
-          // 浏览器与移动端的系统选择器都没法一次同时选文件和目录，所以
-          // 两个动作保留，但一级菜单只占一行。
-          // Web 上没有文件夹那一项，二级抽屉只剩一行，就把选文件直接挂在
-          // 这一行（不留箭头 —— 点了不再有下一层）。
-          if (showFolderImport)
+        // 只负责换肤 / 定时器，避免收听中被「清空播放列表」误导。
+        if (showLibraryActions)
+          MenuGroup(
+            index: 0,
+            children: [
+              // 「添加音乐」是二级抽屉：里面再选音频文件 / 整个文件夹。
+              // 浏览器与移动端的系统选择器都没法一次同时选文件和目录，所以
+              // 两个动作保留，但一级菜单只占一行。
+              // Web 上没有文件夹那一项，二级抽屉只剩一行，就把选文件直接挂在
+              // 这一行（不留箭头 —— 点了不再有下一层）。
+              if (showFolderImport)
+                MenuRow(
+                  iconWidget: const AddMusicIcon(),
+                  label: '添加音乐',
+                  sub: true,
+                  onTap: () => _closeAnd(context, () => _openAdd(context)),
+                )
+              else
+                MenuRow(
+                  iconWidget: const AddMusicIcon(),
+                  label: '添加音乐',
+                  onTap: () => _closeAnd(context, onAddFiles),
+                ),
+              MenuRow(
+                iconWidget: const TrashIcon(),
+                label: '清空播放列表',
+                danger: true,
+                onTap: () => _confirmClear(context),
+              ),
+            ],
+          ),
+        // 播放与外观：定时器 / 换肤（二级抽屉）+ 页面切换动画（开关）
+        MenuGroup(
+          index: 1,
+          children: [
+            // 睡眠定时器：与「换肤」同一套二级时序（先收一级、等它收完再弹二级）。
+            // 计时中行尾显示剩余 mm:ss —— 入口搬进菜单后，这是全页唯一能一眼看到
+            // 倒计时的地方。
+            if (showSleepTimer)
+              MenuRow(
+                key: const Key('menu-sleep-timer'),
+                iconWidget: SleepTimerIcon(
+                  size: 21,
+                  color: context.tokens.text,
+                ),
+                label: '睡眠定时器',
+                sub: true,
+                value: timer != null && timer.running
+                    ? '剩余 ${timer.remainingText}'
+                    : null,
+                onTap: () => _closeAnd(context, () => _openSleepTimer(context)),
+              ),
             MenuRow(
-              icon: Icons.add,
-              label: '添加音乐',
+              icon: Icons.palette_outlined,
+              label: '换肤',
               sub: true,
-              onTap: () => _closeAnd(context, () => _openAdd(context)),
-            )
-          else
-            MenuRow(
-              icon: Icons.add,
-              label: '添加音乐',
-              onTap: () => _closeAnd(context, onAddFiles),
+              // 换肤是二级抽屉：先收一级再弹二级（与 LibraryMenu 的二级入口同序）——
+              // 两层叠着会让 Esc/遮罩语义变糊。
+              onTap: () => _closeAnd(context, () => _openTheme(context)),
             ),
-          MenuRow(
-            icon: Icons.delete_outline,
-            label: '清空播放列表',
-            danger: true,
-            onTap: () => _confirmClear(context),
-          ),
-        ],
-        // 睡眠定时器：与「换肤」同一套二级时序（先收一级、等它收完再弹二级）。
-        // 计时中行尾显示剩余 mm:ss —— 入口搬进菜单后，这是全页唯一能一眼看到
-        // 倒计时的地方。
-        if (showSleepTimer)
-          MenuRow(
-            key: const Key('menu-sleep-timer'),
-            iconWidget: SleepTimerIcon(
-              size: 17,
-              color: context.tokens.accentLight,
+            // 页面切换动画：进 / 出电台、休眠页时，新页铺不铺那个圆。
+            // 两档都缺省开（大屏也播，觉得拖沓的人自己关掉）；三页的「更多」里都有
+            // 它（含 showLibraryActions: false 的电台 / 休眠页）—— 这三页之间都能切。
+            MenuToggleRow(
+              label: '页面切换动画',
+              value: PageAnimPref.listenable(isWide: isWide),
+              onToggle: () => PageAnimPref.toggle(isWide: isWide),
             ),
-            label: '睡眠定时器',
-            sub: true,
-            value: timer != null && timer.running
-                ? '剩余 ${timer.remainingText}'
-                : null,
-            onTap: () => _closeAnd(context, () => _openSleepTimer(context)),
-          ),
-        MenuRow(
-          icon: Icons.palette_outlined,
-          label: '换肤',
-          sub: true,
-          // 换肤是二级抽屉：先收一级再弹二级（与 LibraryMenu 的二级入口同序）——
-          // 两层叠着会让 Esc/遮罩语义变糊。
-          onTap: () => _closeAnd(context, () => _openTheme(context)),
-        ),
-        // 页面切换动画：进 / 出电台、休眠页时，新页铺不铺那个圆。
-        // 小屏档缺省开、大屏档缺省关（大屏也可以自己打开）；三页的「更多」里都有
-        // 它（含 showLibraryActions: false 的电台 / 休眠页）—— 这三页之间都能切。
-        MenuToggleRow(
-          label: '页面切换动画',
-          value: PageAnimPref.listenable(isWide: isWide),
-          onToggle: () => PageAnimPref.toggle(isWide: isWide),
+          ],
         ),
       ],
     );
@@ -265,7 +280,7 @@ class DrawerMenu extends StatelessWidget {
 ///
 /// 为什么不直接合并成一次点击：系统选择器没有能同时选择文件和目录的对话框，
 /// 文件多选与目录选择是两个互斥的入口；拆成二级既能只占一行菜单，也不会把
-/// 任一导入方式藏掉。宽度、行高、图标托与一级抽屉完全相同，保持像素级一致。
+/// 任一导入方式藏掉。宽度、行高、图标位与一级抽屉完全相同，保持像素级一致。
 ///
 /// Web 上 [showFolderImport] 为 false：这时二级抽屉根本不会被打开（一级
 /// 「添加音乐」直接选文件），这里仍按开关裁掉文件夹那一行，避免别的调用点
@@ -291,24 +306,29 @@ class AddDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     return DrawerPanel(
       baseWidth: width,
-      viewportFraction: 0.82,
+      viewportFraction: 0.86,
       title: '添加音乐',
       hint: showFolderImport ? '选择音频文件，或导入整个文件夹' : '从设备中多选音频文件',
       closeLabel: '关闭添加音乐',
-      gap: 8,
+      gap: 12,
       onClose: () => Navigator.of(context).maybePop(),
       children: [
-        MenuRow(
-          icon: Icons.add,
-          label: '选择音频文件',
-          onTap: () => _closeAnd(context, onAddFiles),
+        MenuGroup(
+          index: 0,
+          children: [
+            MenuRow(
+              icon: Icons.add,
+              label: '选择音频文件',
+              onTap: () => _closeAnd(context, onAddFiles),
+            ),
+            if (showFolderImport)
+              MenuRow(
+                icon: Icons.folder_open,
+                label: '选择整个文件夹',
+                onTap: () => _closeAnd(context, onAddFolder),
+              ),
+          ],
         ),
-        if (showFolderImport)
-          MenuRow(
-            icon: Icons.folder_open,
-            label: '选择整个文件夹',
-            onTap: () => _closeAnd(context, onAddFolder),
-          ),
       ],
     );
   }
@@ -335,15 +355,12 @@ void showAddDrawer(
     barrierLabel: '关闭添加音乐',
     barrierColor: scrimColor(tokens),
     transitionDuration: const Duration(milliseconds: 240),
-    pageBuilder: (context, animation, secondaryAnimation) => SafeArea(
-      minimum: const EdgeInsets.all(kDrawerMargin),
-      child: Align(
-        alignment: Alignment.topRight,
-        child: AddDrawer(
-          onAddFiles: onAddFiles,
-          onAddFolder: onAddFolder,
-          showFolderImport: showFolderImport,
-        ),
+    pageBuilder: (context, animation, secondaryAnimation) => Align(
+      alignment: Alignment.centerRight,
+      child: AddDrawer(
+        onAddFiles: onAddFiles,
+        onAddFolder: onAddFolder,
+        showFolderImport: showFolderImport,
       ),
     ),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
@@ -363,13 +380,61 @@ void showAddDrawer(
   );
 }
 
-/// 菜单行（`.menu-row`）：54px 小卡，34px 图标托 + 14px 文案。一级和二级抽屉共用。
+/// 菜单分组卡（`.menu-group`）：一组入口收在同一块 `--tint-1` 圆角面里。
+///
+/// 组内行与行之间**没有描边、没有缝隙** —— 旧版是一行一张带描边的小卡，
+/// 一屏看下来像一串浮起来的按钮；参考截图的设置列表是「一张卡里排若干行」。
+///
+/// [index] 只用于入场错峰：第 2 组比第 1 组晚 40ms 浮上来（Web 用
+/// `.menu-group:nth-child(2) { animation-delay: .05s }`）。
+class MenuGroup extends StatelessWidget {
+  const MenuGroup({required this.children, this.index = 0, super.key});
+
+  final List<Widget> children;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final delay = Duration(milliseconds: 40 * index);
+    final total = const Duration(milliseconds: 420) + delay;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: total,
+      // 前 40ms×index 停在 0，之后 420ms 走完（等价于 CSS 的 animation-delay）
+      curve: Interval(
+        delay.inMilliseconds / total.inMilliseconds,
+        1,
+        curve: Curves.easeOutCubic,
+      ),
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(offset: Offset(0, 12 * (1 - t)), child: child),
+      ),
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: tokens.tint1,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: menuCardBorder(tokens)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+/// 菜单行（`.menu-row`）：58px 一行，22px 图标位 + 15px 文案。一级和二级抽屉共用。
 ///
 /// 三档变体与 CSS 一一对应：
-///   · 默认：`--tint-1` 底 + 1px 描边（[menuCardBorder]），图标托 `--accent-soft`
-///     / 图标 `--accent-light`；
-///   · [danger]：整行字色 `--danger`，图标托换 `--danger-soft`（清空播放列表）；
-///   · [sub]：右侧补一个 6px 小箭头（`.menu-row--sub::after`），提示还能再点进去。
+///   · 默认：整行透明，hover 才铺一层 `--tint-2`；
+///   · [danger]：整行字色 / 图标色换 `--danger`，hover 铺 `--danger-soft`
+///     （清空播放列表）；
+///   · [sub]：右侧补一支 16px 折线箭头（`.menu-row__chevron`），提示还能再点进去。
 class MenuRow extends StatelessWidget {
   const MenuRow({
     this.icon,
@@ -392,7 +457,7 @@ class MenuRow extends StatelessWidget {
   final MenuAction onTap;
   final bool danger;
 
-  /// 二级入口：行尾画一颗指向右侧的小箭头。
+  /// 二级入口：行尾画一支指向右侧的细箭头。
   final bool sub;
 
   /// 行尾的次要读数（定时器行显示「剩余 mm:ss」，Web 是 `.menu-row__value`）。
@@ -410,48 +475,44 @@ class MenuRow extends StatelessWidget {
       onTap: onTap,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
         overlayColor: WidgetStatePropertyAll<Color>(
-          danger ? tokens.dangerSoft : tokens.accentSoft,
+          danger ? tokens.dangerSoft : tokens.tint1,
         ),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 54),
-          // `.menu-row { padding: 9px 12px }`；二级入口额外 `padding-right: 34px`
-          //（15 右边距 + 6 箭头 + 13 间隙），箭头位置才和 Web 一致。
-          padding: EdgeInsets.fromLTRB(12, 9, sub ? 15 : 12, 9),
-          decoration: BoxDecoration(
-            color: tokens.tint1,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: menuCardBorder(tokens)),
-          ),
+          constraints: const BoxConstraints(minHeight: 58),
+          // `.menu-row { padding: 9px 16px }`
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
           child: Row(
             children: [
-              // `.menu-row__icon`：34×34、11 圆角、`--accent-soft` 托、17px 图标
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(11),
-                  color: danger ? tokens.dangerSoft : tokens.accentSoft,
+              // `.menu-row__icon`：22px 图标位、21px 线性图标，直接落在卡面上
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: Center(
+                  // 自绘图标自己画描边色，`danger: true` 时统一染成 danger
+                  // （CSS 的 `.menu-row--danger` 是 `color: var(--danger)` + `currentColor` 描边，
+                  //  自绘图标不改色就会跟 React 端一红一白）。
+                  child: iconWidget == null
+                      ? Icon(icon, size: 21, color: color)
+                      : (danger
+                          ? ColorFiltered(
+                              colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+                              child: iconWidget!,
+                            )
+                          : iconWidget!),
                 ),
-                child:
-                    iconWidget ??
-                    Icon(
-                      icon,
-                      size: 17,
-                      color: danger ? tokens.danger : tokens.accentLight,
-                    ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14,
-                    // CSS `font-weight: 550`：Flutter 的字重只有整百档，取 600。
-                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
+                    // CSS `font-weight: 500`
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.15, // 0.01em × 15px
                     color: color,
                   ),
                 ),
@@ -461,16 +522,16 @@ class MenuRow extends StatelessWidget {
                 Text(
                   value!,
                   maxLines: 1,
-                  // 12px `--text-dim`、等宽数字：mm:ss 每秒跳动时行宽不抖
+                  // 12.5px `--text-dim`、等宽数字：mm:ss 每秒跳动时行宽不抖
                   //（Web `.menu-row__value`）。
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 12.5,
                     color: tokens.textDim,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
-              if (sub) ...[const SizedBox(width: 13), const _SubChevron()],
+              if (sub) ...[const SizedBox(width: 10), const _MenuChevron()],
             ],
           ),
         ),
@@ -479,32 +540,51 @@ class MenuRow extends StatelessWidget {
   }
 }
 
-/// `.menu-row--sub::after`：6×6 的「上 + 右」两条边，转 45° 成一颗右向箭头。
-class _SubChevron extends StatelessWidget {
-  const _SubChevron();
+/// `.menu-row__chevron`：24 视口里的 `M9.5 5.5 L16 12 L9.5 18.5`，1.8 描边，画成 16px。
+class _MenuChevron extends StatelessWidget {
+  const _MenuChevron();
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return Transform.rotate(
-      angle: math.pi / 4,
-      child: Container(
-        width: 6,
-        height: 6,
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: tokens.textFaint, width: 1.6),
-            right: BorderSide(color: tokens.textFaint, width: 1.6),
-          ),
-        ),
-      ),
+    return SizedBox(
+      width: 16,
+      height: 16,
+      child: CustomPaint(painter: _ChevronPainter(tokens.textFaint)),
     );
   }
 }
 
+class _ChevronPainter extends CustomPainter {
+  const _ChevronPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24;
+    final path = Path()
+      ..moveTo(9.5 * s, 5.5 * s)
+      ..lineTo(16 * s, 12 * s)
+      ..lineTo(9.5 * s, 18.5 * s);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8 * s
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ChevronPainter oldDelegate) => oldDelegate.color != color;
+}
+
 /// 开关行（Web `.menu-row--switch`）：整行都可点，右侧一枚 36×20 的开关。
 ///
-/// 与按钮行同规格（54px 小卡 / 34px 图标托 / 14px 文案），只是行尾换成开关，
+/// 与按钮行同规格（58 行高 / 22px 图标位 / 15px 文案），只是行尾换成开关，
 /// 而不是箭头或红字。整行当热区是故意的：iOS 那种「只能戳开关本体」的 36×20
 /// 目标太小，手指一点就偏。
 class MenuToggleRow extends StatelessWidget {
@@ -538,52 +618,42 @@ class MenuToggleRow extends StatelessWidget {
         onTap: onToggle,
         child: InkWell(
           onTap: onToggle,
-          borderRadius: BorderRadius.circular(14),
-          overlayColor: WidgetStatePropertyAll<Color>(tokens.accentSoft),
+          overlayColor: WidgetStatePropertyAll<Color>(tokens.tint1),
           child: Container(
-            constraints: const BoxConstraints(minHeight: 54),
-            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
-            decoration: BoxDecoration(
-              color: tokens.tint1,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: menuCardBorder(tokens)),
-            ),
+            constraints: const BoxConstraints(minHeight: 58),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             child: Row(
               children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(11),
-                    color: tokens.accentSoft,
-                  ),
+                SizedBox(
+                  width: 22,
+                  height: 22,
                   child: Center(
                     child:
                         icon ??
                         SizedBox(
-                          width: 17,
-                          height: 17,
+                          width: 21,
+                          height: 21,
                           child: CustomPaint(
-                            painter: _RevealIconPainter(tokens.accentLight),
+                            painter: _RevealIconPainter(tokens.text),
                           ),
                         ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 14,
-                      // CSS `font-weight: 550`：Flutter 只有整百档，取 600。
-                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0.15, // 0.01em × 15px
                       color: tokens.text,
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 4),
                 _MiniSwitch(on: on),
               ],
             ),
@@ -665,4 +735,100 @@ class _RevealIconPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RevealIconPainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+/// 生成「往曲库里加一首」的加号图标（React `AddMusicIcon`：24 视口里 r=8.4 的圆
+/// 加一条 8.2..15.8 的十字），Material 的 `Icons.add_circle_outline` 线条太细、
+/// 圆太大，逐像素对不上，所以这里自己画。
+class AddMusicIcon extends StatelessWidget {
+  const AddMusicIcon({this.size = 21, this.color, super.key});
+
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: _AddMusicPainter(color ?? context.tokens.text)),
+    );
+  }
+}
+
+class _AddMusicPainter extends CustomPainter {
+  const _AddMusicPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7 * s
+      ..strokeCap = StrokeCap.round;
+    canvas.drawCircle(Offset(12 * s, 12 * s), 8.4 * s, paint);
+    canvas.drawLine(Offset(12 * s, 8.2 * s), Offset(12 * s, 15.8 * s), paint);
+    canvas.drawLine(Offset(8.2 * s, 12 * s), Offset(15.8 * s, 12 * s), paint);
+  }
+
+  @override
+  bool shouldRepaint(_AddMusicPainter oldDelegate) => oldDelegate.color != color;
+}
+
+/// React `TrashIcon` 的等价物：桶盖 + 提手 + 桶身三笔（`M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13`）。
+/// Material 的 `delete_outline` 多了内壁竖线与圆角，21px 下能看出不是同一枚。
+class TrashIcon extends StatelessWidget {
+  const TrashIcon({this.size = 21, this.color, super.key});
+
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: _TrashPainter(color ?? context.tokens.text)),
+    );
+  }
+}
+
+class _TrashPainter extends CustomPainter {
+  const _TrashPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7 * s
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawLine(Offset(4 * s, 7 * s), Offset(20 * s, 7 * s), paint);
+    canvas.drawPath(
+      Path()
+        ..moveTo(9 * s, 7 * s)
+        ..lineTo(9 * s, 5 * s)
+        ..lineTo(15 * s, 5 * s)
+        ..lineTo(15 * s, 7 * s),
+      paint,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(6 * s, 7 * s)
+        ..lineTo(7 * s, 20 * s)
+        ..lineTo(17 * s, 20 * s)
+        ..lineTo(18 * s, 7 * s),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TrashPainter oldDelegate) => oldDelegate.color != color;
 }

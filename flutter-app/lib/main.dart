@@ -374,8 +374,8 @@ Future<AppBootstrap> buildBootstrap({
         prefs.writeString(StorageKeys.bilingual, value ? '1' : '0'),
   );
   // 「页面切换动画」开关：进 / 出电台、休眠页时那片圆要不要铺。**按屏档分两个
-  // 键**（与 React 端同名）：`pageAnim` 小屏档缺省开（加开关之前的行为），
-  // `pageAnimWide` 大屏档缺省关，但用户可以自己打开。
+  // 键**（与 React 端同名）：`pageAnim` 小屏档、`pageAnimWide` 大屏档，
+  // 两档都缺省开（2026-12-01 起大屏不再默认原地换页），用户手动关过才写 '0'。
   PageAnimPref.load(
     compactStored: await prefs.readString(StorageKeys.pageAnim),
     wideStored: await prefs.readString(StorageKeys.pageAnimWide),

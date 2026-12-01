@@ -60,7 +60,7 @@ const double _staticSpinnerValue = 0.25;
 
 class TransportBar extends StatelessWidget {
   /// 真入口：读 [PlayerState] 的 `view` 与 `position`。
-  const TransportBar({super.key})
+  const TransportBar({this.landscape = false, super.key})
     : playing = false,
       loading = false,
       modeLabel = '',
@@ -82,7 +82,8 @@ class TransportBar extends StatelessWidget {
     this.volume = kDefaultVolume,
     this.muted = false,
     super.key,
-  }) : _preview = true;
+  }) : _preview = true,
+       landscape = false;
 
   final bool playing;
   final bool loading;
@@ -97,17 +98,25 @@ class TransportBar extends StatelessWidget {
   final bool muted;
   final bool _preview;
 
+  /// 小尺寸横屏：控制条收进左侧歌词列（React `.landscape-player .transport`）。
+  ///
+  /// 这一档不显示频谱（唯一视图里没有「沉浸模式」），左右内边距让给外层，
+  /// 控制钮收成移动端那一套（隐藏音量、保留播放列表入口）。
+  final bool landscape;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     // 断点看的是视口宽度，不是控件自己拿到的宽度：桌面档里控制条只占左列，
     // 用 LayoutBuilder 会在 900~1400 之间被误判成窄屏。
-    final desktop = isDesktop(MediaQuery.sizeOf(context).width);
+    // 小横屏即使宽 ≥900 也走「窄屏」那套控件排布。
+    final desktop = !landscape && isDesktop(MediaQuery.sizeOf(context).width);
     if (_preview) {
       return _chrome(
         context: context,
         tokens: tokens,
         desktop: desktop,
+        landscape: landscape,
         showWaveStrip: false,
         // 预览入口不挂状态层：给一条纯展示的条子（showWaveStrip=false 时反正不画）。
         waveStrip: WaveStrip(
@@ -164,7 +173,9 @@ class TransportBar extends StatelessWidget {
       context: context,
       tokens: tokens,
       desktop: desktop,
-      showWaveStrip: inLyricsPage,
+      landscape: landscape,
+      // 唯一视图不显示频谱；歌词页在横屏也不显示（React 同一条）
+      showWaveStrip: !landscape && inLyricsPage,
       waveStrip: waveStrip,
       // 进度行挂 position；`enabled`（有没有歌）只跟 view 走 —— view 是语义
       // 变化才动的那一路，套在外层不会跟着每帧 position 一起重建。
@@ -224,6 +235,7 @@ class TransportBar extends StatelessWidget {
     required BuildContext context,
     required AppTokens tokens,
     required bool desktop,
+    required bool landscape,
     required bool showWaveStrip,
     required Widget waveStrip,
     required Widget progress,
@@ -235,6 +247,7 @@ class TransportBar extends StatelessWidget {
     if (PlayerCardScope.maybeOf(context) != null) {
       return _body(
         desktop: desktop,
+        landscape: landscape,
         showWaveStrip: showWaveStrip,
         waveStrip: waveStrip,
         progress: progress,
@@ -261,6 +274,7 @@ class TransportBar extends StatelessWidget {
       // 透明 Material 只为 InkWell 铺一块画布，底色已经在上面画好了
       child: _body(
         desktop: desktop,
+        landscape: landscape,
         showWaveStrip: showWaveStrip,
         waveStrip: waveStrip,
         progress: progress,
@@ -272,6 +286,7 @@ class TransportBar extends StatelessWidget {
   /// 卡内的两行内容（wave 行 + 进度 + 控制）。独立卡与 [PlayerCard] 共用。
   Widget _body({
     required bool desktop,
+    required bool landscape,
     required bool showWaveStrip,
     required Widget waveStrip,
     required Widget progress,
@@ -290,12 +305,15 @@ class TransportBar extends StatelessWidget {
         // 桌面档 2026-11-30 也跟着铺满（卡片贴窗口四边）：底边从 12 补到 20，
         // 与 React 桌面铺满档 `padding-bottom: calc(20px + env(...))` 同值 ——
         // 否则控制行离窗口底边比 Web 近 8px。
-        padding: EdgeInsets.fromLTRB(
-          desktop ? 16 : 14,
-          14,
-          desktop ? 16 : 14,
-          desktop ? 20 : 30,
-        ),
+        // 小横屏：左右 / 底边都交给 [LandscapePlayer] 那一层，这里只留 0。
+        padding: landscape
+            ? EdgeInsets.zero
+            : EdgeInsets.fromLTRB(
+                desktop ? 16 : 14,
+                14,
+                desktop ? 16 : 14,
+                desktop ? 20 : 30,
+              ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           // 拉伸：控制行的 space-between 要的是整行宽度，不是按钮自身宽度
@@ -303,7 +321,11 @@ class TransportBar extends StatelessWidget {
           children: [
             // 进度行上方：简约模式直接排三颗工具按钮；沉浸模式先排同样的
             // 工具行，再在它下方显示整行频谱。
-            _WaveRow(showWaveStrip: showWaveStrip, strip: waveStrip),
+            _WaveRow(
+              showWaveStrip: showWaveStrip,
+              landscape: landscape,
+              strip: waveStrip,
+            ),
             // 这一行到进度条的间距按 Web 的两条规则分开给：
             //  · 沉浸模式（歌词页，频谱条在场）：`.transport { row-gap: 0 }`
             //    + `.transport__wave { padding-bottom: 2px }` → 频谱底边到进度条
@@ -312,9 +334,9 @@ class TransportBar extends StatelessWidget {
             //  · 简约模式（这行只有 T / 水滴）：`.transport { gap: 12px }`
             //    被 `.transport__wave { margin-bottom: -4px }` 抵掉 4px → **8px**
             //    （app.css:1159-1163）。
-            SizedBox(height: showWaveStrip ? 2 : 8),
+            SizedBox(height: landscape ? 4 : (showWaveStrip ? 2 : 8)),
             progress,
-            const SizedBox(height: _barVerticalGap),
+            SizedBox(height: landscape ? 6 : _barVerticalGap),
             controls,
           ],
         ),
@@ -325,9 +347,16 @@ class TransportBar extends StatelessWidget {
 
 /// 进度行上方区域：沉浸模式先排与简约模式同款的三颗工具按钮，再排频谱。
 class _WaveRow extends StatelessWidget {
-  const _WaveRow({required this.showWaveStrip, required this.strip});
+  const _WaveRow({
+    required this.showWaveStrip,
+    required this.strip,
+    this.landscape = false,
+  });
 
   final bool showWaveStrip;
+
+  /// 小尺寸横屏：只有一个视图，这一行空白不接管「进退沉浸」的手势。
+  final bool landscape;
 
   /// 频谱条本体（真入口是 [_LiveWaveStrip]，预览入口是静态 WaveStrip）。
   final Widget strip;
@@ -372,7 +401,7 @@ class _WaveRow extends StatelessWidget {
     // 窄屏简约模式：这一行里三颗按钮之外的空白（它们右边到行尾）也是
     // 「进沉浸模式」的热区 —— 与曲目区整块 `stage-tap-to-lyrics` 同一套语义，
     // 红框下沿那一条点了同样能切过去。按钮自己是内层识别器，照旧弹面板。
-    if (!showWaveStrip && !isDesktop(width)) {
+    if (!showWaveStrip && !isDesktop(width) && !landscape) {
       return GestureDetector(
         key: const Key('transport-wave-tap-to-lyrics'),
         behavior: HitTestBehavior.opaque,

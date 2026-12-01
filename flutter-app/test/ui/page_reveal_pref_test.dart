@@ -2,7 +2,7 @@
 //
 // 「页面切换动画」开关的四件事：
 //   1. 路由层：小屏档缺省开（820ms 圆形扩散）、关掉给「时长 0」；
-//   2. 屏档：大屏缺省关（0 时长），但把大屏档打开后同样是 820ms；
+//   2. 屏档：大屏也缺省开（820ms），关掉才给 0 时长；两档互不覆盖；
 //   3. 菜单层：「更多」抽屉里那一行显示并只改**当前屏档**的那一份，写回持久化；
 //   4. 开关在**路由已经上栈之后**才被拨动时，返回也要立刻按新档走
 //      （曾经的不动点：关着进电台页 → 打开开关 → 点「音乐」，返回没有动画）。
@@ -16,7 +16,7 @@ import 'package:light_music/ui/drawer_menu.dart';
 import 'package:light_music/ui/page_reveal.dart';
 
 /// 每个用例开头 / 结尾都复原：静态持有不会随 widget 树消失。
-/// 两个参数都不传 = 两档都回到缺省（小屏开、大屏关）。
+/// 两个参数都不传 = 两档都回到缺省（都开）。
 void resetPref() {
   PageAnimPref.load();
   PageAnimPref.attachPersist((isWide, value) {});
@@ -106,18 +106,18 @@ void main() {
     expect(await revealDuration(tester, const Size(390, 844)), Duration.zero);
   });
 
-  testWidgets('大屏档缺省关：宽屏 0 时长；打开后同样是 820ms', (tester) async {
+  testWidgets('大屏档也缺省开：宽屏同样是 820ms；关掉后 0 时长', (tester) async {
     resetPref();
-    expect(PageAnimPref.valueFor(isWide: true), isFalse);
-    expect(await revealDuration(tester, const Size(1280, 720)), Duration.zero);
-
-    // 大屏也能自己打开（诉求：大屏可播，只是缺省关）
-    PageAnimPref.load(wideStored: '1');
     expect(PageAnimPref.valueFor(isWide: true), isTrue);
     expect(
       await revealDuration(tester, const Size(1280, 720)),
       kRevealDuration,
     );
+
+    // 嫌拖沓的人可以在大屏档自己关掉（诉求：默认播，但开关仍然管用）
+    PageAnimPref.load(wideStored: '0');
+    expect(PageAnimPref.valueFor(isWide: true), isFalse);
+    expect(await revealDuration(tester, const Size(1280, 720)), Duration.zero);
     resetPref();
   });
 
@@ -132,7 +132,7 @@ void main() {
     resetPref();
   });
 
-  testWidgets('预置值：小屏档只认 "0" 为关，大屏档只认 "1" 为开', (tester) async {
+  testWidgets('预置值：两档都只认 "0" 为关', (tester) async {
     for (final stored in <String?>[null, '', '1', 'true']) {
       PageAnimPref.load(compactStored: stored);
       expect(
@@ -144,16 +144,17 @@ void main() {
     PageAnimPref.load(compactStored: '0');
     expect(PageAnimPref.valueFor(isWide: false), isFalse);
 
-    for (final stored in <String?>[null, '', '0', 'true']) {
+    // 大屏档 2026-12-01 起与小屏同一条规矩：键不存在 / 非 '0' 都当开
+    for (final stored in <String?>[null, '', '1', 'true']) {
       PageAnimPref.load(wideStored: stored);
       expect(
         PageAnimPref.valueFor(isWide: true),
-        isFalse,
-        reason: 'stored=$stored 应当算关',
+        isTrue,
+        reason: 'stored=$stored 应当算开',
       );
     }
-    PageAnimPref.load(wideStored: '1');
-    expect(PageAnimPref.valueFor(isWide: true), isTrue);
+    PageAnimPref.load(wideStored: '0');
+    expect(PageAnimPref.valueFor(isWide: true), isFalse);
     resetPref();
   });
 
@@ -256,7 +257,7 @@ void main() {
     resetPref();
   });
 
-  testWidgets('抽屉那一行（大屏）：缺省关，点一下只改大屏档', (tester) async {
+  testWidgets('抽屉那一行（大屏）：缺省开，点一下只改大屏档', (tester) async {
     resetPref();
     useView(tester, const Size(1280, 720), ratio: 1.5);
     final written = <String>[];
@@ -266,15 +267,15 @@ void main() {
 
     await pumpDrawer(tester);
     expect(find.text('页面切换动画'), findsOneWidget);
-    expect(PageAnimPref.valueFor(isWide: true), isFalse);
+    expect(PageAnimPref.valueFor(isWide: true), isTrue);
     // 点大屏这一行不该动到小屏档
     expect(PageAnimPref.valueFor(isWide: false), isTrue);
 
     await tester.tap(find.text('页面切换动画'));
     await tester.pumpAndSettle();
-    expect(PageAnimPref.valueFor(isWide: true), isTrue);
+    expect(PageAnimPref.valueFor(isWide: true), isFalse);
     expect(PageAnimPref.valueFor(isWide: false), isTrue);
-    expect(written, ['wide:true']);
+    expect(written, ['wide:false']);
 
     resetPref();
   });

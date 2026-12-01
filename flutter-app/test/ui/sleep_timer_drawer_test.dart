@@ -26,7 +26,6 @@ import 'package:light_music/state/sleep_timer_state.dart';
 import 'package:light_music/state/toast_state.dart';
 import 'package:light_music/theme/app_theme.dart';
 import 'package:light_music/ui/drawer_menu.dart';
-import 'package:light_music/ui/drawer_shell.dart';
 import 'package:light_music/ui/sleep_timer_drawer.dart';
 import 'package:provider/provider.dart';
 
@@ -97,7 +96,7 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
 }
 
-/// 按生产时序弹一级抽屉：`showGeneralDialog` + 右缘 12px 的 288 宽面板。
+/// 按生产时序弹一级抽屉：`showGeneralDialog` + 贴右边缘、占满整高的 360 宽面板。
 Future<void> _openMenu(WidgetTester tester, _Harness harness) async {
   await tester.pumpWidget(
     _wrap(
@@ -108,16 +107,13 @@ Future<void> _openMenu(WidgetTester tester, _Harness harness) async {
             context: context,
             barrierColor: Colors.black54,
             transitionDuration: const Duration(milliseconds: 240),
-            pageBuilder: (context, animation, secondaryAnimation) => SafeArea(
-              minimum: const EdgeInsets.all(kDrawerMargin),
-              child: Align(
-                alignment: Alignment.topRight,
-                child: DrawerMenu(
-                  onAddFiles: () async {},
-                  onAddFolder: () async {},
-                  onClear: () async {},
-                  showSleepTimer: true,
-                ),
+            pageBuilder: (context, animation, secondaryAnimation) => Align(
+              alignment: Alignment.centerRight,
+              child: DrawerMenu(
+                onAddFiles: () async {},
+                onAddFolder: () async {},
+                onClear: () async {},
+                showSleepTimer: true,
               ),
             ),
           ),
@@ -260,8 +256,10 @@ void main() {
 
     final panel = tester.getRect(find.byType(SleepTimerDrawer));
     expect(panel.width, kSleepTimerDrawerWidth);
-    expect(panel.right, 900 - kDrawerMargin);
-    expect(panel.top, kDrawerMargin);
+    // 贴右边缘、占满整高（2026-12-01 起不再是右缘留 12px 的浮卡）
+    expect(panel.right, 900);
+    expect(panel.top, 0);
+    expect(panel.height, 900);
 
     await tester.tap(find.text('取消定时'));
     await _settle(tester);

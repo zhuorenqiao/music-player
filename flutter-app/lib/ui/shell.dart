@@ -67,6 +67,7 @@ class HomeLayout extends StatelessWidget {
     required this.panel,
     required this.transport,
     this.radioBar,
+    this.landscape,
     this.coverPath = '',
     this.frostLevel = 0,
     this.glassLevel = 1,
@@ -78,6 +79,13 @@ class HomeLayout extends StatelessWidget {
   final Widget stage;
   final Widget panel;
   final Widget transport;
+
+  /// 小尺寸横屏的完整内容（左歌词、右封面，控制条在内部）。
+  ///
+  /// 非空且 [isHandsetLandscape] 成立时，整页只渲染它 —— 不挂列表面板、
+  /// 不挂 `stage` / `transport`、也不接受 `overlay`（小横屏只有一个视图）。
+  /// null 时保持原有两档结构（测试 / 纯展示）。
+  final Widget? landscape;
 
   /// 迷你电台条（T31）：电台在后台放时，贴在控制条**正上方**的那一条。
   ///
@@ -116,6 +124,34 @@ class HomeLayout extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
+        final size = MediaQuery.sizeOf(context);
+        final insets = MediaQuery.paddingOf(context);
+        // 小尺寸横屏：唯一视图「左歌词、右封面」，由 HomePage 注入完整内容。
+        // 这里刻意不挂列表面板 / stage / transport / overlay —— 小横屏没有
+        // 第二个视图，也没有「简约 / 沉浸」可切（React `.app--landscape`）。
+        final landscapeContent = landscape;
+        if (landscapeContent != null &&
+            isHandsetLandscape(size.width, size.height)) {
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: PlayerCard(
+                  coverPath: coverPath,
+                  frostLevel: frostLevel,
+                  glassLevel: glassLevel,
+                  radius: 0,
+                  contentInsets: EdgeInsets.zero,
+                  children: [Expanded(child: landscapeContent)],
+                ),
+              ),
+              Positioned(
+                top: insets.top + 8,
+                right: insets.right + 10,
+                child: header,
+              ),
+            ],
+          );
+        }
         final desktop = isDesktop(width);
         // 大屏档（≥1280）：沉浸模式把列表面板放回左列 ——
         // `body.is-lyrics-page .panel:not(.panel--sheet) { display: flex; grid-area: panel }`
@@ -123,10 +159,6 @@ class HomeLayout extends StatelessWidget {
         // （app.css:5003-5018）。窄屏 / 中等屏维持原样：歌词页独占整宽，
         // 列表靠控制条那颗入口唤出弹层。
         final wideLyrics = isWide(MediaQuery.sizeOf(context).width);
-        // 系统栏占位（状态栏 / 手势条 / 刘海）。窄屏铺满时卡面要一直画到屏幕
-        // 四边（见 [PlayerCard.contentInsets]），所以这里先取一份原始 insets，
-        // 交给卡内内容与右上角那颗 ⋯ 各自内缩。
-        final insets = MediaQuery.paddingOf(context);
         // 公共字段不参与类型提升，先取到局部变量（`overlay != null` 之后才好用）。
         final overlay = this.overlay;
         // `.player`：曲目区与控制区合成一张卡（app.css:427-518）。两档都用它，

@@ -50,7 +50,7 @@ const Color kSwatchDotBlue = Color(0xFF4D8DFF);
 class ThemeDrawer extends StatelessWidget {
   const ThemeDrawer({super.key});
 
-  static const double width = 340;
+  static const double width = 392;
 
   @override
   Widget build(BuildContext context) {
@@ -330,12 +330,9 @@ void showThemeDrawer(BuildContext context) {
     barrierLabel: '关闭换肤',
     barrierColor: scrimColor(tokens),
     transitionDuration: const Duration(milliseconds: 240),
-    pageBuilder: (context, animation, secondaryAnimation) => const SafeArea(
-      minimum: EdgeInsets.all(kDrawerMargin),
-      child: Align(
-        alignment: Alignment.topRight,
-        child: ThemeDrawer(),
-      ),
+    pageBuilder: (context, animation, secondaryAnimation) => const Align(
+      alignment: Alignment.centerRight,
+      child: ThemeDrawer(),
     ),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
       final curved = CurvedAnimation(

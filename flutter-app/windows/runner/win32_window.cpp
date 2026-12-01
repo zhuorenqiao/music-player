@@ -16,7 +16,40 @@ namespace {
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
 
+// Windows 11 window corner / border colors (introduced in SDK 10.0.22000;
+// older SDKs do not declare these enums).
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
+#endif
+// DWMWA_COLOR_NONE: tell DWM not to draw a border.
+#ifndef DWMWA_COLOR_NONE
+#define DWMWA_COLOR_NONE 0xFFFFFFFE
+#endif
+
 constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+
+// Minimum window size in logical pixels. The UI has a compact single-column
+// layout below 900, but anything smaller than this crushes the transport bar.
+constexpr int kMinWindowWidth = 880;
+constexpr int kMinWindowHeight = 560;
+
+// This runner's window is frameless: the title bar is drawn by Flutter
+// (lib/ui/window_title_bar.dart -- minimize / maximize / close live inside the
+// app card, KuGou desktop style). Therefore:
+//   * no WS_CAPTION / WS_BORDER, so the whole non-client area is gone;
+//   * WS_THICKFRAME stays, because DWM shadows, Aero Snap and the modal
+//     move / resize loop started by WM_NCLBUTTONDOWN all depend on it;
+//   * WS_MINIMIZEBOX / WS_MAXIMIZEBOX / WS_SYSMENU stay, so the taskbar menu
+//     and Win+Up / Win+Down keep working.
+constexpr DWORD kFramelessWindowStyle =
+    WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
+
 
 /// Registry key for app theme preference.
 ///
@@ -51,6 +84,33 @@ void EnableFullDpiSupportIfAvailable(HWND hwnd) {
     enable_non_client_dpi_scaling(hwnd);
   }
   FreeLibrary(user32_module);
+}
+
+// Windows 11 window appearance: rounded corners plus no DWM-drawn accent
+// border.
+//
+// The frameless window is filled edge to edge by Flutter, so the corner shape
+// can only come from DWM; the border is painted with the app's own tokens
+// (--border) instead, because DWM's accent border fights with the theme.
+// Both attributes are missing on Windows 10; DwmSetWindowAttribute simply
+// fails there and the calls are ignored.
+void ApplyModernFrame(HWND window) {
+  const int corner_preference = DWMWCP_ROUND;
+  DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                        &corner_preference, sizeof(corner_preference));
+  const COLORREF no_border = static_cast<COLORREF>(DWMWA_COLOR_NONE);
+  DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &no_border,
+                        sizeof(no_border));
+}
+
+// DPI scale of the monitor this window is on (1.0 == 96 DPI).
+double GetWindowScaleFactor(HWND window) {
+  HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  if (dpi == 0) {
+    dpi = 96;
+  }
+  return dpi / 96.0;
 }
 
 }  // namespace
@@ -135,7 +195,7 @@ bool Win32Window::Create(const std::wstring& title,
   double scale_factor = dpi / 96.0;
 
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+      window_class, title.c_str(), kFramelessWindowStyle,
       Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
       Scale(size.width, scale_factor), Scale(size.height, scale_factor),
       nullptr, nullptr, GetModuleHandle(nullptr), this);
@@ -145,6 +205,7 @@ bool Win32Window::Create(const std::wstring& title,
   }
 
   UpdateTheme(window);
+  ApplyModernFrame(window);
 
   return OnCreate();
 }
@@ -186,6 +247,42 @@ Win32Window::MessageHandler(HWND hwnd,
         PostQuitMessage(0);
       }
       return 0;
+
+    case WM_NCCALCSIZE:
+      // The whole window rect is client area: the title bar is drawn by Flutter
+      // (lib/ui/window_title_bar.dart). Returning 0 instead of letting
+      // DefWindowProc handle it hands the entire non-client area (including the
+      // invisible 8px resize border that WS_THICKFRAME brings) to the client.
+      // Resizing is then driven by the eight hit zones in
+      // lib/core/window_chrome.dart through WM_NCLBUTTONDOWN.
+      if (wparam == TRUE) {
+        return 0;
+      }
+      break;
+
+    case WM_GETMINMAXINFO: {
+      auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+      const double scale = GetWindowScaleFactor(hwnd);
+      info->ptMinTrackSize.x = Scale(kMinWindowWidth, scale);
+      info->ptMinTrackSize.y = Scale(kMinWindowHeight, scale);
+      // A frameless WS_THICKFRAME window otherwise maximizes to the whole
+      // monitor (covering the taskbar). Pin the maximized rect to the monitor
+      // work area; ptMaxPosition is relative to the monitor origin, so the
+      // rcMonitor origin has to be subtracted for secondary displays.
+      HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+      MONITORINFO monitor_info{};
+      monitor_info.cbSize = sizeof(monitor_info);
+      if (GetMonitorInfo(monitor, &monitor_info)) {
+        info->ptMaxPosition.x =
+            monitor_info.rcWork.left - monitor_info.rcMonitor.left;
+        info->ptMaxPosition.y =
+            monitor_info.rcWork.top - monitor_info.rcMonitor.top;
+        info->ptMaxSize.x = monitor_info.rcWork.right - monitor_info.rcWork.left;
+        info->ptMaxSize.y =
+            monitor_info.rcWork.bottom - monitor_info.rcWork.top;
+      }
+      return 0;
+    }
 
     case WM_DPICHANGED: {
       auto newRectSize = reinterpret_cast<RECT*>(lparam);

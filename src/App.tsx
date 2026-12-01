@@ -20,7 +20,7 @@ import { ToastProvider, useToast } from './state/toast';
 import { PlayerProvider, usePlayer, usePlaybackTime, useBufferedEnd } from './state/player';
 import { CoverProvider, coverForDisplay, useCover } from './state/covers';
 import { COVER_SIZES } from './lib/cover-sizes';
-import { useCompactLayout } from './lib/compact-layout';
+import { useCompactLayout, useHandsetLandscape } from './lib/compact-layout';
 import { LyricsProvider, useLyrics, findActiveCue, type Cue } from './state/lyrics';
 import { isMediaRefreshRunning, refreshAllMedia } from './state/media-refresh';
 import { SleepTimerProvider } from './state/sleep-timer';
@@ -33,6 +33,7 @@ import { GlassProvider } from './state/glass';
 import { useLibrary } from './state/library';
 import { useAutoHideScroll } from './state/useAutoHideScroll';
 import { PageScrollbar } from './components/PageScrollbar';
+import { SplashGate } from './components/SplashGate';
 import { WaveStrip } from './components/WaveStrip';
 import { BilingualToggle } from './components/BilingualToggle';
 import { LyricColorButton } from './components/LyricColorButton';
@@ -1293,11 +1294,13 @@ function openImmersiveOnTap(event: React.MouseEvent<HTMLElement>) {
   window.dispatchEvent(new CustomEvent('app:open-lyrics-page'));
 }
 
-function Transport({ onOpenQueue, queueOpen, immersive }: {
+function Transport({ onOpenQueue, queueOpen, immersive, landscape = false }: {
   /** 打开播放列表弹层（只在移动端渲染入口） */
   onOpenQueue: () => void;
   queueOpen: boolean;
   immersive: boolean;
+  /** 小尺寸横屏：控制条收进左侧歌词列，不再接管「点空白进/退沉浸」的手势 */
+  landscape?: boolean;
 }) {
   const { current, playing, loading, duration, volume, muted, mode, modeLabel, togglePlay, playNext, playPrev, seek, setVolume, toggleMute, cycleMode } = usePlayer();
   const { importFiles } = useLibrary();
@@ -1334,7 +1337,7 @@ function Transport({ onOpenQueue, queueOpen, immersive }: {
       {/* 沉浸模式的工具行紧贴频谱条上方：左端 T / 水滴，右端波形样式下拉，
           两档宽度都排在同一行（下拉原先浮在页头右上角，2026-11-30 起归位）。 */}
       {immersive && (
-        <div className="transport__lyric-row" onClick={compact ? closeImmersiveOnTap : undefined}>
+        <div className="transport__lyric-row" onClick={compact && !landscape ? closeImmersiveOnTap : undefined}>
           <ToolButtons />
           <WaveStylePicker />
         </div>
@@ -1343,7 +1346,8 @@ function Transport({ onOpenQueue, queueOpen, immersive }: {
         className="transport__wave"
         // 简约模式（窄屏）：三颗按钮右边的空白也是「点一下进沉浸模式」的热区，
         // 与曲目区整块 onStageClick 连成一片；沉浸模式里这一行是频谱条，不接管。
-        onClick={!immersive && compact ? openImmersiveOnTap : undefined}
+        // 小尺寸横屏只有一个视图，空白不接管，避免误触切模式。
+        onClick={!immersive && compact && !landscape ? openImmersiveOnTap : undefined}
       >
         {!immersive && <ToolButtons />}
         {immersive && <WaveStrip />}
@@ -1565,6 +1569,92 @@ function LyricsPage({ onOpenLightbox }: { onOpenLightbox: (trigger?: HTMLElement
           )}
         </aside>
       </div>
+    </section>
+  );
+}
+
+/**
+ * 小尺寸横屏（手机横过来）的唯一视图：左歌词、右封面。
+ *
+ * 为什么不是把 Stage / LyricsPage 压扁：
+ *   · 横屏只有 390–640px 高，桌面那套「封面 46vh + 信息 + 歌词 + 控制条」
+ *     纵向叠不下，会被顶出视口、进度条压到歌词上；
+ *   · 沉浸页那套「左歌词、右封面」本来就是对的方向，但它的控制条在整页
+ *     最底下，封面被挤成一张小方图，且顶栏还留着「简约 / 沉浸」切换。
+ *
+ * 这里把两页拼成一张卡：左列从歌名到控制条一列到底，右列封面吃满剩余高度
+ * （顶部给顶栏那排图标让出 48px）。小横屏没有第二个视图可切，所以
+ * Transport 只拿工具行 + 进度 + 控制，不挂「点空白进/退沉浸」的手势。
+ */
+function LandscapePlayer({ onOpenLightbox, onOpenQueue, queueOpen, onOpenSleep, onOpenRadio }: {
+  onOpenLightbox: (trigger?: HTMLElement | null) => void;
+  onOpenQueue: () => void;
+  queueOpen: boolean;
+  onOpenSleep: () => void;
+  onOpenRadio: () => void;
+}) {
+  const { current, playing } = usePlayer();
+  const { status, state, showRetry, retry } = useLyrics();
+  const cover = useCover(current);
+  // 横着也能左右滑切歌：歌词区纵向滚动，两个方向不打架
+  const swipe = useTrackSwipe();
+
+  return (
+    <section className="landscape-player" aria-label="当前播放" {...swipe}>
+      <div className="landscape-player__main">
+        <header className="landscape-player__head">
+          <div className="landscape-player__title-row">
+            <p className="landscape-player__title" title={current?.title ?? '—'}>
+              {current?.title ?? '—'}
+            </p>
+            <BilingualToggle />
+          </div>
+          <p className="landscape-player__artist">
+            {[current?.artist, current?.album].filter(Boolean).join(' · ') || '未知歌手'}
+          </p>
+        </header>
+        <div className={`landscape-player__lyrics${playing ? ' is-playing' : ''}`}>
+          {state === 'loading' || state === 'missing' || state === 'error' ? (
+            <div className="landscape-player__empty" role="status" aria-live="polite">
+              <p className="landscape-player__empty-title">{status || '正在加载歌词…'}</p>
+              {showRetry && (
+                <button className="lyrics-page__retry" type="button" onClick={retry}>
+                  重试
+                </button>
+              )}
+            </div>
+          ) : (
+            <LyricsView variant="full" />
+          )}
+        </div>
+        <MiniSleep onOpen={onOpenSleep} />
+        <MiniRadio onOpen={onOpenRadio} />
+        <Transport onOpenQueue={onOpenQueue} queueOpen={queueOpen} immersive={false} landscape />
+      </div>
+      <aside className="landscape-player__art">
+        <button
+          className="landscape-player__art-btn"
+          type="button"
+          aria-label="放大封面图片"
+          title="点击放大封面"
+          onClick={(event) => onOpenLightbox(event.currentTarget)}
+        >
+          <img
+            className="landscape-player__cover"
+            src={cover}
+            alt=""
+            width={600}
+            height={600}
+            decoding="async"
+            onError={(event) => {
+              const img = event.currentTarget;
+              if (img.dataset.fallbackApplied === '1') return;
+              img.dataset.fallbackApplied = '1';
+              img.src = DEFAULT_COVER;
+            }}
+          />
+        </button>
+      </aside>
     </section>
   );
 }
@@ -1952,6 +2042,8 @@ function Shell() {
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const compact = useCompactLayout();
+  /** 小尺寸横屏：全部内容收进「左歌词、右封面」的一张卡，模式切换不参与 */
+  const handsetLandscape = useHandsetLandscape();
   /** 移动端播放列表弹层；切回桌面时立刻收起（右栏会接管） */
   const [queueOpen, setQueueOpen] = useState(false);
   useEffect(() => {
@@ -1965,7 +2057,7 @@ function Shell() {
   const stageDiscRef = useRef<HTMLImageElement>(null);
 
   /** 「页面切换动画」开关（「更多」抽屉里的那一行）：切页时铺不铺那个圆。
-      小屏档缺省开、大屏档缺省关，取当前档的值（见 state/page-anim.tsx）。 */
+      两档都缺省开，取当前档的值（见 state/page-anim.tsx）。 */
   const pageAnim = usePageAnim();
 
   /**
@@ -1981,10 +2073,10 @@ function Shell() {
    * 自己的 `.app--radio` / `.app--sleep` 排版 —— 否则旧页的类会把同时挂着的
    * 另一页也按长列表（`gap: 0` / `height: auto`）的量法排一遍。
    *
-   * 播不播那圈圆交给「更多」抽屉里的开关，**按屏档分别记值**：小屏（<=899px）
-   * 缺省开 —— 手机上整页长在指尖底下这件事说得通；大屏缺省关 —— 桌面上页面本来
-   * 就是一整块，铺开要多等 0.8 秒却看不出从哪儿长出来。大屏也可以自己打开
-   * （取 `pageAnim.valueFor(compact)`，不是「只有窄屏才播」）。
+   * 播不播那圈圆交给「更多」抽屉里的开关，**按屏档分别记值、两档都缺省开**：
+   * 小屏（<=899px）手机上整页从指尖底下长出来；大屏（桌面 / 平板横屏）同样默认
+   * 铺开 —— 页面切换的观感不按设备尺寸打折，参数只留给「有人嫌拖沓时自己关掉」
+   * （取 `pageAnim.valueFor(compact)`，两档各存一个键，互不覆盖）。
    */
   const swap = usePageSwap(
     'music',
@@ -2058,9 +2150,11 @@ function Shell() {
   // 视图切换：body 上的类决定布局（与 vanilla 同一套 CSS 开关）。
   // `is-radio-page` / `is-sleep-page` 两个由 usePageSwap 自己同步挂 / 摘，
   // 因为过渡期间「哪个类该挂」跟动画的时机绑在一起。
+  // 小横屏只有一个视图：沉浸页状态可以留着（转回竖屏还回原来的页），
+  // 但 body 上的高度锁不能挂上，否则这套单屏布局会被 `height: 100vh` 再锁一遍。
   useEffect(() => {
-    document.body.classList.toggle('is-lyrics-page', lyricsPage);
-  }, [lyricsPage]);
+    document.body.classList.toggle('is-lyrics-page', lyricsPage && !handsetLandscape);
+  }, [lyricsPage, handsetLandscape]);
   useEffect(() => {
     document.body.classList.toggle('is-lightbox-open', lightbox);
   }, [lightbox]);
@@ -2259,7 +2353,7 @@ function Shell() {
     return (
       <>
         <a className="skip-link" href="#btnPlay">跳到播放控制</a>
-        <div className="app">
+        <div className={`app${handsetLandscape ? ' app--landscape' : ''}`}>
           <Header
             immersive={lyricsPage}
             onSwitchView={toggle}
@@ -2273,20 +2367,35 @@ function Shell() {
               <div className="glass-frost" aria-hidden="true">
                 <img src={playerCover} alt="" />
               </div>
-              {lyricsPage
-                ? <LyricsPage onOpenLightbox={openLightbox} />
-                : <Stage onOpenLightbox={openLightbox} discRef={stageDiscRef} />}
-              {/* 迷你条：休眠声景在后台放时贴在最上面，电台条在其下 */}
-              <MiniSleep onOpen={openSleep} />
-              {/* 迷你电台条：电台在后台放时贴在控制条正上方（没有当前台时自己返回 null） */}
-              <MiniRadio onOpen={openRadio} />
-              <Transport
-                onOpenQueue={() => setQueueOpen(true)}
-                queueOpen={queueOpen}
-                immersive={lyricsPage}
-              />
+              {handsetLandscape ? (
+                <LandscapePlayer
+                  onOpenLightbox={openLightbox}
+                  onOpenQueue={() => setQueueOpen(true)}
+                  queueOpen={queueOpen}
+                  onOpenSleep={openSleep}
+                  onOpenRadio={openRadio}
+                />
+              ) : lyricsPage ? (
+                <LyricsPage onOpenLightbox={openLightbox} />
+              ) : (
+                <Stage onOpenLightbox={openLightbox} discRef={stageDiscRef} />
+              )}
+              {/* 小横屏把迷你条与控制条都收进了 LandscapePlayer，外层不再叠一套 */}
+              {!handsetLandscape && (
+                <>
+                  {/* 迷你条：休眠声景在后台放时贴在最上面，电台条在其下 */}
+                  <MiniSleep onOpen={openSleep} />
+                  {/* 迷你电台条：电台在后台放时贴在控制条正上方（没有当前台时自己返回 null） */}
+                  <MiniRadio onOpen={openRadio} />
+                  <Transport
+                    onOpenQueue={() => setQueueOpen(true)}
+                    queueOpen={queueOpen}
+                    immersive={lyricsPage}
+                  />
+                </>
+              )}
             </div>
-            {!compact && <Panel />}
+            {!compact && !handsetLandscape && <Panel />}
           </main>
         </div>
       </>
@@ -2352,7 +2461,13 @@ export default function App() {
                           （useToast），所以挂在 PlayerProvider / RadioProvider /
                           ToastProvider 里面 */}
                       <SleepTimerProvider>
-                        <WithLyrics />
+                        {/* 开屏：2 秒品牌版动画盖在首页上，播完 360ms 淡出
+                            （与 Flutter `ui/splash_gate.dart` 同一条时间线）。
+                            放在最里层是因为它只是「盖一层」，不该影响任何 provider
+                            的顺序；首页照常在下面挂载、照常开始读曲库与封面。 */}
+                        <SplashGate>
+                          <WithLyrics />
+                        </SplashGate>
                       </SleepTimerProvider>
                     </MediaSessionProvider>
                   </SleepProvider>

@@ -77,11 +77,16 @@ class AppHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final width = MediaQuery.sizeOf(context).width;
+    final size = MediaQuery.sizeOf(context);
     // 窄屏：按钮只留图标并收到 32px（app.css 的 `@media (max-width: 899px)`
     // 里那两条 `.btn__text { display: none }` / `.app__actions .btn { width: 32px;
     // min-height: 32px }`）。
-    final narrow = !isDesktop(width);
+    // 小横屏即使宽 ≥900 也只留图标：封面右上角那一条要轻（React
+    // `.app--landscape .app__actions .btn` 同一套规格）。
+    final narrow = !isDesktop(size.width) || isHandsetLandscape(
+      size.width,
+      size.height,
+    );
     // 模式切换：窄屏整个不渲染（简约模式点曲目区进歌词页、歌词页点空白处退出，
     // 这颗按钮在小屏是重复的；app.css 的 `@media (max-width: 899px)` 里
     // `.app__mode { display: none }`）。

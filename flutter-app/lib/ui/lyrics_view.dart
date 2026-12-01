@@ -96,8 +96,11 @@ import '../theme/color_utils.dart';
 import '../theme/lyric_fonts.dart';
 import '../theme/theme_state.dart';
 
-/// 两档规格：播放卡内（compact）与歌词页（full）。
-enum LyricsVariant { compact, full }
+/// 三档规格：播放卡内（compact）、歌词页（full）与小尺寸横屏（landscape）。
+///
+/// landscape 对译 React `.landscape-player__lyrics .lyrics--full` 那一组覆盖：
+/// 行内边距 6/8（比 full 紧，矮窗里能多看两行）、译文字号 12.5、上间距 1。
+enum LyricsVariant { compact, full, landscape }
 
 /// 当前行滚到中间的动画时长（CSS `behavior: 'smooth'` 的等价物）。
 const Duration _kFollowDuration = Duration(milliseconds: 300);
@@ -138,6 +141,8 @@ class _LyricsMetrics {
     required this.transFontSize,
     required this.transTopGap,
     required this.pastOpacity,
+    required this.maskStart,
+    required this.maskEnd,
   });
 
   /// 容器左右 padding（`.lyrics--compact` 4 / `.lyrics--full` 8）。
@@ -159,6 +164,12 @@ class _LyricsMetrics {
   /// 唱过的行的不透明度（compact 0.62 / full 0.5）。
   final double pastOpacity;
 
+  /// 上下边缘渐隐的起点 / 终点（比例）。对译 CSS 的
+  /// `mask-image: linear-gradient(180deg, transparent, #000 6%, #000 94%, transparent)`
+  /// （compact :2254）与 full 的 8% / 92%（:2263）。
+  final double maskStart;
+  final double maskEnd;
+
   static const _LyricsMetrics compact = _LyricsMetrics(
     horizontalPadding: 4,
     linePadding: EdgeInsets.symmetric(vertical: 6, horizontal: 8),
@@ -167,6 +178,8 @@ class _LyricsMetrics {
     transFontSize: 13,
     transTopGap: 1,
     pastOpacity: 0.62,
+    maskStart: 0.06,
+    maskEnd: 0.94,
   );
 
   static const _LyricsMetrics full = _LyricsMetrics(
@@ -180,10 +193,30 @@ class _LyricsMetrics {
     transFontSize: 13,
     transTopGap: 3,
     pastOpacity: 0.5,
+    maskStart: 0.08,
+    maskEnd: 0.92,
   );
 
-  static _LyricsMetrics of(LyricsVariant variant) =>
-      variant == LyricsVariant.compact ? compact : full;
+  static const _LyricsMetrics landscape = _LyricsMetrics(
+    // React 横屏把 `.lyrics--full` 的 padding 收成 2px 0，左右留白全交给行内 8px。
+    horizontalPadding: 0,
+    linePadding: EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+    fontSize: 17,
+    lineHeight: 1.5,
+    transFontSize: 12.5,
+    transTopGap: 1,
+    pastOpacity: 0.5,
+    maskStart: 0.08,
+    maskEnd: 0.92,
+  );
+
+  /// 三档里只有 [LyricsVariant.compact] 走紧凑表，其余都用全尺寸那套基准
+  /// （landscape 是它的收紧版，不是另一套字号）。
+  static _LyricsMetrics of(LyricsVariant variant) => switch (variant) {
+    LyricsVariant.compact => compact,
+    LyricsVariant.full => full,
+    LyricsVariant.landscape => landscape,
+  };
 }
 
 /// 纯展示的歌词列表：测试与预览用，不依赖状态层。
@@ -403,21 +436,47 @@ class _LyricsLinesViewState extends State<LyricsLinesView> {
               if (notification.dragDetails != null) _beginManual();
               return false;
             },
-            child: SingleChildScrollView(
-              key: const Key('lyrics-scroll'),
-              // 自己持控制器：换歌时要把位置拨回最上方（见 _resetToTop）。
-              controller: _scrollController,
-              child: Padding(
-                key: const Key('lyrics-content-padding'),
-                padding: EdgeInsets.symmetric(
-                  horizontal: metrics.horizontalPadding,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var index = 0; index < widget.lines.length; index++)
-                      _buildLine(context, metrics, index),
+            child: ClipRect(
+              // ShaderMask 自己会把图层画到内容边界之外（滚动内容比视口高时
+              // 会漏到下面的控制条上），所以外面再套一层硬裁剪；CSS 的
+              // `.lyrics { overflow-y: auto }` 本来就是这个边界。
+              child: ShaderMask(
+                // 上下边缘渐隐：对译 CSS 的 mask-image（compact 6% / full 8%）。
+                // 横屏矮窗里歌词行会被控制条「切一半」，这一层是唯一的柔化，
+                // 也是与 React 版像素一致的那一条。
+                shaderCallback: (rect) => LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: const [
+                    Colors.transparent,
+                    Colors.black,
+                    Colors.black,
+                    Colors.transparent,
                   ],
+                  stops: [0, metrics.maskStart, metrics.maskEnd, 1],
+                ).createShader(rect),
+                blendMode: BlendMode.dstIn,
+                child: SingleChildScrollView(
+                  key: const Key('lyrics-scroll'),
+                  // 自己持控制器：换歌时要把位置拨回最上方（见 _resetToTop）。
+                  controller: _scrollController,
+                  child: Padding(
+                    key: const Key('lyrics-content-padding'),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: metrics.horizontalPadding,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (
+                          var index = 0;
+                          index < widget.lines.length;
+                          index++
+                        )
+                          _buildLine(context, metrics, index),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),

@@ -3372,44 +3372,62 @@ html::-webkit-scrollbar {
   position: relative;
   display: flex;
   flex-direction: column;
-  /* 不贴边：和播放器卡片一样浮起来，右侧留出呼吸位 */
-  width: min(340px, 88vw);
-  max-width: calc(100% - 24px);
-  /* 高度跟内容走：三行入口就收成一张小卡，不拉成一根空柱子 */
-  max-height: calc(100% - 24px);
-  align-self: flex-start;
+  /* 贴右边缘、占满整高：不是浮起来的小卡，而是一整块从右边推进来的面板。
+     上 / 右 / 下都不留边（旧版 margin: 12px 会露出背后的页面，看着像弹窗）。 */
+  width: min(392px, 92vw);
+  max-width: 100%;
+  height: 100%;
   min-height: 0;
-  margin: 12px 12px 12px 0;
+  margin: 0;
   overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xl);
+  /* 纵向滚动交给浏览器，横向 pointermove 留给抽屉的右滑关闭手势。 */
+  touch-action: pan-y;
+  border-left: 1px solid var(--border-strong);
+  border-radius: 0;
   /* **实色面，不做磨砂**：背景既然不糊，面再半透明就会让后面的内容「清晰地」
      透出来（菜单里叠着播放器的字）。改成不透明的面，层级才干净 ——
-     与 Flutter 端 drawer_menu.dart 的 sheetA→sheetB 实色渐变同一套做法。 */
+     与 Flutter 端 drawer_shell.dart 的 sheetA→sheetB 实色渐变同一套做法。 */
   background:
-    radial-gradient(120% 58% at 100% 0%, rgb(var(--accent-rgb) / 0.1), transparent 62%),
+    radial-gradient(120% 46% at 100% 0%, rgb(var(--accent-rgb) / 0.12), transparent 62%),
     linear-gradient(180deg, var(--panel-a), var(--panel-b));
-  box-shadow: var(--shadow-pop);
-  animation: drawer-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* 向左铺的投影：面板和页面之间要有「前后」的边界，靠左描边一条线不够。 */
+  box-shadow: -32px 0 72px -36px rgba(0, 0, 0, 0.95);
+  animation: drawer-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: translate;
 }
 
 .drawer--out .drawer__panel {
-  animation: drawer-out 0.2s var(--ease) both;
+  animation: drawer-out 0.24s var(--ease) both;
 }
 
-/* 一级菜单只放几行入口，窄一档；换肤要放缩略预览，用上面那档宽 */
+/* 一级菜单窄一档；换肤 / 定时器要放表单与色卡，用上面那档宽 */
 .drawer__panel--narrow {
-  width: min(288px, 82vw);
+  width: min(360px, 86vw);
+}
+
+/* 触摸右滑时：位移写在 `transform` 上（入场动画用的是独立的 `translate`，
+   两个属性互不覆盖），所以这里只关掉入场动画、去掉过渡，让手指跟手。 */
+.drawer__panel--drag {
+  animation: none;
+  transition: none;
+}
+
+/* 松手没到阈值：从手指停住的位置平滑弹回右边缘。 */
+.drawer__panel--settle {
+  animation: none;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    translate 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes drawer-in {
-  from { transform: translateX(calc(100% + 18px)); }
-  to { transform: translateX(0); }
+  from { translate: 100% 0; }
+  to { translate: 0 0; }
 }
 
 @keyframes drawer-out {
-  from { transform: translateX(0); }
-  to { transform: translateX(calc(100% + 18px)); }
+  from { translate: 0 0; }
+  to { translate: 100% 0; }
 }
 
 @keyframes drawer-fade {
@@ -3425,10 +3443,11 @@ html::-webkit-scrollbar {
 .drawer__head {
   display: flex;
   flex: 0 0 auto;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 20px 16px 12px;
+  /* 整高面板：标题不再贴顶，留出和手机状态栏同档的呼吸位 */
+  padding: 26px 18px 12px;
 }
 
 .drawer__titles {
@@ -3437,15 +3456,15 @@ html::-webkit-scrollbar {
 
 .drawer__title {
   margin: 0;
-  font-size: 16px;
+  font-size: 19px;
   font-weight: 650;
   letter-spacing: 0.01em;
   color: var(--text);
 }
 
 .drawer__hint {
-  margin: 4px 0 0;
-  font-size: 12px;
+  margin: 6px 0 0;
+  font-size: 12.5px;
   color: var(--text-faint);
 }
 
@@ -3458,7 +3477,7 @@ html::-webkit-scrollbar {
   height: 32px;
   padding: 0;
   color: var(--text-dim);
-  border: 1px solid var(--border);
+  border: 1px solid var(--tint-2);
   border-radius: var(--radius-pill);
   background: var(--tint-1);
   cursor: pointer;
@@ -3488,10 +3507,11 @@ html::-webkit-scrollbar {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-height: 0;
   overflow-y: auto;
-  padding: 4px 12px 16px;
+  overscroll-behavior: contain;
+  padding: 8px 14px 26px;
 }
 
 /* 换肤拆成两组：明暗模式（分段控件）与主题色（色卡），互不影响 */
@@ -3634,80 +3654,108 @@ html::-webkit-scrollbar {
 }
 
 /* --------------------------------------------------------------------------
-   菜单抽屉：一级入口列表（每行一张小卡，图标带色底；二级入口右侧带箭头）
+   菜单抽屉：一级入口列表
+   2026-12-01 起改成「分组卡」：语义相近的入口收进同一块 `--tint-1` 圆角面，
+   组内行与行之间没有描边、没有缝隙，只靠行高和 hover 的高亮分界 ——
+   参考截图的设置列表就是这个结构（旧版是一行一张带描边的小卡）。
    -------------------------------------------------------------------------- */
-.menu-list {
+.menu-groups {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+}
+
+.menu-group {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--tint-1);
+  /* 分组依次浮上来：40ms 一档，和抽屉的滑入错开，眼睛先看到面板再看到内容 */
+  animation: menu-group-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.menu-group:nth-child(2) { animation-delay: 0.05s; }
+.menu-group:nth-child(3) { animation-delay: 0.1s; }
+
+@keyframes menu-group-in {
+  from { opacity: 0; translate: 0 12px; }
+  to { opacity: 1; translate: 0 0; }
 }
 
 .menu-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
-  min-height: 54px;
-  padding: 9px 12px;
+  min-height: 58px;
+  padding: 9px 16px;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 15px;
   text-align: left;
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--tint-1);
+  border: 0;
+  border-radius: 0;
+  background: none;
   cursor: pointer;
-  transition:
-    background-color 0.16s var(--ease),
-    border-color 0.16s var(--ease),
-    transform 0.12s var(--ease);
+  transition: background-color 0.16s var(--ease);
 }
 
 .menu-row:hover {
-  border-color: var(--border-strong);
   background: var(--tint-2);
 }
 
 .menu-row:active {
-  transform: scale(0.985);
+  background: var(--tint-3);
 }
 
 .menu-row:focus-visible {
   outline: 2px solid var(--accent-light);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
-/* 图标托在浅色方块里，和顶栏 logo / 唱臂轴心同一个强调色系 */
+/* 裸图标：不再垫 34px 的色块托（参考图的图标就是直接落在卡面上的） */
 .menu-row__icon {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  color: var(--accent-light);
-  border-radius: 11px;
-  background: var(--accent-soft);
+  width: 22px;
+  height: 22px;
+  color: var(--text);
 }
 
 .menu-row__icon .icon {
-  width: 17px;
-  height: 17px;
+  width: 21px;
+  height: 21px;
 }
 
 .menu-row__title {
-  font-size: 14px;
-  font-weight: 550;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* 「睡眠定时器」行尾的倒计时：等宽数字，mm:ss 每秒跳动时行宽不抖。
-   margin-left:auto 把它顶到行尾（二级入口的 34px 右内边距留给箭头）。 */
+/* 「睡眠定时器」行尾的倒计时：等宽数字，mm:ss 每秒跳动时行宽不抖。 */
 .menu-row__value {
   flex: 0 0 auto;
-  margin-left: auto;
-  font-size: 12px;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
   white-space: nowrap;
+}
+
+/* 二级入口的箭头：一支 16px 的细折线，和行尾读数是同一列 */
+.menu-row__chevron {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--text-faint);
 }
 
 .menu-row--danger {
@@ -3716,30 +3764,10 @@ html::-webkit-scrollbar {
 
 .menu-row--danger .menu-row__icon {
   color: var(--danger);
-  background: var(--danger-soft);
 }
 
 .menu-row--danger:hover {
-  border-color: var(--danger-line);
   background: var(--danger-soft);
-}
-
-/* 「换肤」这类二级入口：右侧一个小箭头，提示还能再点进去 */
-.menu-row--sub {
-  position: relative;
-  padding-right: 34px;
-}
-
-.menu-row--sub::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: 15px;
-  width: 6px;
-  height: 6px;
-  border-top: 1.6px solid var(--text-faint);
-  border-right: 1.6px solid var(--text-faint);
-  transform: translateY(-60%) rotate(45deg);
 }
 
 /* --------------------------------------------------------------------------
@@ -3751,17 +3779,12 @@ html::-webkit-scrollbar {
   justify-content: flex-start;
 }
 
-/* 行内的 :active 缩放别套到开关上：点的是开关，缩的是整行，手感会飘 */
-.menu-row--switch:active {
-  transform: none;
-}
-
 .menu-row__switch {
   position: relative;
   flex: 0 0 auto;
   width: 36px;
   height: 20px;
-  margin-left: auto;
+  margin-left: 4px;
   border: 1px solid var(--border);
   border-radius: 999px;
   /* 关态轨道取 --tint-1（与 Flutter 的 tokens.tint1 同值），比 --tint-2 更淡：空轨不该比旁边那 1px 描边还重 */
@@ -7993,4 +8016,419 @@ body.is-sleep-page .app {
   .sleep-page {
     padding: 28px 32px 32px;
   }
+}
+
+/* --------------------------------------------------------------------------
+   12. 小尺寸横屏（手机横过来 / 矮窗口）：唯一视图「左歌词、右封面」
+   --------------------------------------------------------------------------
+   判定与 `src/lib/compact-layout.ts` 的 HANDSET_LANDSCAPE_QUERY、
+   Flutter `core/breakpoints.dart` 的 `isHandsetLandscape()` 完全同口径：
+   横屏 + 视口高度 ≤700 + 宽高比 ≥3/2。
+
+   为什么单独开一页而不是复用 `.stage` / `.lyrics-page`：
+   横屏的宽度可能 ≥900（932×430、1386×640），桌面双栏会挂上 400px 列表，
+   播放卡只剩一半；高度只有 390~640，桌面那套「封面 46vh + 歌名 + 歌词 +
+   控制条」纵向叠不下，最后就是歌名与进度条被顶到视口外、歌词被压在
+   进度条下面。这一档只排一张卡：左列歌名→歌词→工具行→进度→控制，
+   一列到底；右列封面吃满剩余高度，顶栏那排图标浮在封面右上角。
+   ---- */
+
+/* 整页锁一屏：不再产生文档滚动 */
+.app--landscape {
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+@supports (height: 100dvh) {
+  .app--landscape {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+}
+
+/* 卡面外观留给 `.player`：小屏（<900）本来就是它自己那张卡，
+   桌面（≥900）的融合卡这里不参与，避免套两层底 */
+.app--landscape .app__main {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.app--landscape .app__main::before {
+  display: none;
+}
+
+.app--landscape .player {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: 0;
+  background: linear-gradient(165deg, var(--card-a), var(--card-b));
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 模糊封面色雾铺满整张卡（桌面档它原本按「整卡 - 400px 列表」偏移） */
+.app--landscape .player > .glass-frost {
+  display: block;
+  inset: 0;
+  left: 0;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+}
+
+/* 顶栏：只留右侧一排图标，浮在封面右上角；「简约 / 沉浸」整个不出现 */
+.app--landscape .brand {
+  display: none;
+}
+
+.app--landscape .app__header {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  right: 0;
+  z-index: 6;
+  justify-content: flex-end;
+  padding: 0 calc(10px + env(safe-area-inset-right));
+}
+
+.app--landscape .app__mode {
+  display: none;
+}
+
+.app--landscape .app__actions {
+  gap: 6px;
+}
+
+.app--landscape .app__actions .btn {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  gap: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: var(--text-dim);
+}
+
+.app--landscape .app__actions .btn__text {
+  display: none;
+}
+
+.app--landscape .app__actions .btn .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.app--landscape .app__actions .btn:hover {
+  color: var(--text);
+  background: var(--tint-2);
+}
+
+/* ---- 主体 ---- */
+.landscape-player {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 56fr) minmax(0, 44fr);
+  gap: clamp(14px, 2.4vw, 36px);
+  min-width: 0;
+  min-height: 0;
+  padding:
+    calc(10px + env(safe-area-inset-top))
+    calc(18px + env(safe-area-inset-right))
+    calc(8px + env(safe-area-inset-bottom))
+    calc(18px + env(safe-area-inset-left));
+  /* 歌词区纵向滚、左右滑切歌，两个方向不打架 */
+  touch-action: pan-y pinch-zoom;
+}
+
+.landscape-player__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.landscape-player__head {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 2px 2px 0;
+}
+
+.landscape-player__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.landscape-player__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: clamp(20px, 4.2vh, 28px);
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: 0.01em;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.landscape-player__artist {
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 歌词：完整版（可滚、跟随当前行），左右不再留 560px 的阅读宽 */
+.landscape-player__lyrics {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 2px;
+}
+
+.landscape-player__lyrics .lyrics--full {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  padding: 2px 0;
+}
+
+.landscape-player__lyrics .lyrics__line {
+  padding: 6px 8px;
+  font-size: calc(17px * var(--lyric-scale, 1));
+  line-height: 1.5;
+}
+
+.landscape-player__lyrics .lyrics__trans {
+  margin-top: 1px;
+  font-size: calc(12.5px * var(--lyric-scale, 1));
+}
+
+.landscape-player__status {
+  flex: 0 0 auto;
+  padding: 0 2px 2px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.landscape-player__empty {
+  display: grid;
+  flex: 1 1 auto;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 8px;
+  text-align: center;
+}
+
+.landscape-player__empty-title {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+/* 工具行 + 进度 + 控制：同一列，压缩间距；音量让位给播放列表入口 */
+.landscape-player .transport {
+  position: static;
+  flex: 0 0 auto;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.landscape-player .transport__wave {
+  margin: 0;
+}
+
+.landscape-player .transport .progress {
+  margin: 0;
+}
+
+.landscape-player .transport .controls {
+  display: flex;
+  grid-template-columns: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  justify-items: initial;
+}
+
+.landscape-player .transport .volume {
+  display: none;
+}
+
+.landscape-player .transport .controls__queue {
+  display: inline-flex;
+}
+
+.landscape-player .transport .btn--play {
+  width: 42px;
+  height: 42px;
+}
+
+/* 右列封面：高度决定边长，宽了也不会溢出；顶部给顶栏那排图标留 44px */
+.landscape-player__art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 44px 4px 6px;
+}
+
+.landscape-player__art-btn {
+  position: relative;
+  width: min(100%, calc(100svh - 96px), 520px);
+  max-height: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  cursor: zoom-in;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--tint-1);
+  box-shadow: var(--shadow-card);
+}
+
+.landscape-player__cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.landscape-player__art-btn:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 3px;
+}
+
+/* 高度特别矮的机器（例如 320 高的横屏）：再收一档字号与控制钮 */
+@media (max-height: 360px) {
+  .landscape-player__lyrics .lyrics__line {
+    padding: 4px 8px;
+    font-size: calc(15px * var(--lyric-scale, 1));
+  }
+
+  .landscape-player .transport .btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+
+
+/* ==========================================================================
+   开屏页（与 Flutter `lib/ui/splash_page.dart` / `splash_gate.dart` 对齐）
+   --------------------------------------------------------------------------
+   版式数字全在 `components/SplashPage.tsx` 里算（字号、光点、声波振幅、文案块
+   位置都挂在主视觉字号上，写成 CSS 媒体查询既复刻不出那条依赖链，缩放时也会
+   和 Flutter 对不上）；这里只放「结构 + 那两个 CSS 表达最准的细节」：
+   全屏定位、安全区页边距、淡出过渡。
+   ========================================================================== */
+
+.splash {
+  position: fixed;
+  inset: 0;
+  /* 压在页面与抽屉（40）/ 灯箱（80）之上；提示条宿主是 80、在 DOM 里排在后面 ——
+     与 Flutter 的 Stack 同序：提示条可以盖在开屏上 */
+  z-index: 79;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #f4f1e9;
+  user-select: none;
+  -webkit-user-select: none;
+  /* 淡出到首页：360ms，与 `SplashGate` 的 FADE_MS、Flutter AnimatedSwitcher 同值 */
+  transition: opacity 360ms var(--ease);
+}
+
+/* 2 秒播完：整层淡出，下面就是已经挂好的首页（交叉淡入淡出的合成结果一致）。
+   淡出期间仍然吃指针，与 Flutter 里那张还在退场的 Scaffold 同行为 */
+.splash.is-leaving {
+  opacity: 0;
+}
+
+/* 大屏那层 5% 薄荷绿底光：铺满整屏，别塞进带页边距的容器里（否则页边会露出色块边界） */
+.splash__glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.splash__large {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 窄屏版页边距：与 Flutter `SafeArea(minimum: 28,22,28,26)` 同义 ——
+   安全区是下限，实际取「下限 / 安全区」的较大者（刘海机、手势条机型上不会
+   变成双倍边距） */
+.splash__compact {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding:
+    max(22px, env(safe-area-inset-top, 0px))
+    max(28px, env(safe-area-inset-right, 0px))
+    max(26px, env(safe-area-inset-bottom, 0px))
+    max(28px, env(safe-area-inset-left, 0px));
+}
+
+.splash__brand {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.splash__logo {
+  display: block;
+  flex-shrink: 0;
+}
+
+.splash__logo > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 上下两段留白按 3 : 3 分（Flutter 的 `Spacer(flex: 3)`） */
+.splash__spacer {
+  flex: 3 1 0;
+  min-height: 0;
 }

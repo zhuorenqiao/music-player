@@ -46,9 +46,11 @@ import 'theme/app_tokens.dart';
 import 'theme/fallback_fonts.dart';
 import 'theme/theme_state.dart';
 import 'ui/autoplay_gate.dart';
+import 'ui/android_landscape_system_ui.dart';
 import 'ui/home_page.dart';
 import 'ui/splash_gate.dart';
 import 'ui/toasts.dart';
+import 'ui/window_title_bar.dart';
 
 /// 组合根的构造结果。界面层从这里取对象，不自己 new 业务单例。
 class AppBootstrap {
@@ -456,62 +458,69 @@ class _LightMusicAppState extends State<LightMusicApp>
           // 指针走这里的 `Listener`（路由与提示条都在它下面），按键走
           // `HardwareKeyboard` 的全局回调 —— 位置等价，顺序细节见
           // `lib/ui/autoplay_gate.dart` 文件头。
-          builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-            // 沉浸式系统栏：透明底 + 随明暗取反的图标（见
-            // [systemOverlayStyleFor]）。用 AnnotatedRegion 而不是
-            // `SystemChrome.setSystemUIOverlayStyle`：换肤 / 切明暗时它随重建自动
-            // 重算，不用再手动往平台通道上补一次。
-            value: systemOverlayStyleFor(
-              themeState.resolvedMode == 'light'
-                  ? Brightness.light
-                  : Brightness.dark,
-            ),
-            child: AutoplayGestureGate(
-              child: Stack(children: [?child, const ToastsHost()]),
+          builder: (context, child) => WindowFrame(
+            // Windows 桌面在这一层套上自绘标题栏（最小化 / 最大化 / 关闭画在
+            // 卡片里，见 `ui/window_title_bar.dart`）；其它平台原样返回 child。
+            // 位置放在路由之上：换页、弹层、提示条都在同一个标题栏下面。
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              // 沉浸式系统栏：透明底 + 随明暗取反的图标（见
+              // [systemOverlayStyleFor]）。用 AnnotatedRegion 而不是
+              // `SystemChrome.setSystemUIOverlayStyle`：换肤 / 切明暗时它随重建自动
+              // 重算，不用再手动往平台通道上补一次。
+              value: systemOverlayStyleFor(
+                themeState.resolvedMode == 'light'
+                    ? Brightness.light
+                    : Brightness.dark,
+              ),
+              child: AutoplayGestureGate(
+                child: Stack(children: [?child, const ToastsHost()]),
+              ),
             ),
           ),
           // 桌面快捷键（T30）：包在 HomePage 外面、路由里面 —— 弹层与对话框自带
           // 焦点域，按键不会从它们背后漏到播放器上（与原版「弹层开着时只认 Esc」
           // 同一效果）。提示条宿主在 Stack 的另一支上，语义 liveRegion 不受影响。
-          home: withAppShortcuts(
-            playerCallback: (name, [arg]) {
-              final player = bootstrap.player;
-              switch (name) {
-                case 'togglePlay':
-                  unawaited(player.togglePlay());
-                case 'seekBy':
-                  unawaited(player.seekBy(arg! as double));
-                case 'volumeBy':
-                  // 与原版同一句：Math.min/max 夹在 0~1，步长由快捷键层给
-                  unawaited(
-                    player.setVolume(
-                      (player.volume + (arg! as double)).clamp(0.0, 1.0),
-                    ),
-                  );
-                case 'toggleMute':
-                  unawaited(player.toggleMute());
-                // 终审 I5：N / P 是原版键盘表里漏移植的两张牌（上下曲）
-                case 'playNext':
-                  unawaited(player.next());
-                case 'playPrev':
-                  unawaited(player.previous());
-                // T19：L 开 / 关全屏歌词页；Esc 只在开着时才关（原版
-                // `src/App.tsx:1595` 的 Escape 分支同样是「有层才关」）。
-                case 'toggleLyricsPage':
-                  bootstrap.lyricsPage.toggle();
-                case 'closeOverlay':
-                  // 放大层叠在歌词页之上：Esc 只认顶层（App.tsx:1581-1591，
-                  // 灯箱开着时其它快捷键全部让位、歌词页保持其下渲染）。
-                  if (bootstrap.lightbox.isOpen) {
-                    bootstrap.lightbox.close();
-                  } else if (bootstrap.lyricsPage.isOpen) {
-                    bootstrap.lyricsPage.close();
-                  }
-              }
-            },
-            child: widget.showSplash
-                ? const SplashGate(child: HomePage())
-                : const HomePage(),
+          home: AndroidLandscapeSystemUi(
+            child: withAppShortcuts(
+              playerCallback: (name, [arg]) {
+                final player = bootstrap.player;
+                switch (name) {
+                  case 'togglePlay':
+                    unawaited(player.togglePlay());
+                  case 'seekBy':
+                    unawaited(player.seekBy(arg! as double));
+                  case 'volumeBy':
+                    // 与原版同一句：Math.min/max 夹在 0~1，步长由快捷键层给
+                    unawaited(
+                      player.setVolume(
+                        (player.volume + (arg! as double)).clamp(0.0, 1.0),
+                      ),
+                    );
+                  case 'toggleMute':
+                    unawaited(player.toggleMute());
+                  // 终审 I5：N / P 是原版键盘表里漏移植的两张牌（上下曲）
+                  case 'playNext':
+                    unawaited(player.next());
+                  case 'playPrev':
+                    unawaited(player.previous());
+                  // T19：L 开 / 关全屏歌词页；Esc 只在开着时才关（原版
+                  // `src/App.tsx:1595` 的 Escape 分支同样是「有层才关」）。
+                  case 'toggleLyricsPage':
+                    bootstrap.lyricsPage.toggle();
+                  case 'closeOverlay':
+                    // 放大层叠在歌词页之上：Esc 只认顶层（App.tsx:1581-1591，
+                    // 灯箱开着时其它快捷键全部让位、歌词页保持其下渲染）。
+                    if (bootstrap.lightbox.isOpen) {
+                      bootstrap.lightbox.close();
+                    } else if (bootstrap.lyricsPage.isOpen) {
+                      bootstrap.lyricsPage.close();
+                    }
+                }
+              },
+              child: widget.showSplash
+                  ? const SplashGate(child: HomePage())
+                  : const HomePage(),
+            ),
           ),
         ),
       ),

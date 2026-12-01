@@ -48,8 +48,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/breakpoints.dart';
-import '../core/platform_files.dart';
-import '../cover/generated_cover.dart';
 import '../playback/track.dart';
 import '../state/bilingual_state.dart';
 import '../state/cover_state.dart';
@@ -59,8 +57,7 @@ import '../state/lyrics_state.dart';
 import '../state/player_state.dart';
 import '../theme/app_tokens.dart';
 import 'bilingual_toggle.dart';
-import 'generated_cover_view.dart';
-import 'local_track_cover.dart';
+import 'track_artwork.dart';
 import 'lyrics_status.dart';
 import 'lyrics_view.dart';
 import 'player_card.dart';
@@ -579,92 +576,21 @@ class _ArtColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     // 方图（`aspect-ratio: 1 / 1`）：宽度取「列宽」与「360 硬上限」的较小值。
     // 1920 满宽时列是 480、图仍是 360，与 React 端一致；1400 这类中档
     // 列宽 336 本来就小于 360，取列宽 —— 两种情况都不会比右栏更宽。
     final size = artWidth < _kCoverMaxWidth ? artWidth : _kCoverMaxWidth;
-    // **不是黑胶碟面**：原版的 `.lyrics-page__cover` 是一张
-    // 「1px 描边 + 24px 圆角 + 落影」的方图（app.css:3318-3327），
-    // 没有 `.stage__vinyl` 那圈唱机外圈，也不是正圆。
-    // 从前这里复用 [CoverDisc]，于是画成了圆形碟面 —— 与原版差一截。
-    final art = ClipRRect(
-      borderRadius: BorderRadius.circular(kRadiusXl),
-      child: Container(
-        key: const Key('lyrics-page-cover'),
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          border: Border.all(color: tokens.borderStrong),
-          borderRadius: BorderRadius.circular(kRadiusXl),
-          color: tokens.tint1,
-          boxShadow: tokens.shadowCard,
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(kRadiusXl - 1),
-          child: Builder(
-            builder: (context) {
-              // 图源走平台层：桌面是磁盘文件，Web 是内存图片。
-              final provider =
-                  coverPath.isNotEmpty && platformExistsSync(coverPath)
-                  ? platformImageProvider(coverPath)
-                  : null;
-              if (provider == null) {
-                return _GeneratedCover(
-                  artist: fallbackArtist,
-                  title: fallbackTitle,
-                );
-              }
-              return Image(
-                image: provider,
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                errorBuilder: (context, error, stack) => _GeneratedCover(
-                  artist: fallbackArtist,
-                  title: fallbackTitle,
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-    final clickable = onOpenLightbox == null
-        ? art
-        : Semantics(
-            button: true,
-            label: '放大封面图片',
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onOpenLightbox,
-              child: Focus(canRequestFocus: true, child: art),
-            ),
-          );
     // 水平 / 垂直都居中：水平方向吃掉列宽容差（`.lyrics-page__art` 的
     // `align-items: center`），垂直方向是整列在正文行里居中（`align-self: center`）。
-    return Center(child: clickable);
-  }
-}
-
-/// 无封面文件时的生成卡（与 [CoverImage] 同一套派生）。
-///
-/// 没有歌手 = 空态（连曲目都没有）：画 React 的默认封面（`DEFAULT_COVER`，
-/// 「LOCAL TRACK」那张），与简约模式空态的碟面是同一张图 —— 从前这里是
-/// 「纯色底 + 音符图标」，与 React 差一整张卡。
-class _GeneratedCover extends StatelessWidget {
-  const _GeneratedCover({required this.artist, required this.title});
-
-  final String artist;
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    if (artist.isEmpty) {
-      return const LocalTrackCover(key: Key('lyrics-page-placeholder'));
-    }
-    return GeneratedCoverView(
-      spec: generatedCoverSpec(artist, title),
-      size: double.infinity,
+    return Center(
+      child: TrackArtwork(
+        size: size,
+        coverPath: coverPath,
+        fallbackArtist: fallbackArtist,
+        fallbackTitle: fallbackTitle,
+        onOpenLightbox: onOpenLightbox,
+        artworkKey: const Key('lyrics-page-cover'),
+      ),
     );
   }
 }

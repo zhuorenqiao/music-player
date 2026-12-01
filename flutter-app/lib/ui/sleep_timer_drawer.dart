@@ -18,7 +18,7 @@ import 'drawer_shell.dart';
 import 'sleep_timer_button.dart' show SleepTimerForm, minutesForPosition;
 
 /// 抽屉宽度：与一级菜单同档（Web `.drawer__panel--narrow` 是 `min(288px, 82vw)`）。
-const double kSleepTimerDrawerWidth = 288;
+const double kSleepTimerDrawerWidth = 360;
 
 /// 睡眠定时器二级抽屉。
 class SleepTimerDrawer extends StatefulWidget {
@@ -40,7 +40,7 @@ class _SleepTimerDrawerState extends State<SleepTimerDrawer> {
     final tokens = context.tokens;
     return DrawerPanel(
       baseWidth: kSleepTimerDrawerWidth,
-      viewportFraction: 0.82,
+      viewportFraction: 0.86,
       title: '睡眠定时器',
       hint: '到点自动暂停音乐、电台与睡眠声景',
       closeLabel: '关闭睡眠定时器',
@@ -101,12 +101,9 @@ void showSleepTimerDrawer(BuildContext context) {
     barrierLabel: '关闭睡眠定时器',
     barrierColor: scrimColor(tokens),
     transitionDuration: const Duration(milliseconds: 240),
-    pageBuilder: (context, animation, secondaryAnimation) => const SafeArea(
-      minimum: EdgeInsets.all(kDrawerMargin),
-      child: Align(
-        alignment: Alignment.topRight,
-        child: SleepTimerDrawer(),
-      ),
+    pageBuilder: (context, animation, secondaryAnimation) => const Align(
+      alignment: Alignment.centerRight,
+      child: SleepTimerDrawer(),
     ),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
       final curved = CurvedAnimation(
