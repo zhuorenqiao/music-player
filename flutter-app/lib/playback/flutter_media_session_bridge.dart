@@ -37,6 +37,12 @@ const String mediaSessionChannelName = '流光音乐';
 /// 通知渠道 id。同一渠道的播放通知会被系统归并，不再叠第二条。
 const String mediaSessionChannelId = 'light_music_playback';
 
+/// 位置跳变的判定阈值（毫秒）。
+///
+/// 正常播放一秒推一次，和「上次锚点 + 实际流逝时间」的差远小于 1 秒；
+/// 拖动进度条 / 单曲循环回到开头 / 同曲重载会远超这个值。
+const int kPositionReanchorThresholdMs = 1000;
+
 /// 播放态名字：与快照的三类状态一一对应。
 ///
 /// 「在放」优先：内核说在放就报 `playing`（进度条要跟着走）。没在放时再分两种
@@ -154,9 +160,16 @@ MediaSessionCommand? commandFromAction(fms.MediaAction action) {
 class FlutterMediaSessionBridge implements MediaSessionBridge {
   /// [artwork] 是「没有真封面时用来兜底的生成卡」：有人传（生产装配会传）
   /// 才会去栅格化落盘；不传（测试、无界面场景）就维持旧行为，只推真封面。
-  FlutterMediaSessionBridge({this.artwork}) {
+  ///
+  /// [nowMs] 只给测试拨表用；生产走系统时钟。
+  FlutterMediaSessionBridge({this.artwork, int Function()? nowMs})
+    : _nowMs = nowMs ?? _systemNowMs {
     artwork?.addListener(_onArtworkReady);
   }
+
+  static int _systemNowMs() => DateTime.now().millisecondsSinceEpoch;
+
+  final int Function() _nowMs;
 
   /// 生成卡的栅格化缓存；null = 不接管第四级封面。
   final GeneratedArtworkCache? artwork;
@@ -173,6 +186,27 @@ class FlutterMediaSessionBridge implements MediaSessionBridge {
   /// 上一次推过的元数据指纹：位置每秒跳一次，元数据不该跟着重发
   /// （Android 每发一次都会让 Media3 invalidateState，通知栏会闪）。
   String? _metadataKey;
+
+  /// 上一次真正推给平台的进度锚点，用来识别「非自然播放」的位置跳变
+  /// （拖动进度条、单曲循环回到开头、同曲重载）。
+  ///
+  /// 为什么要自己记：`flutter_media_session` 3.x 的 Android 实现里，
+  /// `SimpleBasePlayer.setContentPositionMs { lastPositionMs + elapsed }`
+  /// 闭包读的是可变字段，不是建 State 时的快照。于是「只改位置」的
+  /// invalidate 永远判不出 `onPositionDiscontinuity`，Media3 的
+  /// `PlayerInfo` 不会重建 —— 系统卡片会一直停在旧位置（典型：上一首
+  /// 放到底 4:39，下一首开头仍显示 4:39）。
+  int? _lastSentPositionMs;
+  int? _lastSentAtMs;
+  bool _lastSentPlaying = false;
+  String? _lastSentTrackKey;
+
+  /// 同曲重锚时给时长加的抖动（0 / 1 ms）。
+  ///
+  /// 同一首歌内的重锚没有元数据变化，Media3 收不到任何 timeline 变化；
+  /// 给时长加 1ms 能让它重建一次 `SessionPositionInfo`，把新位置带出去。
+  /// 1ms 在 m:ss 的显示上不可见。
+  int _durationNudgeMs = 0;
 
   /// 上一次推过的动作集合，同样去重。
   Set<fms.MediaAction>? _lastActions;
@@ -220,6 +254,46 @@ class FlutterMediaSessionBridge implements MediaSessionBridge {
     // 记住这一条：生成卡落盘之后要靠它重推（见 [_onArtworkReady]）。
     _lastSnapshot = snapshot;
     final artworkUri = _artworkUriOf(snapshot);
+    final nowMs = _nowMs();
+    final positionMs = snapshot.position.inMilliseconds;
+    final trackKey = [
+      snapshot.kind.name,
+      snapshot.live ? 'live' : 'linear',
+      snapshot.title,
+      snapshot.artist,
+      snapshot.album,
+    ].join('\u0001');
+
+    // 这一拍是不是「自然播放之外」的位置跳变：换曲，或同曲的位置与
+    // 「上次锚点 + 实际流逝时间」对不上（拖动 / 循环回到开头 / 重载）。
+    final previousPositionMs = _lastSentPositionMs;
+    final previousAtMs = _lastSentAtMs;
+    final trackChanged =
+        _lastSentTrackKey != null && _lastSentTrackKey != trackKey;
+    var reanchor = trackChanged;
+    if (!trackChanged && previousPositionMs != null && previousAtMs != null) {
+      // 暂停期间位置不往前走，别把暂停时长算成跳变。
+      final elapsed = _lastSentPlaying
+          ? (nowMs - previousAtMs).clamp(0, 10000)
+          : 0;
+      final expected = previousPositionMs + elapsed;
+      reanchor = (positionMs - expected).abs() > kPositionReanchorThresholdMs;
+    }
+
+    // 同曲重锚：没有元数据差异，只能靠 1ms 的时长抖动逼 Media3 重建
+    // timeline。换曲本身会改元数据（标题 / 封面 / 时长），不需要抖。
+    if (reanchor && !trackChanged) {
+      _durationNudgeMs = _durationNudgeMs == 0 ? 1 : 0;
+    }
+
+    _lastSentPositionMs = positionMs;
+    _lastSentAtMs = nowMs;
+    _lastSentPlaying = snapshot.playing;
+    _lastSentTrackKey = trackKey;
+
+    final duration = snapshot.live || snapshot.duration == null
+        ? null
+        : snapshot.duration! + Duration(milliseconds: _durationNudgeMs);
     final metadataKey = [
       snapshot.kind.name,
       snapshot.live ? 'live' : 'linear',
@@ -227,24 +301,14 @@ class FlutterMediaSessionBridge implements MediaSessionBridge {
       snapshot.artist,
       snapshot.album,
       artworkUri ?? '',
-      '${snapshot.duration?.inMilliseconds ?? ''}',
+      '${duration?.inMilliseconds ?? ''}',
       '${snapshot.artworkHue ?? ''}',
     ].join('\u0001');
-    if (metadataKey != _metadataKey) {
-      _metadataKey = metadataKey;
-      await platform.updateMetadata(
-        fms.MediaMetadata(
-          title: snapshot.title,
-          artist: snapshot.artist,
-          album: snapshot.album,
-          artworkUri: artworkUri,
-          // 直播不传时长：包内 0 / null 都会落成 C.TIME_UNSET，系统据此
-          // 不画进度条、也不发 seekTo（双保险）。
-          duration: snapshot.live ? null : snapshot.duration,
-        ),
-      );
-    }
 
+    // 顺序不能反：Media3 只在 timeline 变化时用**当前**位置重建
+    // `SessionPositionInfo`。先发元数据会把上一首的旧位置夹进新时长发给
+    // 系统；随后的位置更新没有事件，卡片就停在旧位置（快捷卡片上就是
+    // 04:39 / 04:39）。先播控再元数据，timeline 变化时读到的已是新位置。
     await platform.updatePlaybackState(
       fms.PlaybackState(
         status: statusFor(snapshot),
@@ -256,6 +320,21 @@ class FlutterMediaSessionBridge implements MediaSessionBridge {
         shuffleModeEnabled: snapshot.shuffleEnabled,
       ),
     );
+
+    if (metadataKey != _metadataKey) {
+      _metadataKey = metadataKey;
+      await platform.updateMetadata(
+        fms.MediaMetadata(
+          title: snapshot.title,
+          artist: snapshot.artist,
+          album: snapshot.album,
+          artworkUri: artworkUri,
+          // 直播不传时长：包内 0 / null 都会落成 C.TIME_UNSET，系统据此
+          // 不画进度条、也不发 seekTo（双保险）。
+          duration: duration,
+        ),
+      );
+    }
 
     // 保活跟着「真的在放」走：暂停就松手（桌面上不该让系统一直醒着），
     // 继续播放再拿回来 —— [stop] 释放过之后不需要重启会话也能恢复。
@@ -276,6 +355,12 @@ class FlutterMediaSessionBridge implements MediaSessionBridge {
     // 被「与上一首相同」的去重挡掉。
     _metadataKey = null;
     _lastActions = const <fms.MediaAction>{};
+    // 锚点也归零：空态重新起播的第一条不该被当成「同曲跳变」。
+    _lastSentPositionMs = null;
+    _lastSentAtMs = null;
+    _lastSentPlaying = false;
+    _lastSentTrackKey = null;
+    _durationNudgeMs = 0;
     await platform.updatePlaybackState(
       const fms.PlaybackState(status: fms.PlaybackStatus.idle),
     );

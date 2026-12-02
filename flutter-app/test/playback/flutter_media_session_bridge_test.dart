@@ -40,6 +40,10 @@ class _NoToast implements ToastSink {
 class _FakePlatform extends fms.FlutterMediaSessionPlatform {
   final List<String> calls = [];
 
+  /// 推给平台的元数据 / 播控，按调用顺序（与 [calls] 里的名字对齐）。
+  final List<fms.MediaMetadata> metadata = [];
+  final List<fms.PlaybackState> states = [];
+
   /// 每次 [setBackgroundKeepAlive] 的值，按调用顺序（先记再抛）。
   final List<bool> keepAlive = [];
 
@@ -67,10 +71,16 @@ class _FakePlatform extends fms.FlutterMediaSessionPlatform {
   }
 
   @override
-  Future<void> updateMetadata(fms.MediaMetadata metadata) async {}
+  Future<void> updateMetadata(fms.MediaMetadata value) async {
+    calls.add('metadata');
+    metadata.add(value);
+  }
 
   @override
-  Future<void> updatePlaybackState(fms.PlaybackState state) async {}
+  Future<void> updatePlaybackState(fms.PlaybackState value) async {
+    calls.add('state');
+    states.add(value);
+  }
 
   @override
   Future<void> updateAvailableActions(Set<fms.MediaAction>? actions) async {}
@@ -362,6 +372,121 @@ void main() {
       expect(driver.calls, contains('pause'));
       expect(transport.current, isNull);
       expect(bridge.published.last.title, isEmpty);
+    });
+  });
+
+  group('快捷卡片进度锚点', () {
+    late fms.FlutterMediaSessionPlatform original;
+
+    setUp(() => original = fms.FlutterMediaSessionPlatform.instance);
+    tearDown(() => fms.FlutterMediaSessionPlatform.instance = original);
+
+    PublishedSnapshot music({
+      String title = '哪里都是你',
+      String artist = '周杰伦',
+      required double position,
+      double duration = 279,
+      bool playing = true,
+    }) => PublishedSnapshot(
+      title: title,
+      artist: artist,
+      playing: playing,
+      position: Duration(milliseconds: (position * 1000).round()),
+      duration: Duration(milliseconds: (duration * 1000).round()),
+    );
+
+    test('换曲：先播控后元数据，新曲不会被上一首的尾巴顶住', () async {
+      final platform = _FakePlatform();
+      fms.FlutterMediaSessionPlatform.instance = platform;
+      var now = 1000;
+      final bridge = FlutterMediaSessionBridge(nowMs: () => now);
+      await bridge.start();
+
+      await bridge.publish(music(position: 279));
+      platform.calls.clear();
+      platform.states.clear();
+      platform.metadata.clear();
+
+      now += 1000;
+      await bridge.publish(music(title: '晴天', position: 0, duration: 269));
+
+      // Media3 只在 timeline 变化时用**当前**位置重建 SessionPositionInfo，
+      // 所以播控必须先到，元数据后到。
+      expect(platform.calls, ['state', 'metadata']);
+      expect(platform.states.single.position, Duration.zero);
+      expect(platform.metadata.single.title, '晴天');
+    });
+
+    test('同曲拖到别处：补一次 +1ms 时长的元数据，逼系统重建进度', () async {
+      final platform = _FakePlatform();
+      fms.FlutterMediaSessionPlatform.instance = platform;
+      var now = 1000;
+      final bridge = FlutterMediaSessionBridge(nowMs: () => now);
+      await bridge.start();
+
+      await bridge.publish(music(position: 10));
+      platform.calls.clear();
+      platform.states.clear();
+      platform.metadata.clear();
+
+      now += 5000;
+      await bridge.publish(music(position: 60));
+
+      expect(platform.calls, ['state', 'metadata']);
+      expect(platform.states.single.position, const Duration(seconds: 60));
+      expect(
+        platform.metadata.single.duration,
+        const Duration(seconds: 279, milliseconds: 1),
+      );
+
+      // 自然播放下一秒：不再重复发元数据。
+      platform.calls.clear();
+      now += 1000;
+      await bridge.publish(music(position: 61));
+      expect(platform.calls, ['state']);
+    });
+
+    test('单曲循环回到开头：位置跳变也补元数据（快捷卡片 04:39 的现场）', () async {
+      final platform = _FakePlatform();
+      fms.FlutterMediaSessionPlatform.instance = platform;
+      var now = 1000;
+      final bridge = FlutterMediaSessionBridge(nowMs: () => now);
+      await bridge.start();
+
+      await bridge.publish(music(position: 279));
+      platform.calls.clear();
+      platform.states.clear();
+      platform.metadata.clear();
+
+      now += 1000;
+      await bridge.publish(music(position: 0));
+
+      expect(platform.calls, ['state', 'metadata']);
+      expect(platform.states.single.position, Duration.zero);
+      expect(
+        platform.metadata.single.duration,
+        const Duration(seconds: 279, milliseconds: 1),
+      );
+    });
+
+    test('暂停很久再继续：暂停时长不算位置跳变', () async {
+      final platform = _FakePlatform();
+      fms.FlutterMediaSessionPlatform.instance = platform;
+      var now = 1000;
+      final bridge = FlutterMediaSessionBridge(nowMs: () => now);
+      await bridge.start();
+
+      await bridge.publish(music(position: 10));
+      platform.calls.clear();
+
+      now += 1000;
+      await bridge.publish(music(position: 10, playing: false));
+      expect(platform.calls, ['state']);
+
+      platform.calls.clear();
+      now += 30000;
+      await bridge.publish(music(position: 10));
+      expect(platform.calls, ['state']);
     });
   });
 
