@@ -3,3 +3,11 @@ dist/
 .cache/
 *.local
 *.tsbuildinfo
+*.log
+
+# 本地调试产物：对比截图、一次性探针脚本、打包出来的安装包
+/_*
+/*.png
+/*.apk
+/_testaudio/
+/vibe_images/

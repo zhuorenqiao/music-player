@@ -145,12 +145,3 @@ ${sub ? `<text x="${SIZE / 2}" y="${SIZE * 0.845}" text-anchor="middle" font-fam
 
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace(/\n\s*/g, ' '))}`;
 }
-
-/**
- * 这张封面是不是本地生成的兜底卡（用来区分「真封面」与「占位图」）。
- * @param {string} [cover] 封面的 src
- * @returns {boolean}
- */
-export function isGeneratedCover(cover) {
-  return typeof cover === 'string' && cover.startsWith('data:image/svg+xml');
-}

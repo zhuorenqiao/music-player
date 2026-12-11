@@ -6,7 +6,6 @@
 // 产出：tool/brand/app_icon_master.png（整块 logo：底色 + 圆角渐变块 + 均衡器图标）、
 //       tool/brand/app_icon_glyph.png（透明底，只有均衡器图标）。
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

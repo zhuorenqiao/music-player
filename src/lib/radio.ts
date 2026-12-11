@@ -175,10 +175,6 @@ export const RADIO_STATIONS: RadioStation[] = [
   { id: 'net-story-ajmide', name: '阿基米德故事会', freq: '', city: '故事 · 播客', kind: '播客', category: 'net', streamUrl: 'https://lhttp.qingting.fm/live/20500182/64k.mp3', seed: 0.94, intro: '每个故事都有反转，每个结局都值得想想' },
 ];
 
-export function radioStationById(id: string): RadioStation | undefined {
-  return RADIO_STATIONS.find((station) => station.id === id);
-}
-
 /** 分类色相偏移：五类电台在 token 之外只差一点点混色比例，不引入表外颜色。 */
 export function radioTintBias(category: RadioCategory): number {
   switch (category) {

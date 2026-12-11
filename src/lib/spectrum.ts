@@ -44,14 +44,6 @@ export function isAnalysableSource(src: string): boolean {
 }
 
 /**
- * 取已经建好的分析器（同一个 audio 元素复用）。
- * @param audio 播放器的 audio 元素
- */
-export function getSharedAnalyser(audio: HTMLAudioElement): AnalyserNode | null {
-  return chain && chain.audio === audio ? chain.analyser : null;
-}
-
-/**
  * 懒建音频图：ctx + source + analyser，并把 source 同时接到 destination。
  * 多次调用只会接管一次；任何一步失败都退回 null，由调用方继续用装饰动画。
  * @param audio 播放器的 audio 元素

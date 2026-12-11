@@ -28,7 +28,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
-import { radioStationById, type RadioStation } from '../lib/radio';
+import { type RadioStation } from '../lib/radio';
 import { usePlayer } from './player';
 
 interface RadioContextValue {
@@ -472,9 +472,4 @@ export function useRadio(): RadioContextValue {
   const value = useContext(RadioContext);
   if (!value) throw new Error('useRadio 必须在 RadioProvider 内使用');
   return value;
-}
-
-/** 按 id 还原一条台（播放态只存 id 时要读回整条记录）。 */
-export function useRadioStationById(id: string | null): RadioStation | null {
-  return useMemo(() => (id ? radioStationById(id) ?? null : null), [id]);
 }

@@ -247,15 +247,3 @@ export async function matchArtistImage(artist, { signal, useCache = true } = {})
     return { status: 'error', reason: 'unreachable', message: '获取歌手图片失败' };
   }
 }
-
-/**
- * 清掉歌手图片缓存（设置里「重新匹配」时用）。
- * @returns {void}
- */
-export function clearArtistImageCache() {
-  try {
-    window.localStorage.removeItem(CACHE_KEY);
-  } catch (error) {
-    console.error('[artist-image] 清空缓存失败：', error);
-  }
-}

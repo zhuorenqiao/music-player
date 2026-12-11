@@ -108,8 +108,6 @@ void _check(String name, bool ok, String detail) {
   if (!ok) _failures.add('$name ($detail)');
 }
 
-String _short(Track? t) => t == null ? 'null' : t.id.split(':').last;
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
