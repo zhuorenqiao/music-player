@@ -7,6 +7,9 @@
 //   · `.player` / `.panel` / `.app__main` 自己画：卡面渐变（165deg / 170deg）、
 //     1px 描边、`--shadow-card`、`inset 0 1px 0 rgb(255 255 255 / frost*0.22)`、
 //     `backdrop-filter: blur(16px+frost*34px) saturate(100%+frost*20%)`。
+//   · 插画皮肤例外（2026-12-09，与中国风同算法）：磨砂只糊 KidsBackdrop
+//     那张整页画（CSS `blur(frost * 10px)` / Flutter sigma `frost * 5`），
+//     卡片本身不挂本层的 blur / 膜 / 高光；`frostBlurBase/Span` 只在其余皮肤用。
 //   · `.glass-frost`（z-index:-2，元素里第一个子节点）：当前封面 `<img>`，
 //     `inset:-16% / 132%`、`filter: blur(64px) saturate(1.06) brightness(0.68)`
 //     （浅色 saturate 1.12 / brightness 1.24）、`opacity: frost*--frost-cover-opacity`
@@ -134,6 +137,8 @@ class GlassFrostLayer extends StatelessWidget {
     required this.coverPath,
     this.frostLevel = 0,
     this.glassLevel = 1,
+    this.frostBlurBase = 16,
+    this.frostBlurSpan = 34,
     this.colorA,
     this.colorB,
     this.gradientDegrees = 165,
@@ -153,6 +158,15 @@ class GlassFrostLayer extends StatelessWidget {
 
   /// 磨砂强度 0~1（ThemeState.frostLevel）。
   final double frostLevel;
+
+  /// 背景模糊的**固定底噪**（sigma）：CSS `blur(16px + var(--frost-level) * 34px)`。
+  ///
+  /// 只给经典皮肤用。插画皮肤不再由本层糊卡（frostLevel 传 0），磨砂改由
+  /// KidsBackdrop 糊整页画，与中国风 `sigma = frost * 5` 同口径。
+  final double frostBlurBase;
+
+  /// 背景模糊随磨砂增长的增量（sigma）：CSS `blur(... + frost * 34px)`。
+  final double frostBlurSpan;
 
   /// 卡面不透明度 0~1（ThemeState.glassLevel）：卡面渐变色的 alpha 按它缩放
   /// （CSS `color-mix(in srgb, --card-a calc(--glass-level * 100%), transparent)`）。
@@ -224,23 +238,7 @@ class GlassFrostLayer extends StatelessWidget {
     // 黑胶和频谱自己那块小面积绘制。
     final decorations = Stack(
       children: [
-        // 1 · 背景模糊：`backdrop-filter: blur(16+frost*34) saturate(100%+frost*20%)`
-        //     （app.css:453-458）。放在最底：它只能糊到卡片**后面**的页面底色。
-        //     frost=0 时不挂（CSS 在 frost=0 时 blur 恒为 16px，但卡面本身
-        //     84% 不透明，那 16px 在整屏平滑渐变上不可见；省一层全屏滤镜）。
-        if (frost > 0)
-          Positioned.fill(
-            child: BackdropFilter(
-              filter: ui.ImageFilter.compose(
-                outer: ui.ColorFilter.saturation(1 + frost * 0.20),
-                inner: ui.ImageFilter.blur(
-                  sigmaX: 16 + frost * 34,
-                  sigmaY: 16 + frost * 34,
-                ),
-              ),
-              child: const SizedBox.expand(),
-            ),
-          ),
+        // 1 · 背景模糊由外层的 blurLayer 负责（不能进 RepaintBoundary）。
         // 2 · 卡面渐变（alpha 跟「透明」滑杆）
         if (face != null) Positioned.fill(child: face),
         // 3 · 玻璃后封面雾（`.glass-frost`，z-index -2）
@@ -296,6 +294,24 @@ class GlassFrostLayer extends StatelessWidget {
         // 铺满它 —— 这样窄屏「高度由内容决定」的卡片也不会拿到无界约束。
         // （内层 Stack 只有定位子节点，会直接取满 tighten 后的约束。）
         children: [
+          // 0 · 背景模糊（`backdrop-filter`）。**不能放进 RepaintBoundary**：
+          //     BackdropFilter 只能糊同一图层里它之前画过的内容，被边界隔开
+          //     之后父图层里只剩它自己，模糊就完全失效 —— 这正是「磨砂滑杆
+          //     拖了没反应」的原因。单独做成一层，滑杆变化时换 key 强制重做。
+          if (frost > 0)
+            Positioned.fill(
+              child: BackdropFilter(
+                key: ValueKey<String>('glass-blur-${(frost * 100).round()}'),
+                filter: ui.ImageFilter.compose(
+                  outer: ui.ColorFilter.saturation(1 + frost * 0.20),
+                  inner: ui.ImageFilter.blur(
+                    sigmaX: frostBlurBase + frost * frostBlurSpan,
+                    sigmaY: frostBlurBase + frost * frostBlurSpan,
+                  ),
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
           Positioned.fill(child: RepaintBoundary(child: decorations)),
           // 6 · 内容（画在最后 = 最上层）
           child,

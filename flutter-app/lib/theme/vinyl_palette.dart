@@ -37,4 +37,41 @@ class VinylPalette {
 
   /// 标签位的落影：`rgba(0, 0, 0, 0.95)`（app.css:978）。
   static const Color labelShadow = Color(0xF2000000);
+
+  // —— 插画皮肤 · 水彩纸胶片（skin-kids.css 第 5 节） ——
+  //
+  // 外缘墨线、封面纸白边、盘体落影与毛笔唱臂都不是通用 token：
+  // 它们只在这张胶片上出现，和黑胶一样归「实体唱片」的字面量。
+
+  /// 日间封面纸白边：`0 0 0 1px rgba(255,255,255,.92)`。
+  static const Color kidsCoverRimLight = Color(0xEBFFFFFF);
+
+  /// 日间封面外那道极淡墨边：`0 0 0 2px rgba(43,58,47,.18)`。
+  static const Color kidsCoverLineLight = Color(0x2E2B3A2F);
+
+  /// 夜间封面月白边：`0 0 0 1px rgba(226,238,255,.6)`。
+  static const Color kidsCoverRimDark = Color(0x99E2EEFF);
+
+  /// 夜间封面外那道蓝灰边：`0 0 0 2px rgba(170,200,235,.16)`。
+  static const Color kidsCoverLineDark = Color(0x29AAC8EB);
+
+  /// 日间盘体落影：`0 24px 42px -32px rgba(20,60,100,.35)`。
+  static const Color kidsDiscShadowLight = Color(0x59143C64);
+
+  /// 夜间盘体落影：`0 26px 50px -30px rgba(0,0,0,.55)`。
+  static const Color kidsDiscShadowDark = Color(0x8C000000);
+
+  /// 毛笔杆 / 笔锋的墨色：`#26342c`（React `.stage__tonearm-brush`）。
+  static const Color kidsBrushInk = Color(0xF026342C);
+
+  /// 笔锋上的纸白高光：`rgba(255,255,255,.16)`。
+  static const Color kidsBrushHighlight = Color(0x29FFFFFF);
+
+  /// 笔杆根部那一点纸白反光：`#f6f0e2`。
+  static const Color kidsBrushGlint = Color(0xCCF6F0E2);
+
+  /// 夜间笔杆原本那道月光轮廓已按用户口径撤掉（2026-12-11「唱臂不需要外发光」）。
+
+  /// 笔杆的扁平落影：`rgba(20,60,100,.2)`（明暗两档同一道）。
+  static const Color kidsBrushShadow = Color(0x33143C64);
 }

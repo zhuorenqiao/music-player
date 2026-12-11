@@ -113,6 +113,12 @@ class _GlassControlState extends State<GlassControl> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    // 颜色不自己定：与顶栏右上角那三颗图标（月亮 / 电台 / 更多）同一条算式 ——
+    // 暗色纯白、浅色 `tokens.text`（见 header.dart 的 `ink`）。从前它吃
+    // accentLight，换皮肤 / 切主题会变橙变蓝，跟顶栏那排对不上。
+    final ink = tokens.brightness == Brightness.dark
+        ? Colors.white
+        : tokens.text;
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: (context) => const SizedBox.shrink(),
@@ -125,12 +131,12 @@ class _GlassControlState extends State<GlassControl> {
           onTap: _toggle,
           // 26×26 的命中区、**不带按钮壳**（无描边 / 无底色 / 无圆角），
           // 与「T」一致：只留图标。
-          // 图标 17×17 + `--accent-light`（`.glass-control__icon`）。
+          // 颜色跟顶栏右上角那三颗图标同一档（`ink`，见上）。
           child: ToolTriggerChrome(
             child: Icon(
               Icons.water_drop_outlined,
               size: 17,
-              color: tokens.accentLight,
+              color: ink,
             ),
           ),
         ),

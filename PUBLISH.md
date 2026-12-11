@@ -13,15 +13,99 @@
 npx vite build --base=./ --outDir publish --emptyOutDir
 
 # 2. 去掉发布用不着的 sourcemap（省 1MB）
-Remove-Item publish\assets\*.js.map -Force
+#    用 rm --（走可恢复删除的本地运行时）；Remove-Item 在这台机器上会被安全策略拦掉
+Get-ChildItem publish\assets\*.js.map | ForEach-Object { rm -- $_.FullName }
 
 # 3. 整目录发布，沿用同一个应用
+#    命令现名 +html-publish（旧的 +deploy / --dir 已改成 +html-publish / --path）
+#    它**只接受用户身份**：先 `lark-cli auth login` 走一次设备码登录，
+#    之后每次发布都要带 --as user（bot 身份会被拒：resolved identity "bot" ... not supported）
 Set-Location -LiteralPath publish
-lark-cli apps +deploy --dir . --app-id app_17j7001a83g
+lark-cli apps +html-publish --app-id app_17j7001a83g --path . --as user
 
 # 4. 轮询到 finished 才算上线，拿 online_url
-lark-cli apps +release-get --app-id app_17j7001a83g --release-id <上一步返回的 release_id>
+lark-cli apps +release-get --app-id app_17j7001a83g --release-id <上一步返回的 release_id> --as user
 ```
+
+> 设备码登录（代理 / 无人值守时用这个）：
+>
+> ```powershell
+> lark-cli auth login --no-wait --json --domain apps   # 拿 verification_url 与 device_code
+> lark-cli auth qrcode <url> -o qr.png                 # 顺手出张二维码给用户扫
+> lark-cli auth login --device-code <device_code>       # 用户授权完成后执行这句
+> ```
+>
+> 设备码 10 分钟过期，过期就重跑第一条。
+
+
+## 中国风「活的山水」：资源只能由 CSS 引用（2026-12-07 治过一次线上没动效）
+
+平台发布时会把 **JS 里**的资源地址改写成不带签名的 CDN 绝对地址
+（`https://lf-miaoda-compiled-static.feishucdn.com/app_<id>/<版本>/assets/...`），
+浏览器直接 403 + `ERR_BLOCKED_BY_ORB`，图裂掉。
+
+- 树图层（`tree-hill.webp` / `tree-grove.webp`）因此**必须由 CSS 的 `url()` 引用**
+  （`src/styles/skin-sangmo.css` 第 20 节），不能走 JS 的 `new URL(..., import.meta.url)`；
+  CSS 里的 `url()` 是相对样式表地址的，走应用域名 → 302 换签名地址 → 正常 200。
+- 发布前自检：`node tools/sangmo-scene/check-publish-assets.mjs`
+  —— 它会确认 CSS 里全是相对地址、JS 里没有树图 / 画稿的绝对引用。
+- 树图裂了会触发 `body.is-sangmo-art-fallback` 退回原画（不露补图空白），
+  但那样就**一点动效都没有** —— 线上看到「树不摇」先查这个类在不在 body 上。
+- Flutter 端（安卓 / Windows / Web）用 `Image.asset` 引同一份
+  `flutter-app/assets/sangmo/`，不走这条限制。
+
+
+## 雾为什么"看不出来"、又为什么"像墨块"（2026-12-07，调了六版才定）
+
+> **已撤掉**（同一天晚些时候，用户「其他的动画效果都不要了」）：这一节记录的全过程
+> 只在复盘时有用，雾 / 水那两层在两端的代码里都已经不存在了，别再照它改回去。
+> 留下它是因为结论可复用：**这张画上叠任何自己会动的雾都会出问题** —— 淡了看不见，
+> 浓了像墨污，改成整块游走又会被认成「按圈走」。在浅纸上做水汽，一条窄路，没有出口。
+
+两轮反馈连着来：「雾在飘吗，感觉看不出来」→「这个雾的效果看上去是黑色的，不自然」。
+这两句其实是同一件事的两个极端，中间那条线很窄。
+
+**看不见的那几版，错在白**：这张画稿整体是浅青绿和纸白（山脊、天空、水面亮度 200~245），
+白雾（`rgba(255,255,255,0.48)`）压上去只差几个灰阶，实测"有雾/无雾"平均只差 2~4 级，等于不存在。
+
+**看着像墨块那一版，错在浓度和轮廓**：把浓度加到 `rgba(104,128,122,0.5)` 能看见了，
+但它在浅纸上成了一块脏灰 —— 而且有两个具体毛病：
+1. 纹理是 0 到满的 fBm，一半区域几乎全空、最亮处全满 → 渲染出来是「几块浓灰斑 + 一片空」，
+   读成墨污而不是云。现在纹理**压掉动态范围**（`floor/ceil`：0.45~0.84），
+   整片都有一层、只有薄厚之差 —— 水汽本来就是这样。
+2. 外层软边遮罩实心区给到 38%，轮廓是个看得见的圆盘。收到 18%、96% 才全透明，
+   边界一路缓下去，形状只由里面的絮决定。
+
+**「整块雾都在流动」+「不要椭圆轨迹」（第 3、4 轮用户要求）**：之前整团是「走一趟 --dx
+就淡出重来」，30 秒才挪 200 像素（约 7px/s），肉眼看就是钉住不动。中途试过绕椭圆走闭环，
+速度对了，但**走两圈就被看出是「按圈走」**——雾不会按轨迹运动。现在的做法：
+
+- 整团（连那圈软边）走**一串不规则节点**：7 个关键帧，方向和幅度都不等
+  （15%、31%、13%、−9%、−16%、−5%……），`linear` 匀速走过，周期 34~42 秒，首尾回到原点。
+  **别用 `alternate + ease-in-out`**：两端速度降到零，实测三秒整团只挪 2 像素。
+  也**别用 `ease-in-out`**：七个节点就是七次「停一下」，比匀速更假。
+- 再叠一条**纵向的独立位移**：`translate` 是 CSS 独立变换属性，和 `transform` 各动各的、
+  互不覆盖，所以能同时跑两条不同周期的动画（`sangmo-mist-lift`，周期是横移的 1.9 倍）。
+  两层合成出来的路径不成形，才是「没头苍蝇」而不是「钟摆」。
+- 内部两层絮也各加一条纵向慢摆（veil 27s / wisp 41s，与各自的横移 12s / 20s 不通约），
+  所以看不见循环。
+- **不要再给遮罩单独加位移动画（roam）**：遮罩一挪就得放大（mask-size 136%）才不露边，
+  放大后径向渐变的透明落点被推出元素边界，屏幕上出现一块**看得见的矩形硬边**（踩过）。
+  整团带软边一起走，边界自然跟着动。
+
+定下来的配比（改任一处都要重跑 `probe_pure_mist.py` 复核）：
+- 浓度 `--sangmo-mist-tone: rgba(112,132,137,0.31)`（冷灰蓝，不是墨绿）；
+  纹理压到 0.52~0.78 —— 最强只暗 27 级（纸白 240 → 213）、平均 2~5 级，
+  看着就是「纸上一层湿气」，不是灰块；
+- 播放 3 秒内的变化：山腰 22%、右山脊 48%、山脚 17%（看的是「整块有没有在挪」，
+  这个数比单纯纹理流动时代高一个量级）；
+- 不播放时 `animation-play-state: paused` 定格，三棵树 transform 是单位矩阵。
+
+**验证时最容易骗自己的两件事**：① 隔几百毫秒截两帧比差异，量到的是树摇 + 落花，不是雾 ——
+要先把动画全 `animation: none` 停住再比；② 采样点按"画稿 0.833 倍 + (-165,-48)"算，
+实际画框偏移会随窗口变化，直接读 `getBoundingClientRect()` 才准。
+③ 平均暗度会被雾缕以外的空白稀释，判断"脏不脏"要看**峰值**（>45 就该收），
+判断"看不看得出"要看**3 秒变化率**（<15% 就该放）。
 
 ## 开屏（2026-12-01：同步 Flutter 的 2 秒开屏）
 
@@ -125,8 +209,6 @@ https://caidan-1-d9glqugbu5be15778-1316655607.ap-shanghai.app.tcloudbase.com/api
 ### 重新发布
 
 ```powershell
-Set-Location -LiteralPath flutter-app
-
 # 1. 先按本地 base 构建（发布脚本会复制一份、把 base 改成应用子路径）
 flutter build web --release --no-wasm-dry-run --no-web-resources-cdn --base-href "/" --pwa-strategy=none
 
@@ -135,13 +217,25 @@ pwsh -File tool\prepare_web_deploy.ps1
 
 # 3. 进快照目录，用相对路径发布
 Set-Location -LiteralPath build\web-app
-lark-cli apps +deploy --dir . --app-id app_17jrhp9mqyf
+lark-cli apps +html-publish --app-id app_17jrhp9mqyf --path . --as user
 
 # 4. 轮询到 finished 才算上线
-lark-cli apps +release-get --app-id app_17jrhp9mqyf --release-id <上一步返回的 release_id>
+lark-cli apps +release-get --app-id app_17jrhp9mqyf --release-id <上一步返回的 release_id> --as user
 ```
 
 `build/web` 的 base 始终是 `/`，本地 8899 静态服务直接可用，不用再手改；`build/web-app` 是带应用子路径的线上快照，只用来发布，源码再改后它就过期。
+
+### 发布包 20MB 限制：快照里的文楷换子集（2026-12-10）
+
+发布平台把单应用打包体积限到 **20MB**，全量 `LyricWenKai.ttf`（25.3MB）一个人就顶爆配额（整包 26.8MB → 发布被拒 `packed tar.gz size ... exceeds 20971520 bytes limit`）。处理：
+
+- `prepare_web_deploy.ps1` 第 3 步会把**发布快照里**的全量文楷换成子集
+  （`assets/fonts/web/LyricWenKai.ttf`，3.5MB，由 `python tool\subset_lyric_wenkai.py`
+  生成：ASCII / 常用标点 / 全角 / GB2312 6763 汉字 / 平假名片假名）。
+  子集缺的罕用字走 `fontFamilyFallback`（Noto Serif SC → KaiTi → LightSans）。
+- **安卓 / Windows / 本地 `build/web` 不受影响**，仍是全量字体；仓库里两份并存
+  （`assets/fonts/LyricWenKai.ttf` 全量 + `assets/fonts/web/` 子集）。
+- 子集没生成时脚本只 Warning 不阻断 —— 那样发布会超限被拒，记得先跑 python 脚本。
 
 ### 首屏加载（2026-11-25 治过一次「白屏十秒」）
 
@@ -235,6 +329,104 @@ SecurityError: The script resource is behind a redirect, which is disallowed.
 2. **换静态托管**（例如 CloudBase / 自建 CDN），自己配 headers：gzip 后 10.4MB → 约 3.5MB，二次访问接近 0。
 
 只做包体瘦身（`deferred components` 拆非首屏模块、字体子集从 GB2312 缩到常用 3500 字）大约能省 1~2MB、首帧快 1s 左右，但换不来「刷新不下载」。
+
+### 雾（2026-12-07：Flutter 端对齐 React）
+
+React 那边六轮迭代出来的雾（淡墨 0.31、絮状纹理、整团不规则游走 + 内层纹理横移），
+Flutter 侧在 `flutter-app/lib/ui/sangmo_backdrop.dart` 的 `_AirPainter` 里按同一套参数重做，
+纹理直接用 React 的两张 webp（`flutter-app/assets/sangmo/mist-veil.webp` / `mist-wisp.webp`，
+由 `tools/sangmo-scene/make-mist-texture.py` 生成，别在 Flutter 里另做一份）。
+
+三处**只能在 Skia 里验证、CSS 上不成立**的坑：
+
+1. **`BlendMode.dstIn` 只处理「画到了」的像素。** 只想用椭圆遮罩收软边，就画了一个圆 ——
+   圆外的矩形像素根本没被清空，屏幕上是一块见方的灰砖，四边直角清清楚楚。
+   遮罩必须**铺满整个 rect**（`drawRect` 一个比 rect 略大的矩形，渐变自己负责椭圆），
+   圆/矩形取舍不是审美问题，是 alpha 混合的语义问题。
+2. **`ui.Gradient.radial` 的 `matrix4` 是「shader 空间 → 画布」的正向变换**，不是平时习惯的逆变换。
+   传 `translate(center)+scale(rx,ry)` 会让遮罩在矩形里几乎恒定（四边残留一圈极淡的直角框）。
+   要做椭圆就用**画布变换** `canvas.translate/scale` + `drawCircle`，别碰那个 matrix 参数。
+3. **纹理纵向不能跟着 `sy = sx` 等比。** 窄屏那一缕是 86×110（竖长），等比缩放会把 307 高的纹理
+   压成中间 26px 一条，上下全是 `TileMode.clamp` 拉伸出来的平色 —— 又是一块方砖。
+   纵向按 `rect.height * 1.15 / 纹理高` 铺、居中，多出来的 15% 用来把首尾接缝推到 rect 外面。
+
+另外两条与 React 对齐的细节：窄屏（`size.width < 900`）只画第一缕、矩形按屏幕比例
+（28% / 46% / 22%×13%），对应 CSS 那条媒体查询；雾的浓度靠 `srcIn` 染色时乘 `tone.a × k`
+（**不要用 `ColorFilter`**，见下），峰值落在 27 级、纸底 243 左右。
+
+### 树与水（同一天一起对齐的）
+
+树丛（`tree-grove`）在 React 是**两层斜切叠加**，Flutter 侧照抄：
+
+| | 幅度 | 周期 | 起点 |
+| --- | --- | --- | --- |
+| 外层 `--grove` | `skewX ±1.9°` | 11s | 25% 帧 = 0° |
+| 内层 `.sangmo-trees__leaf` | `skewX ±0.45°` | 4.3s | 25% 帧 = 0° |
+| 山脚 `hill` | `rotate ±2.2°` | 8s | 25% 帧 = 0° |
+
+一层正弦是等幅钟摆，两段不同周期叠起来才像风。两层的 `transform-origin` 是**同一个点**
+（画稿 672,1088，相对树丛左上角 = `pivot - rect.topLeft`），斜切角可以直接相加。
+
+> CSS 那边靠 `animation-delay: -2.75s / -1.075s`（各周期的 25%）让首帧落在 0°；
+> Flutter 的时钟从 0 起、`sin(0) = 0`，天然对齐，不用负相位。
+> **例外是播放中暂停**：两边都会冻在当前那个角度，不会回 0 —— 这是有意的，
+> 暂停是定格不是回卷。
+
+水（`_glints`，12 道）补了一条以前漏掉的：`sangmo-glint` 的 0% 是 `scaleX(0.55)`、
+100% 是 `scaleX(1.15)`，绕中心缩放。只做位移不做缩放的话，波光是一条固定宽度的白杠
+在平移，不像水在闪。
+
+> 上面这整套（树的摆动 + 雾的游走 + 水的波光）**当天晚上就全部撤掉了**，见下一节。
+> 参数留在这里只作对照，不要再按它改回去。
+
+
+### 收口：只剩落花（2026-12-07 晚，两端一起）
+
+用户原话：「中国风里面加的动画效果还是不好，还原到只有叶子飘落的动画，其他的动画效果
+都不要了」。于是这一轮不是调参，是**删功能**：
+
+React 端
+- `.sangmo-air` 整层从 `SangmoScene.tsx` 里删掉（`MISTS` / `LAKE` / `SHORE` 三张表、
+  `pct()` 换算一并删除），CSS 第 20.3 节整段删除（雾的遮罩 / 两层絮 / 七节点游走 /
+  纵向 lift / 波光 keyframes / 窄屏媒体查询 / 夜间两条）；
+- 树的 `animation: sangmo-sway-hill / -grove / -grove-leaf` 与三条 keyframes 删除，
+  `transform-origin`、`will-change` 一并去掉 —— 树现在只是**一张贴回原位的图**；
+- `--scene-play` 总闸缩到只服务 `.sangmo-glow`；`--sangmo-mist-tone` / `--sangmo-glint` /
+  `--sangmo-glint-ink` 三个变量删除；`src/assets/sangmo/mist-*.webp` 两张纹理删除。
+
+Flutter 端
+- 删 `_AirPainter`（雾的 `srcIn` 染色 + `dstIn` 软边 + 纹理平铺）、`_Mist` / `_mists`、
+  `_wanderAt/X/Y/S`、`_liftAt/Y`、`_Glint` / `_glints`、`_mistToneLight/Dark`、
+  `_glintLight/Ink`、`_loadMistTextures` / `_decode` 与 `_veilImage/_wispImage`；
+- `_TreeLayer` 去时钟、`_TreeLeaf` 换成 `_TreeImage`（只留 `Image.asset` + 磨砂），
+  `_Tree` 只剩 `asset/rect/label` 三个字段；
+- `pubspec.yaml` 去掉两张雾纹理的注册，`assets/sangmo/` 下的文件删除。
+
+**树那一层不能跟着删**：底图 `mountain-day-plate.jpg` 里树的位置是补平的，删掉图层
+左下角就是个空洞。所以「静止」是目前唯一正确的状态 —— 树在，只是不动。
+
+测试也跟着反过来：`test/ui/sangmo_backdrop_test.dart` 原来断言「t=2 时树必须位移 >
+0.5px」，现在断言「位移 < 0.01px」（标题改成「且不再摆动」）。再有人把树摇回来，
+这条会立刻红。
+
+冒烟结果（线上 release `7716593211909295115` / `7716593551929658625`）：
+React 页面 `sangmo-air` = 0 个、`sangmo-trees__tree` = 2 个、花瓣 14 片，
+console 无错误、无 4xx；Flutter Web 首屏正常。
+
+
+### 发布这版时踩到的：`+html-publish` 有 20MB 上限
+
+Flutter 包 53.7MB（霞鹜文楷 24.7MB 在 `assets/assets/fonts/` 里按需加载，压缩几乎无效），
+`+html-publish --path .` 打包成 tar.gz 25.9MB，直接被服务端拒：
+
+```
+packed tar.gz size 25997811 bytes exceeds 20971520 bytes limit
+```
+
+所以 **Flutter Web 版走 `+deploy --dir .`**（整目录上传、不做引用跟随，包多大都能发），
+`+html-publish` 留给 React 那种几十 MB 以下的静态站。两条命令都是 `--as user`。
+
+
 
 ### 四个坑（都是踩过的）
 

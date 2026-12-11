@@ -92,6 +92,14 @@ let accentOverride: { h: number; s: number } | null = null;
 let accentCache: { h: number; s: number } | null = null;
 
 /**
+ * 换肤 / 换明暗后 `--accent-light` 已不是缓存里那个颜色了：把缓存打掉。
+ * 只清缓存，不动用户自己选的歌词高亮色（accentOverride）。
+ */
+export function clearWaveAccentCache(): void {
+  accentCache = null;
+}
+
+/**
  * 歌词高亮色变了：非彩色波形跟着换色相。
  * @param hex 用户选的 `#rrggbb`；null / 解析失败 = 回到主题默认
  */
@@ -172,6 +180,39 @@ export function wavePalette(
     };
   }
   return { grad: buildMonoGradient(ctx, width), colorAt: monoColor };
+}
+
+/**
+ * 桑墨皮肤专用配色：一条朱砂色阶。
+ *
+ * 不复用 monoColor 的原因：mono 是把「歌词高亮色」的色相拎出来、亮度统一映射到
+ * 56~88 那一档，浅色纸面上会偏成金黄色。这里按预览稿给定 h=14 / s≈46 的朱砂，
+ * 亮度只做很窄的层次（44→58），保证整条频谱读起来是「朱砂」而不是「金」。
+ */
+export function sangmoPalette(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  accentHex?: string | null,
+): { grad: CanvasGradient; colorAt: (t: number, sat?: number, light?: number) => string } {
+  // 用户改过歌词高亮色就跟着它走：只取色相，饱和度与明度仍收在纸墨那一档
+  const hsl = accentHex ? hexToHsl(accentHex) : null;
+  const baseHue = hsl ? hsl.h : 15;
+  const baseSat = hsl ? Math.min(64, Math.max(32, hsl.s)) : 46;
+  const baseL = hsl ? Math.min(56, Math.max(38, hsl.l)) : 46;
+  const hue = (t: number) => baseHue - 2 * (t < 0 ? 0 : t > 1 ? 1 : t);
+  const grad = ctx.createLinearGradient(0, 0, width, 0);
+  for (let i = 0; i <= 24; i += 1) {
+    const t = i / 24;
+    grad.addColorStop(t, `hsl(${hue(t).toFixed(1)} ${baseSat.toFixed(1)}% ${(baseL + 10 * t).toFixed(1)}%)`);
+  }
+  return {
+    grad,
+    // 样式传进来的 lightness 一般在 50~80：压到 baseL~baseL+14，峰值点更低更沉
+    colorAt: (t, _sat = baseSat, light = 58) => {
+      const l = baseL + Math.min(14, Math.max(0, light - 48) * 0.8);
+      return `hsl(${hue(t).toFixed(1)} ${baseSat.toFixed(1)}% ${l.toFixed(1)}%)`;
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------

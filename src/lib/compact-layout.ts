@@ -26,17 +26,31 @@ export const COMPACT_LAYOUT_QUERY = '(max-width: 899px)';
 export const HANDSET_LANDSCAPE_QUERY =
   '(orientation: landscape) and (max-height: 700px) and (min-aspect-ratio: 3/2)';
 
-export function useCompactLayout(): boolean {
-  const [compact, setCompact] = useState(() => window.matchMedia(COMPACT_LAYOUT_QUERY).matches);
+/**
+ * 大屏（宽 ≥1280）：与 CSS `@media (min-width: 1280px)` 同一档。
+ *
+ * 2026-12-09 起顶栏那颗「全屏 / 退出全屏」只在这一档出现 —— 全屏做的是
+ * 「把左侧播放列表整块滑出去、播放卡铺满整卡」，这需要左列本来就存在
+ * （900~1279 那档虽然也有左列，但按用户要求按钮只留大屏这一档）。
+ */
+export const WIDE_LAYOUT_QUERY = '(min-width: 1280px)';
+
+/** 一条媒体查询的当前值：首帧同步读一次，之后跟着 change 事件走。 */
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
-    const query = window.matchMedia(COMPACT_LAYOUT_QUERY);
-    const onChange = (event: MediaQueryListEvent) => setCompact(event.matches);
+    const mql = window.matchMedia(query);
+    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
     // 首帧到 effect 之间可能已经转过一次屏，补读一次
-    setCompact(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return compact;
+    setMatches(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
+
+export function useCompactLayout(): boolean {
+  return useMediaQuery(COMPACT_LAYOUT_QUERY);
 }
 
 /**
@@ -44,15 +58,9 @@ export function useCompactLayout(): boolean {
  * 判断口径见 [HANDSET_LANDSCAPE_QUERY]。
  */
 export function useHandsetLandscape(): boolean {
-  const [landscape, setLandscape] = useState(
-    () => window.matchMedia(HANDSET_LANDSCAPE_QUERY).matches,
-  );
-  useEffect(() => {
-    const query = window.matchMedia(HANDSET_LANDSCAPE_QUERY);
-    const onChange = (event: MediaQueryListEvent) => setLandscape(event.matches);
-    setLandscape(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return landscape;
+  return useMediaQuery(HANDSET_LANDSCAPE_QUERY);
+}
+
+export function useWideLayout(): boolean {
+  return useMediaQuery(WIDE_LAYOUT_QUERY);
 }

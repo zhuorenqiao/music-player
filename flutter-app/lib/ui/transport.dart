@@ -6,11 +6,13 @@
 //   ┌───────────────────────────────────────────────┐
 //   │ 00:12 ├──────●───────────────────┤ 03:46      │  ← 进度行（永远在上面）
 //   │ 模式  上一首  播放  下一首      [音量 滑轨]    │  ≥900：四个 40 钮 + gap12 + 音量
+//   │ 模式    上一首 播放 下一首     [音量 滑轨]     │  ≥1100：三键居中（与皮肤无关）
 //   │ 模式  上一首  播放  下一首  列表               │  <900：五个 40 钮 space-between
 //   └───────────────────────────────────────────────┘
 //
-// 两档断点（`.controls` 的 grid / flex、`.volume` 的 display:none、
-// `.controls__queue` 的 display:inline-flex 全在 `@media (900px)` 两侧）：
+// 三档断点（`.controls` 的 grid / flex、`.volume` 的 display:none、
+// `.controls__queue` 的 display:inline-flex 全在 `@media (900px)` 两侧，
+// 宽屏居中是 app.css 里单独一条 `@media (1100px)`）：
 //   - **窄屏**：音量整块隐藏（手机交给实体键），列表入口挤到最右侧，点开的是
 //     与侧栏同一个面板的底部弹层；
 //   - **桌面**：右栏常驻列表，控制条不再重复给列表入口；音量块 `min(200px,100%)`
@@ -20,6 +22,7 @@
 // ValueNotifier，**不 watch PlayerState**，也绝不订阅 buffered ——
 // 缓冲事件每秒好几次，跟着重建就等于原版记录过的「一秒四次整树重绘」。
 // 音量 / 模式 / 播放态这些语义变化都在 `view` 里，进度只在 `position` 里。
+// 控制行也不再读 [ThemeState]：宽屏「三键居中」2026-12-08 起不再按皮肤分叉。
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -27,6 +30,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/breakpoints.dart';
+import '../core/device_profile.dart';
 import '../playback/audio_player.dart' show kDefaultVolume;
 import '../playback/play_mode.dart';
 import '../playback/transport_controller.dart';
@@ -41,6 +45,7 @@ import 'player_card.dart';
 import 'progress_slider.dart';
 import 'tool_buttons.dart';
 import 'tool_panel.dart' show ToolPanelSide;
+import 'tv_focus.dart';
 import 'volume_slider.dart';
 import 'wave_style_picker.dart';
 
@@ -214,10 +219,14 @@ class TransportBar extends StatelessWidget {
           onVolume: (value) => unawaited(player.setVolume(value)),
           onMute: () => unawaited(player.toggleMute()),
           onQueue: () => showLibrarySheet(context),
-          // 桌面档：歌词页占掉右栏时才补列表入口（React 同款规则）。
-          // 大屏（≥1280）歌词页左列已常驻列表，这颗入口就多余了
-          // （`body.is-lyrics-page .controls__queue { display: none }`，app.css:5035-5037）。
-          showQueue: inLyricsPage && !isWide(MediaQuery.sizeOf(context).width),
+          // 桌面档这一颗「播放列表」入口的规则（与 React 同一套，2026-12-10 起
+          // 全屏**不再**补回这里 —— 全屏就是要「只看播放页」；列表的回程交给
+          // 卡左缘那枚竖排拉手，鼠标停在左侧时就近就能点，不必回顶栏找
+          // 「退出全屏」）：
+          //   · 900~1279：左列跟着歌词页让位，**歌词页**才补入口；
+          //   · 大屏（≥1280）：左列常驻列表（简约 / 歌词两页都在），入口恒不显示。
+          // 窄屏那一套不看这个字段（底部按钮行恒有「播放列表」）。
+          showQueue: !isWide(MediaQuery.sizeOf(context).width) && inLyricsPage,
         ),
       ),
     );
@@ -561,6 +570,64 @@ class _ControlsRow extends StatelessWidget {
     );
 
     if (desktop) {
+      // 音量块：React 的 `.volume` 是 `flex: 1 1 auto`（grid-column 1/-1），
+      // 滑杆 `flex: 1 1 auto` 吃掉剩余宽度、按钮 `flex: 0 0 auto` 钉死
+      // 40px 不被压扁；`.volume__input` 上限 200px（app.css:1307-1331）。
+      final volumeBlock = ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: kVolumeMaxWidth),
+        child: VolumeSlider(
+          value: volume,
+          muted: muted,
+          onChanged: onVolume ?? (_) {},
+          onToggleMute: onMute ?? () {},
+        ),
+      );
+      // 列表入口：桌面平时右栏常驻列表，不重复给；歌词页占掉右栏时才出现
+      // （React `body.is-lyrics-page .controls__queue`，app.css:4377-4379）。
+      final queueButton = _TransportButton(
+        id: 'btn-queue',
+        label: '播放列表',
+        icon: Icons.queue_music,
+        onTap: onQueue,
+      );
+      // 宽屏（≥1100，与皮肤无关）：控制行从「四个 auto 列挤在左侧」
+      // 改成「左右等宽留白 + 中间三键」（app.css 的 `@media (min-width: 1100px)`）。
+      // 两侧留白等宽 → 上一首 / 播放 / 下一首 这一组正好落在播放卡中线上
+      // （上一首与下一首同宽，播放键圆心压在中线那一列），模式键贴左、音量贴右，
+      // 按钮尺寸与 12px 间距都不动。
+      // 2026-12-08 起不再按皮肤分叉：此前只有中国风居中，经典皮肤宽屏靠左排。
+      if (isControlCenter(MediaQuery.sizeOf(context).width)) {
+        return Row(
+          children: [
+            // 左留白里只放模式键，贴行左端（`justify-self: start`）
+            Expanded(
+              child: Align(alignment: Alignment.centerLeft, child: mode),
+            ),
+            const SizedBox(width: _controlsGap),
+            previous,
+            const SizedBox(width: _controlsGap),
+            play,
+            const SizedBox(width: _controlsGap),
+            next,
+            const SizedBox(width: _controlsGap),
+            // 右留白与左留白等宽（两边都是 flex:1）。音量块与列表入口都排进
+            // 这条留白、一起贴右端 —— 入口不另占宽度，三键才留在卡中线上
+            // （React 那边靠「与音量同一格、各自贴右」，见 app.css 1100 档）。
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Flexible(child: volumeBlock),
+                  if (showQueue) ...[
+                    const SizedBox(width: _controlsGap),
+                    queueButton,
+                  ],
+                ],
+              ),
+            ),
+          ],
+        );
+      }
       return Row(
         children: [
           mode,
@@ -571,35 +638,10 @@ class _ControlsRow extends StatelessWidget {
           const SizedBox(width: _controlsGap),
           next,
           const SizedBox(width: _controlsGap),
-          // 音量：React 的 `.volume` 是 `flex: 1 1 auto`（grid-column 1/-1），
-          // 滑杆 `flex: 1 1 auto` 吃掉剩余宽度、按钮 `flex: 0 0 auto` 钉死
-          // 40px 不被压扁；`.volume__input` 上限 200px（app.css:1307-1331）。
-          // 这里保持同一形状：滑杆撑开、音量钮固定在最左、整体靠右。
           Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: kVolumeMaxWidth),
-                child: VolumeSlider(
-                  value: volume,
-                  muted: muted,
-                  onChanged: onVolume ?? (_) {},
-                  onToggleMute: onMute ?? () {},
-                ),
-              ),
-            ),
+            child: Align(alignment: Alignment.centerRight, child: volumeBlock),
           ),
-          // 列表入口：桌面平时右栏常驻列表，不重复给；歌词页占掉右栏时才出现
-          // （React `body.is-lyrics-page .controls__queue`，app.css:4377-4379）。
-          if (showQueue) ...[
-            const SizedBox(width: _controlsGap),
-            _TransportButton(
-              id: 'btn-queue',
-              label: '播放列表',
-              icon: Icons.queue_music,
-              onTap: onQueue,
-            ),
-          ],
+          if (showQueue) ...[const SizedBox(width: _controlsGap), queueButton],
         ],
       );
     }
@@ -657,38 +699,75 @@ class _TransportButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: SizedBox(
-        key: Key(id),
-        width: kButtonSize,
-        height: kButtonSize,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: tokens.border),
-            color: tokens.cardB,
-          ),
-          child: InkWell(
-            onTap: onTap,
-            customBorder: const CircleBorder(),
-            overlayColor: WidgetStatePropertyAll<Color>(tokens.accentSoft),
-            child: Center(
-              child:
-                  child ??
-                  Icon(
-                    icon,
-                    // 播放键 18、其余 20（`.btn--play .icon` / `.icon`）
-                    size: id == 'btn-play' ? 18 : 20,
-                    color: tokens.text,
-                  ),
+    // 电视：播放键是首帧的默认焦点 —— 遥控器第一下方向键之前，画面里就得
+    // 有一样东西带着描边，否则用户不知道「确认」会作用在谁身上。
+    final tvAutofocus = DeviceProfile.isTv && id == 'btn-play';
+    return TvFocus(
+      debugLabel: 'tv-$id',
+      autofocus: tvAutofocus,
+      onActivate: onTap,
+      builder: (context, _, focused) {
+        final on = focused && DeviceProfile.isTv;
+        return Semantics(
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          onTap: onTap,
+          child: SizedBox(
+            key: Key(id),
+            width: kButtonSize,
+            height: kButtonSize,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                // 描边宽度不跟着焦点变：40px 的圆钮里 1px 的差值也会让图标
+                // 横移半像素。焦点改用「贴边实心环 + 外发光」两圈阴影表达。
+                border: Border.all(color: tokens.border),
+                // `.controls > .btn { background: var(--surface) }`（app.css:1523）。
+                // 2026-12-10 修：原先读的是 `--card-b`（播放卡渐变的下端色），
+                // 插画浅色下那是 30% 深蓝压白的 #A8B5C2，落在草绿上就是一块
+                // 灰绿钮，与 Web 的近白圆钮差 80 级；`--surface` 才是白 86%，
+                // 混出来的 (240,245,236) 与 Web 实测的 (240,246,236) 同值。
+                color: tokens.surface,
+                boxShadow: on
+                    ? <BoxShadow>[
+                        BoxShadow(
+                          color: tokens.accent,
+                          blurRadius: 0,
+                          spreadRadius: 2,
+                        ),
+                        BoxShadow(
+                          color: tokens.accent.withValues(alpha: 0.45),
+                          blurRadius: 16,
+                          spreadRadius: 2,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: InkWell(
+                // 电视上 InkWell 不再自己当焦点停靠点：外层 TvFocus 已经有一颗
+                // 节点，两层共用一颗会触发 Flutter 的「自己当自己的父节点」断言；
+                // OK 键由 TvFocus.onActivate 直接调同一个 onTap。
+                canRequestFocus: !DeviceProfile.isTv,
+                focusColor: Colors.transparent,
+                onTap: onTap,
+                customBorder: const CircleBorder(),
+                overlayColor: WidgetStatePropertyAll<Color>(tokens.accentSoft),
+                child: Center(
+                  child:
+                      child ??
+                      Icon(
+                        icon,
+                        // 播放键 18、其余 20（`.btn--play .icon` / `.icon`）
+                        size: id == 'btn-play' ? 18 : 20,
+                        color: tokens.text,
+                      ),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

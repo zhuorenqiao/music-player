@@ -30,6 +30,12 @@ enum ThemeModeSetting { system, light, dark }
 /// 主题色（theme.tsx:19）。
 enum ThemeColorSetting { mint, pink, blue }
 
+/// 皮肤（theme.tsx 的 SKIN_OPTIONS）：经典 / 中国风 / 插画。
+///
+/// 中国风与插画都不是「又一档配色」，而是各自一整层独立画框（山水 / 绘本场景），
+/// 因此与 [ThemeModeSetting] / [ThemeColorSetting] 并列，而不是折进颜色里。
+enum AppSkin { classic, sangmo, kids }
+
 /// 17 波形样式的 id 合法性由 wave_styles.dart 的注册表把关；本层只存字符串。
 class ThemeState extends ChangeNotifier {
   ThemeState._(this._prefs, {bool Function()? platformDark})
@@ -59,6 +65,7 @@ class ThemeState extends ChangeNotifier {
 
   ThemeModeSetting _mode = ThemeModeSetting.system;
   ThemeColorSetting _color = ThemeColorSetting.mint;
+  AppSkin _skin = AppSkin.classic;
   int _transparency = 0;
   int _frost = 0;
   String _waveStyleId = 'spectrum';
@@ -72,6 +79,18 @@ class ThemeState extends ChangeNotifier {
 
   /// `mint | pink | blue`。
   ThemeColorSetting get color => _color;
+
+  /// 皮肤：经典 / 中国风 / 插画（见 [AppSkin]）。
+  AppSkin get skin => _skin;
+
+  /// 中国风开关：界面里一长串 `skin == AppSkin.sangmo` 读它更清楚。
+  bool get isSangmo => _skin == AppSkin.sangmo;
+
+  /// 插画开关（React `data-skin="kids"`）。
+  bool get isKids => _skin == AppSkin.kids;
+
+  /// 经典皮肤：主题色只在它下面生效。
+  bool get isClassic => _skin == AppSkin.classic;
 
   /// 0~100，越大越透（glass.tsx:22）。
   int get transparency => _transparency;
@@ -115,6 +134,11 @@ class ThemeState extends ChangeNotifier {
   double get glassLevel => 1 - _transparency / 100;
 
   /// 磨砂强度（app.css --frost-level）：0 = 普通卡面，1 = 全磨砂。
+  ///
+  /// 与中国风（sangmo）同一套算法：滑杆 0~100 线性，不做皮肤级压缩。
+  /// 插画皮肤的整页画由 KidsBackdrop 按 `sigma = frost * 5`（对译 CSS
+  /// `blur(frost * 10px)`）+ `brightness(1 + frost * 0.06)` 消费；卡片本身
+  /// 不挂 GlassFrostLayer 的 blur（见 PlayerCard / FusedCard 的 kids 分支）。
   double get frostLevel => _frost / 100;
 
   /// 测试 / 调试可见：legacy 键是否参与了本次迁移。
@@ -123,6 +147,13 @@ class ThemeState extends ChangeNotifier {
   Future<void> _reload() async {
     _mode = await _readMode();
     _color = await _readColor();
+    _skin = switch (await _prefs.readString(StorageKeys.themeSkin)) {
+      // 显示名从「桑墨」改成「中国风」、从「儿童」改成「插画」，id 不能动：
+      // 老用户存下来的皮肤设置要能继续命中。
+      'sangmo' => AppSkin.sangmo,
+      'kids' => AppSkin.kids,
+      _ => AppSkin.classic,
+    };
     _transparency = _clamp(
       await _readNumber(StorageKeys.cardTransparency, fallback: 0),
     );
@@ -231,6 +262,13 @@ class ThemeState extends ChangeNotifier {
     if (_color == next) return;
     _color = next;
     unawaited(_prefs.writeString(StorageKeys.themeColor, next.name));
+    notifyListeners();
+  }
+
+  void setSkin(AppSkin next) {
+    if (_skin == next) return;
+    _skin = next;
+    unawaited(_prefs.writeString(StorageKeys.themeSkin, next.name));
     notifyListeners();
   }
 

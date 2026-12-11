@@ -39,7 +39,11 @@ import '../state/bilingual_state.dart';
 import '../state/cover_state.dart';
 import '../state/lightbox_controller.dart';
 import '../state/lyrics_page_controller.dart';
-import '../theme/theme_state.dart';
+import '../theme/theme_lookup.dart';
+import '../theme/kids_clear_scope.dart';
+// 插画浅色「卡面够透」时，画上文字共用的一套墨白（对译 skin-kids.css 第 6 节）。
+// 仍是集中定义的常量，本文件不出现颜色字面量（约束 3）。
+import '../theme/kids_ink.dart';
 import 'glass_frost.dart';
 import 'tonearm.dart';
 import '../state/lyrics_state.dart';
@@ -139,7 +143,7 @@ class Stage extends StatelessWidget {
       onOpenLyrics: page?.open,
       // M3 T7：卡面透明度（ThemeState 可空 watch——同上四个 provider 的容错
       // 模式；没有注册时 null → preview 按主题原样画）。
-      glassLevel: context.watch<ThemeState?>()?.glassLevel,
+      glassLevel: watchThemeState(context)?.glassLevel,
       // M3 T13：播放态（黑胶旋转 / 唱臂 / 光晕呼吸由 StagePreview 内消化）。
       playing: playing,
       // 换曲目时碟面旋转归零：曲目 id 就是「这是哪张唱片」的身份。
@@ -219,6 +223,7 @@ class _StageLyrics extends StatelessWidget {
     // 不自己包 Expanded：外层 [StagePreview.info] 已经用 Expanded 把整块
     // 歌词区撑满，这里只需在内部把「状态行以外的高度」交给歌词列表。
     final inPlayerCard = PlayerCardScope.maybeOf(context) != null;
+    final desktop = isDesktop(MediaQuery.sizeOf(context).width);
     final statusLine = showStatus
         ? LyricsStatusLine(
             status: status,
@@ -230,7 +235,7 @@ class _StageLyrics extends StatelessWidget {
         : null;
     const lyricsBox = LyricsView(variant: LyricsVariant.compact);
     final Widget lyricsArea;
-    if (inPlayerCard) {
+    if (inPlayerCard && !desktop) {
       lyricsArea = const Expanded(child: lyricsBox);
     } else {
       final viewport = MediaQuery.sizeOf(context).height;
@@ -238,7 +243,9 @@ class _StageLyrics extends StatelessWidget {
       lyricsArea = SizedBox(height: wanted, child: lyricsBox);
     }
     return Column(
-      mainAxisSize: inPlayerCard ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisSize: inPlayerCard && !desktop
+          ? MainAxisSize.max
+          : MainAxisSize.min,
       children: [?statusLine, lyricsArea],
     );
   }
@@ -332,10 +339,18 @@ class StagePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final skinState = watchThemeState(context);
+    final sangmo = skinState?.isSangmo ?? false;
+    final kids = skinState?.isKids ?? false;
+    final kidsClear = KidsClearScope.of(context);
     final viewport = MediaQuery.sizeOf(context);
-    final coverSize = kCoverSize(
-      viewport.width,
-      viewportHeight: viewport.height,
+    // `.stage__cover-wrap` 的直径：桌面按 `--cover-size` 四档，手机按 `--disc-size`
+    // （`clamp(176px, 28vh, 212px)`，见 [kStageDiscSize] 与 app.css 的手机档）。
+    // 从前手机用「coverSize × 1.2」= 180，比 React 桑墨的 176 还大 4px；
+    // 2026-12-03 起两端统一到 176→212 这一档随高度长的口径。
+    final discSize = math.min(
+      kStageDiscSize(viewport.width, viewport.height),
+      math.max(0.0, viewport.width - 28 - 40),
     );
     // 在 [PlayerCard] 内部时：外层已经画好卡面、边框、圆角、玻璃底与阴影，
     // 这里必须把自己的 chrome 剥掉（app.css:510-518 的
@@ -366,10 +381,15 @@ class StagePreview extends StatelessWidget {
         onTap: context.read<LightboxController?>()?.open,
         child: Stack(
           alignment: Alignment.center,
+          // 桑墨唱臂的支点/笔帽落在盘缘之外，默认 Clip.hardEdge 会切掉半圈。
+          clipBehavior: Clip.none,
           children: [
             CoverDisc(
               coverPath: coverPath,
-              size: coverSize,
+              size: discSize,
+              sangmo: sangmo,
+              sangmoDark: tokens.brightness == Brightness.dark,
+              kids: kids,
               // M3 T13：播放中旋转（暂停冻角）；空态不转。
               spinning: playing && title != kIdleStageTitle,
               // 换曲目时旋转相位置回 0°（换一张唱片从头转）。
@@ -384,13 +404,18 @@ class StagePreview extends StatelessWidget {
             // 唱臂（M3 T13）：覆盖在碟面之上（原版 .stage__tonearm
             // position:absolute inset:0，:836-843），pointer-events none。
             // 空态也画 —— React 的 VinylPlatter 无条件带唱臂（App.tsx:525-566），
-            // 没在播时摆到 -45° 的暂停位；从前这里按空态整根藏掉，于是空态碟面
+            // 没在播时摆到暂停位（经典 -45° / 桑墨 -35°）；从前这里按空态整根藏掉，于是空态碟面
             // 比 React 少一截（见 docs 的对照图）。
             IgnorePointer(
               child: SizedBox(
-                width: coverSize,
-                height: coverSize,
-                child: Tonearm(spinning: playing, size: coverSize),
+                width: discSize,
+                height: discSize,
+                child: Tonearm(
+                  spinning: playing,
+                  size: discSize,
+                  ink: sangmo,
+                  brush: kids,
+                ),
               ),
             ),
           ],
@@ -421,12 +446,14 @@ class StagePreview extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              // 暗色主题歌手名跟歌名一起纯白；浅色保持原来的次级灰。
+              // 暗色主题 / 插画够透时的白字：浅色实卡仍保持原来的次级灰。
+              // 歌手 / 专辑不再各降一档不透明度：画上这一档同色，只靠字号分主次。
               style: TextStyle(
                 fontSize: 13.5,
-                color: tokens.brightness == Brightness.dark
-                    ? Colors.white
+                color: tokens.brightness == Brightness.dark || kidsClear
+                    ? KidsInk.text
                     : tokens.textDim,
+                shadows: kidsClear ? KidsInk.shadowSoft : null,
               ),
             ),
             if (album.isNotEmpty) ...[
@@ -439,9 +466,10 @@ class StagePreview extends StatelessWidget {
                 // 暗色主题专辑名也跟歌手 / 歌名一起纯白；浅色保持原来的次级灰。
                 style: TextStyle(
                   fontSize: 11.5,
-                  color: tokens.brightness == Brightness.dark
-                      ? Colors.white
+                  color: tokens.brightness == Brightness.dark || kidsClear
+                      ? KidsInk.text
                       : tokens.textFaint,
+                  shadows: kidsClear ? KidsInk.shadowSoft : null,
                 ),
               ),
             ],
@@ -453,7 +481,7 @@ class StagePreview extends StatelessWidget {
             // `.stage__lyrics { flex: 1 1 0 }`，app.css:3977-3980）。
             // 桌面档再套一道宽度上限（`.stage__lyrics { max-width }`，见
             // [stageLyricsMaxWidth]）：原版那一列居中、不随卡片一起摊宽。
-            inPlayerCard
+            inPlayerCard && !desktop
                 ? Expanded(
                     child: _capLyricsWidth(
                       context,
@@ -476,17 +504,27 @@ class StagePreview extends StatelessWidget {
     // 与 Web 的 `.stage` 整块 `onStageClick`（App.tsx）同一套语义。
     final content = Column(
       mainAxisSize: inPlayerCard ? MainAxisSize.max : MainAxisSize.min,
+      // 桌面 `.stage { justify-content: center }`（app.css:5306-5310）：唱机 +
+      // 歌名 + 歌词整块在卡内垂直居中。窄屏则由歌词区 `flex:1` 吃掉剩余高度
+      // （app.css:4935-4937），所以只有桌面才用 center。
+      mainAxisAlignment: inPlayerCard && desktop
+          ? MainAxisAlignment.center
+          : MainAxisAlignment.start,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // `.stage__cover-wrap { margin-top }`（app.css:791 段）：唱机整体下移
-        // 40px，留白加在封面之上，歌名 / 歌词跟着一起走，不会压到盘面。
-        // 只在合成卡里生效 —— 独立预览（StagePreview 自带 chrome）不跟着走。
+        // `.stage__cover-wrap { margin-top }`（app.css:884-895）：桌面 CSS 写
+        // 80px 是因为 stage 内容整体居中、上下留白均分；Flutter 的 stage 卡高度
+        // 与歌词槽的实测高度不同，直接照抄 80 会把唱片压到 React 下方约 70px。
+        // 以实机对照为准取 40，桌面 / 手机同档。
         if (inPlayerCard) const SizedBox(height: 40),
         Center(child: cover),
         // `.stage { gap: 16px }`（:757），窄屏 @media 收到 14（:3944）。
-        SizedBox(height: inPlayerCard ? (desktop ? 16 : 14) : 16),
-        // 在合成卡里，info（含铺满的歌词）吃掉封面以外的全部高度。
-        inPlayerCard ? Expanded(child: info) : info,
+        // 插画桌面：React 盘面下沿 438 → 歌名 464，实测 27px；Flutter 盘面
+        // 下沿到歌名当前是 34px，这里取 20 把多出的 7px 收掉（见外层 +18 补偿）。
+        SizedBox(height: inPlayerCard ? (desktop ? (kids ? 20 : 16) : 14) : 16),
+        // 窄屏里 info（含铺满的歌词）吃掉封面以外的全部高度；桌面歌词是定高，
+        // 不能再用 Expanded，否则整列会被顶到卡片上沿、丢掉 React 的居中。
+        inPlayerCard && !desktop ? Expanded(child: info) : info,
       ],
     );
 
@@ -510,23 +548,28 @@ class StagePreview extends StatelessWidget {
     // padding（`.stage` 窄屏 `clamp(20,4vh,36) 14 16`，app.css:3945）。
     // 时间行也省掉 —— React 的 Stage 没有它，时间在 transport 进度条两端。
     if (inPlayerCard) {
-      return tapZone(
-        Padding(
-          // 桌面：`.stage { padding: 26px 24px }`（≥900，app.css:4944-4949）；
-          // 窄屏：`padding: clamp(20px, 4vh, 36px) 14px 16px`（app.css:4631-4634）。
-          // 从前这里写死 14/20/14/0，桌面左右只剩 14、窄屏底边也少了 16 ——
-          // 卡片一大，左右留白和「歌词到控制区」的那截距离都不对。
-          padding: desktop
-              ? const EdgeInsets.fromLTRB(24, 26, 24, 26)
-              : EdgeInsets.fromLTRB(
-                  14,
-                  (viewport.height * 0.04).clamp(20.0, 36.0),
-                  14,
-                  16,
-                ),
-          child: content,
-        ),
+      final padded = Padding(
+        // 桌面：`.stage { padding: 26px 24px }`（≥900，app.css:4944-4949）；
+        // 窄屏：`padding: clamp(20px, 4vh, 36px) 14px 16px`（app.css:4631-4634）。
+        // 从前这里写死 14/20/14/0，桌面左右只剩 14、窄屏底边也少了 16 ——
+        // 卡片一大，左右留白和「歌词到控制区」的那截距离都不对。
+        padding: desktop
+            ? const EdgeInsets.fromLTRB(24, 26, 24, 26)
+            : EdgeInsets.fromLTRB(
+                14,
+                (viewport.height * 0.04).clamp(20.0, 36.0),
+                14,
+                16,
+              ),
+        child: content,
       );
+      // 插画桌面：React 1440×900 盘面 top=169.125、歌名 top≈464。Flutter 当前
+      // 居中后盘面 top=151、歌名 453；整块下移 18px，配合上面 20px 间距即对齐。
+      // 窄屏由歌词 flex 吃高度，不做补偿。
+      final aligned = kids && desktop
+          ? Transform.translate(offset: const Offset(0, 18), child: padded)
+          : padded;
+      return tapZone(aligned);
     }
 
     // M3 T7：卡面 alpha 按 glassLevel 缩放（--glass-level；1 = 主题原样，
@@ -575,7 +618,10 @@ class StagePreview extends StatelessWidget {
 
     // M3 T7：磨砂层包住整卡（frost==0 时 GlassFrostLayer 原样返回）。
     // frostLevel 从 Stage 的 ThemeState 读取（可空容错），经参数注入。
-    final frost = context.watch<ThemeState?>()?.frostLevel ?? 0.0;
+    final themeState = watchThemeState(context);
+    final frost = themeState == null || themeState.isSangmo || themeState.isKids
+        ? 0.0
+        : themeState.frostLevel;
     return tapZone(
       GlassFrostLayer(
         coverPath: coverPath,
@@ -621,6 +667,7 @@ class StagePreview extends StatelessWidget {
   Widget _titleRow(BuildContext context, AppTokens tokens) {
     final trailing = titleTrailing;
     final hasSlot = trailing != null || broken;
+    final clearCard = KidsClearScope.of(context);
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -639,10 +686,13 @@ class StagePreview extends StatelessWidget {
               fontSize: _titleFontSize(context),
               fontWeight: FontWeight.w700,
               letterSpacing: 0.2,
-              // 暗色主题歌名纯白；浅色沿用原来的深墨色。
-              color: tokens.brightness == Brightness.dark
-                  ? Colors.white
+              // 暗色主题 / 插画够透时歌名纯白；浅色实卡沿用原来的深墨色。
+              // 画上这一档走 [KidsInk]：一个白 + 一套「暗边 + 柔影」，
+              // 与歌词 / 歌手 / 专辑 / 时间码同一套（见 skin-kids.css 第 6 节）。
+              color: tokens.brightness == Brightness.dark || clearCard
+                  ? KidsInk.text
                   : tokens.text,
+              shadows: clearCard ? KidsInk.shadow : null,
             ),
           ),
         ),

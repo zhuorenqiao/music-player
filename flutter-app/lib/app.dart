@@ -12,6 +12,7 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:provider/provider.dart';
 
 import 'core/app_prefs.dart';
+import 'core/device_profile.dart';
 import 'core/shortcuts.dart';
 import 'cover/cover_disk_cache.dart';
 import 'cover/cover_source.dart';
@@ -39,15 +40,18 @@ import 'state/recent_state.dart';
 import 'state/sleep_timer_state.dart';
 import 'state/spectrum_state.dart';
 import 'state/toast_state.dart';
+import 'ui/sangmo_backdrop.dart';
 import 'lyrics/upstream.dart' show HttpJsonClient, HttpJsonClientImpl;
 import 'wave/spectrum.dart';
 import 'theme/app_theme.dart';
 import 'theme/app_tokens.dart';
 import 'theme/fallback_fonts.dart';
+import 'theme/kids_clear_scope.dart';
 import 'theme/theme_state.dart';
 import 'ui/autoplay_gate.dart';
 import 'ui/android_landscape_system_ui.dart';
 import 'ui/home_page.dart';
+import 'ui/kids_backdrop.dart';
 import 'ui/splash_gate.dart';
 import 'ui/toasts.dart';
 import 'ui/window_title_bar.dart';
@@ -437,18 +441,32 @@ class _LightMusicAppState extends State<LightMusicApp>
         Provider<AppPrefs>.value(value: bootstrap.prefs),
       ],
       child: Consumer<ThemeState>(
-        builder: (context, themeState, _) => MaterialApp(
+        builder: (context, themeState, _) {
+          // token 表在 builder 里取一次：`theme:` 与根底色（`color:` / 全屏
+          // ColoredBox）必须同一份，换肤 / 切明暗时一起重算。
+          final tokens = themeState.isSangmo
+              ? AppTokens.resolveSangmo(themeState.resolvedMode)
+              : themeState.isKids
+              ? AppTokens.resolveKids(themeState.resolvedMode)
+              : AppTokens.resolve(
+                  themeState.resolvedMode,
+                  themeState.color.name,
+                );
+          return MaterialApp(
           title: '流光音乐',
           debugShowCheckedModeBanner: false,
+          // 应用底色跟主题走（默认是白）：视口边缘一旦有一像素没被页面画到
+          // （iOS WebView 的滚动缝、分数 DPR 取整、内嵌容器的 1px 内缩），
+          // 露出来的就是这张底色 —— 不能再是白的。
+          color: tokens.bg,
           // M3 T5：主题随 ThemeState 切换（main() 先 await 读完 prefs 再
           // runApp —— 等价 React useLayoutEffect 的「首帧前挂属性」，
           // 浅色用户不会先闪一帧深色）。system 模式按平台亮度解析。
           // Consumer 包住：watch 发生在 MultiProvider 之下，浅色首帧就位。
           theme: buildTheme(
-            tokens: AppTokens.resolve(
-              themeState.resolvedMode,
-              themeState.color.name,
-            ),
+            // 中国风 / 插画都是独立皮肤：配色不跟主题色走，只有日 / 夜两档
+            // （中国风朱砂固定、插画天空蓝 / 月光黄固定）。
+            tokens: tokens,
           ),
           // 提示条压在路由之上：任何页面 / 弹层看到的都是同一条，且不随页面重建
           // 丢失计时。`home` 只放骨架页，提示条不该由它自己挂。
@@ -458,25 +476,56 @@ class _LightMusicAppState extends State<LightMusicApp>
           // 指针走这里的 `Listener`（路由与提示条都在它下面），按键走
           // `HardwareKeyboard` 的全局回调 —— 位置等价，顺序细节见
           // `lib/ui/autoplay_gate.dart` 文件头。
-          builder: (context, child) => WindowFrame(
-            // Windows 桌面在这一层套上自绘标题栏（最小化 / 最大化 / 关闭画在
-            // 卡片里，见 `ui/window_title_bar.dart`）；其它平台原样返回 child。
-            // 位置放在路由之上：换页、弹层、提示条都在同一个标题栏下面。
-            child: AnnotatedRegion<SystemUiOverlayStyle>(
-              // 沉浸式系统栏：透明底 + 随明暗取反的图标（见
-              // [systemOverlayStyleFor]）。用 AnnotatedRegion 而不是
-              // `SystemChrome.setSystemUIOverlayStyle`：换肤 / 切明暗时它随重建自动
-              // 重算，不用再手动往平台通道上补一次。
-              value: systemOverlayStyleFor(
-                themeState.resolvedMode == 'light'
-                    ? Brightness.light
-                    : Brightness.dark,
+          builder: (context, child) {
+            final frame = WindowFrame(
+              // Windows 桌面在这一层套上自绘标题栏（最小化 / 最大化 / 关闭画在
+              // 卡片里，见 `ui/window_title_bar.dart`）；其它平台原样返回 child。
+              // 位置放在路由之上：换页、弹层、提示条都在同一个标题栏下面。
+              child: AnnotatedRegion<SystemUiOverlayStyle>(
+                // 沉浸式系统栏：透明底 + 随明暗取反的图标（见
+                // [systemOverlayStyleFor]）。用 AnnotatedRegion 而不是
+                // `SystemChrome.setSystemUIOverlayStyle`：换肤 / 切明暗时它随重建自动
+                // 重算，不用再手动往平台通道上补一次。
+                value: systemOverlayStyleFor(
+                  themeState.resolvedMode == 'light'
+                      ? Brightness.light
+                      : Brightness.dark,
+                ),
+                child: AutoplayGestureGate(
+                  // 中国风 / 插画的画框压在路由**下面**：首页 / 电台 / 休眠 / 歌词页
+                  // 共用同一张画，切页时画不动（React 是 body::before，同一个位置）。
+                  // 插画浅色的「白字」开关也放在这一层 —— 所有路由都继承。判定
+                  // 只看皮肤 + 明暗，不看透明度：滑杆滑到 0 还是 100 都是同一套
+                  // 墨白（原来 >= 80 才转白，79 就退回深墨，颜色忽白忽黑）。
+                  child: KidsClearScope(
+                    enabled:
+                        themeState.isKids && themeState.resolvedMode == 'light',
+                    child: Stack(
+                      children: [
+                        if (themeState.isSangmo) const SangmoBackdrop(),
+                        if (themeState.isKids) const KidsBackdrop(),
+                        ?child,
+                        const ToastsHost(),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-              child: AutoplayGestureGate(
-                child: Stack(children: [?child, const ToastsHost()]),
-              ),
-            ),
-          ),
+            );
+            // 根层先铺满一层主题底色，再把页面放上去：视口边缘哪怕有一像素
+            // 没被页面画到（iOS 的滚动缝、分数 DPR 取整、内嵌容器内缩 1px），
+            // 露出来的也是这张皮肤自己的底色，而不是引擎默认的白。
+            final root = ColoredBox(color: tokens.bg, child: frame);
+            // 电视 10-foot：整页字号放 20%（kTvTextScale）。放在 builder 里
+            // 而不是每个页面各调一处 —— 首页 / 歌词页 / 电台 / 休眠 / 抽屉
+            // 全都是这一个 MediaQuery 的后代，一次到位。
+            if (!DeviceProfile.isTv) return root;
+            return MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(kTvTextScale)),
+              child: root,
+            );
+          },
           // 桌面快捷键（T30）：包在 HomePage 外面、路由里面 —— 弹层与对话框自带
           // 焦点域，按键不会从它们背后漏到播放器上（与原版「弹层开着时只认 Esc」
           // 同一效果）。提示条宿主在 Stack 的另一支上，语义 liveRegion 不受影响。
@@ -522,7 +571,8 @@ class _LightMusicAppState extends State<LightMusicApp>
                   : const HomePage(),
             ),
           ),
-        ),
+          );
+        },
       ),
     );
   }

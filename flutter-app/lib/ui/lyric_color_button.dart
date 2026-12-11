@@ -21,6 +21,8 @@ import 'package:provider/provider.dart';
 
 import '../theme/app_tokens.dart';
 import '../theme/color_utils.dart';
+import '../theme/kids_clear_scope.dart';
+import '../theme/kids_ink.dart';
 import '../theme/lyric_fonts.dart';
 import '../theme/theme_state.dart';
 import 'tool_panel.dart';
@@ -29,17 +31,37 @@ import 'tool_panel.dart';
 ///（React 版面板由内容撑开，宽度恰好落在这一点上）。
 const double kLyricColorPanelWidth = 220;
 
-/// 色板顺序按色相排，默认那颗放最前面（LyricColorButton.tsx 的 `PRESETS` 逐字）。
-const List<({String name, String color})> kLyricColorPresets =
+/// 色相排的公共预设（默认那一颗之外），与 React `HUE_PRESETS` 逐字。
+const List<({String name, String color})> kLyricColorHuePresets =
     <({String name, String color})>[
-      (name: '薄荷（默认）', color: ''),
       (name: '青', color: '#7de3ff'),
       (name: '蓝', color: '#8aa9ff'),
       (name: '紫', color: '#b98cff'),
       (name: '玫红', color: '#ff8fc7'),
       (name: '橙', color: '#ffb066'),
       (name: '金', color: '#ffe066'),
-      (name: '白', color: '#f2f7fb'),
+    ];
+
+/// 色板按皮肤给色（React `presetsFor` 逐字）：
+///
+///   经典：薄荷（默认）+ 青蓝紫玫橙金 + 白
+///   中国风：墨色（夜间纸白）（默认）+ 青蓝紫玫橙金 + 朱砂
+///
+/// 中国风浅色纸面上纯白字根本立不住（对比度 ≈1.1），所以那边不摆「白」，
+/// 换成皮肤点睛的朱砂；纸白由夜间的默认那颗负责。这样每一颗色点都是
+/// 「点了就得到的颜色」，不会再出现“点薄荷却是墨色”。
+List<({String name, String color})> lyricColorPresets({
+  required bool sangmo,
+  required bool dark,
+}) => <({String name, String color})>[
+      (
+        name: sangmo ? (dark ? '纸白（默认）' : '墨色（默认）') : '薄荷（默认）',
+        color: '',
+      ),
+      ...kLyricColorHuePresets,
+      sangmo
+          ? (name: '朱砂', color: '#b0563a')
+          : (name: '白', color: '#f2f7fb'),
     ];
 
 /// 歌词外观的「T」按钮与面板。
@@ -132,6 +154,10 @@ class _LyricColorButtonState extends State<LyricColorButton> {
     final letter = lyricHighlightColor(
       picked: theme?.lyricColor ?? '',
       accentLight: tokens.accentLight,
+      // 画上这一档的默认高亮是白（同歌词当前行 / 色板第一颗）。
+      lyricDefault: KidsClearScope.of(context)
+          ? KidsInk.text
+          : tokens.lyricDefault,
       brightness: tokens.brightness,
     );
     return Semantics(
@@ -169,6 +195,11 @@ class _AppearancePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final state = context.watch<ThemeState>();
+    // 色板随皮肤走：中国风下第一颗「墨色（默认）」、最后一颗朱砂（React 同一套）
+    final presets = lyricColorPresets(
+      sangmo: state.isSangmo,
+      dark: state.resolvedMode == 'dark',
+    );
     return GestureDetector(
       onTap: () {},
       child: Container(
@@ -193,14 +224,13 @@ class _AppearancePanel extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                for (var i = 0; i < kLyricColorPresets.length; i++)
+                for (var i = 0; i < presets.length; i++)
                   _Swatch(
-                    preset: kLyricColorPresets[i],
-                    selected: state.lyricColor == kLyricColorPresets[i].color,
+                    preset: presets[i],
+                    selected: state.lyricColor == presets[i].color,
                     resolvedMode: state.resolvedMode,
                     // 选完颜色不自动收起（React 版同一句注释）。
-                    onTap: () =>
-                        state.setLyricColor(kLyricColorPresets[i].color),
+                    onTap: () => state.setLyricColor(presets[i].color),
                   ),
               ],
             ),
@@ -455,9 +485,13 @@ class _Swatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    // 白色主题下预览跟实际效果一致：浅色自动压暗到白底读得清（所见即所得）。
+    // 色点就是「点了之后歌词的真实颜色」：默认那颗读皮肤的 lyricDefault，
+    // 其余浅色主题下先压暗到白底读得清（所见即所得）。
+    // 插画浅色下默认高亮已改成白（React 在 `skin-kids.css` 第 6 节把
+    // `--lyric-hl-default` 改成了 #ffffff），这颗色点跟着一起变，
+    // 否则会出现「色点蓝、当前行却白」。
     final base = preset.color.isEmpty
-        ? tokens.accentLight
+        ? (KidsClearScope.of(context) ? KidsInk.text : tokens.lyricDefault)
         : parseHexColor(preset.color)!;
     final display = resolvedMode == 'light' && preset.color.isNotEmpty
         ? highlightOnLight(base)

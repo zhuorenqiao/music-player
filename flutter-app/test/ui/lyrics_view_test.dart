@@ -29,6 +29,8 @@ import 'package:light_music/state/lyrics_state.dart';
 import 'package:light_music/state/player_state.dart';
 import 'package:light_music/theme/app_theme.dart';
 import 'package:light_music/theme/app_tokens.dart';
+import 'package:light_music/theme/kids_clear_scope.dart';
+import 'package:light_music/theme/kids_ink.dart';
 import 'package:light_music/theme/theme_state.dart';
 import 'package:light_music/ui/lyrics_view.dart';
 import 'package:provider/provider.dart';
@@ -293,6 +295,52 @@ void main() {
         tester.widget<Text>(find.text('你好')).style!.fontWeight,
         FontWeight.w400,
       );
+    });
+
+    testWidgets('插画透卡当前行译文与原文同一套墨白（同色 / 黑边 / 字号差一档）', (tester) async {
+      final tokens = AppTokens.kidsLight;
+      // 画上这一档的默认高亮就是白（不是皮肤原来的深蓝）：`--lyric-hl-default`
+      // 在 React `skin-kids.css` 第 6 节被改成了 #ffffff。
+      await tester.pumpWidget(
+        wrapWithTokens(
+          KidsClearScope(
+            enabled: true,
+            child: SizedBox(
+              height: 300,
+              child: LyricsLinesView(
+                lines: cued([(0, 'Hello')]),
+                trans: const ['你好'],
+                variant: LyricsVariant.full,
+                activeIndex: 0,
+              ),
+            ),
+          ),
+          tokens,
+        ),
+      );
+      final main = tester.widget<Text>(find.text('Hello')).style!;
+      final trans = tester.widget<Text>(find.text('你好')).style!;
+      expect(main.color, KidsInk.text);
+      expect(trans.color, KidsInk.text);
+      expect(main.fontWeight, FontWeight.w700);
+      expect(trans.fontWeight, FontWeight.w600);
+      // 原文与译文都是同一组 9 道影；字是白的，所以描边是**黑边**（白边压
+      // 白字等于没边），译文只字号小一档。
+      expect(main.shadows, isNotNull);
+      expect(main.shadows, KidsInk.activeEdgeOnWhite);
+      expect(trans.shadows, main.shadows);
+      expect(trans.fontSize, lessThan(main.fontSize!));
+    });
+
+    test('当前行描边跟着字色走：白字黑边、彩字白边', () {
+      expect(KidsInk.activeEdgeFor(KidsInk.text), KidsInk.activeEdgeOnWhite);
+      expect(
+        KidsInk.activeEdgeFor(const Color(0xFF8F7BFF)),
+        KidsInk.activeEdge,
+      );
+      // 浅色主题里选过的色都会被压到与白底 4.5:1 以上，亮度远在阈值以下；
+      // 只有默认白落在这条线之上。
+      expect(KidsInk.activeEdgeFor(const Color(0xFF1F1F1F)), KidsInk.activeEdge);
     });
 
     testWidgets('行容器圆角 10（无底色时也不裁切内容）', (tester) async {

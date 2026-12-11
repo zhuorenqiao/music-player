@@ -23,6 +23,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
+import '../theme/kids_clear_scope.dart';
+import '../theme/kids_ink.dart';
 import 'lyrics_view.dart';
 
 /// 状态行最小高度（CSS `min-height: 18px`）。
@@ -77,6 +79,9 @@ class LyricsStatusLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    // 插画浅色「卡面够透」时状态行也坐在画上：跟歌名 / 歌词同一套墨白，
+    // 只退到 soft 一档（对译 skin-kids.css 第 6 节的 `.stage__lyrics-status`）。
+    final kidsClear = KidsClearScope.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: _kBottomMargin),
       child: ConstrainedBox(
@@ -117,9 +122,15 @@ class LyricsStatusLine extends StatelessWidget {
                         height: _kLineHeight,
                         color: failed
                             ? tokens.dangerInk
+                            : kidsClear
+                            ? KidsInk.soft
                             : tokens.brightness == Brightness.dark
                             ? kDarkIdleLyricColor
                             : tokens.textFaint,
+                        // 失败态不带影：红字在画上已经够醒目，加暗边反而脏。
+                        shadows: kidsClear && !failed
+                            ? KidsInk.shadowSoft
+                            : null,
                       ),
                     ),
                   ),

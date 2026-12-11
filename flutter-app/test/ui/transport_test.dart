@@ -47,11 +47,16 @@ const List<Key> kButtonKeys = <Key>[
 ];
 
 /// 按逻辑像素设视口，把控制条贴在页面底部。
+///
+/// [skin] 缺省经典皮肤。宽屏（≥1100）控制行「三键居中」2026-12-08 起与皮肤
+/// 无关，这个参数仍然显式给 —— 进度滑杆读的是同一颗 ThemeState（中国风换船形
+/// 滑块），用例要能一眼看出自己跑在哪套皮肤上。
 Future<void> pump(
   WidgetTester tester,
   Widget child, {
   double width = 1200,
   double height = 320,
+  AppSkin skin = AppSkin.classic,
   List<SingleChildWidget> providers = const <SingleChildWidget>[],
 }) async {
   addTearDown(tester.view.reset);
@@ -68,9 +73,20 @@ Future<void> pump(
       ),
     ),
   );
-  await tester.pumpWidget(
-    providers.isEmpty ? app : MultiProvider(providers: providers, child: app),
+  // 进度滑杆要读 ThemeState（中国风换船形滑块），用例没自带就补一颗缺省的，
+  // 免得「找不到 Provider」把排版断言淹掉。
+  final hasTheme = providers.any(
+    (p) => p is ChangeNotifierProvider<ThemeState>,
   );
+  final all = <SingleChildWidget>[
+    if (!hasTheme) ...[
+      ChangeNotifierProvider<ThemeState>(
+        create: (_) => ThemeState.unloaded()..setSkin(skin),
+      ),
+    ],
+    ...providers,
+  ];
+  await tester.pumpWidget(MultiProvider(providers: all, child: app));
 }
 
 /// 点窄屏的列表按钮并把入场动画走完。
@@ -152,6 +168,81 @@ void main() {
     expect(find.byKey(const Key('volume-input')), findsOneWidget);
     // 桌面左栏常驻列表，列表入口不在控制条上重复出现
     expect(find.byKey(const Key('btn-queue')), findsNothing);
+  });
+
+  testWidgets('宽屏（≥1100）两套皮肤同一套排布：三键居中，模式贴左、音量贴右', (
+    tester,
+  ) async {
+    const width = 1440.0;
+
+    for (final skin in AppSkin.values) {
+      await pump(
+        tester,
+        TransportBar.preview(
+          playing: false,
+          modeLabel: '列表循环',
+          positionSeconds: 0,
+          totalSeconds: 100,
+        ),
+        width: width,
+        skin: skin,
+      );
+
+      final mode = tester.getRect(find.byKey(const Key('btn-mode')));
+      final prev = tester.getRect(find.byKey(const Key('btn-prev')));
+      final play = tester.getRect(find.byKey(const Key('btn-play')));
+      final next = tester.getRect(find.byKey(const Key('btn-next')));
+      final volume = tester.getRect(find.byKey(const Key('volume-slider')));
+
+      // 三键这一组的中心就是播放卡中线（预览里整条铺满 1440，左右内边距对称）
+      expect(
+        (prev.left + next.right) / 2,
+        closeTo(width / 2, 1),
+        reason: '${skin.name}：三键组居中',
+      );
+      expect(
+        play.center.dx,
+        closeTo(width / 2, 1),
+        reason: '${skin.name}：播放键在中线',
+      );
+      // 模式键贴左、音量块贴右（两侧留白等宽 → 都是 16px 内边距起排）
+      expect(mode.left, closeTo(16, 0.5), reason: '${skin.name}：模式键贴左');
+      expect(
+        volume.right,
+        closeTo(width - 16, 0.5),
+        reason: '${skin.name}：音量块贴右',
+      );
+      // 三键之间仍是 12px
+      expect(prev.right, closeTo(play.left - 12, 0.5));
+      expect(play.right, closeTo(next.left - 12, 0.5));
+      // 模式键与第一颗之间被留白拉开，绝不再是紧跟的 12px
+      expect(prev.left - mode.right, greaterThan(40));
+    }
+  });
+
+  testWidgets('1100 以下仍是四个按钮靠左（1000 档、两套皮肤都不变）', (tester) async {
+    for (final skin in AppSkin.values) {
+      await pump(
+        tester,
+        TransportBar.preview(
+          playing: false,
+          modeLabel: '列表循环',
+          positionSeconds: 0,
+          totalSeconds: 100,
+        ),
+        width: 1000,
+        skin: skin,
+      );
+
+      final mode = tester.getRect(find.byKey(const Key('btn-mode')));
+      final prev = tester.getRect(find.byKey(const Key('btn-prev')));
+      expect(mode.left, closeTo(16, 0.5), reason: '${skin.name}：模式键贴左');
+      expect(
+        prev.left,
+        closeTo(mode.right + 12, 0.5),
+        reason: '${skin.name}：还是紧跟 12px',
+      );
+    }
   });
 
   testWidgets('播放按钮语义在播放/暂停间切换，模式文案跟着 cycleMode 走', (tester) async {
@@ -306,6 +397,29 @@ void main() {
 
       expect(find.bySemanticsLabel('静音'), findsOneWidget);
       expect(find.bySemanticsLabel('音量'), findsOneWidget);
+
+      // 静音钮与播放 / 上一首 / 下一首同规格（React `.btn { background:
+      // var(--surface); color: var(--text) }`）：白底实心圆 + 正常墨色图标。
+      // 少了底色它在插画皮肤下只是一圈细描边，草绿会从按钮里透上来。
+      final muteBox = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byKey(const Key('volume-mute')),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      expect(
+        (muteBox.decoration as BoxDecoration).color,
+        AppTokens.dark.surface,
+      );
+      final muteIcon = tester.widget<Icon>(
+        find.descendant(
+          of: find.byKey(const Key('volume-mute')),
+          matching: find.byType(Icon),
+        ),
+      );
+      expect(muteIcon.color, AppTokens.dark.text);
       expect(
         tester.getSemantics(find.byKey(const Key('volume-input'))).value,
         '50%',
@@ -334,24 +448,29 @@ void main() {
     tester.view.physicalSize = const Size(420, 320);
 
     Future<void> pumpLoading(bool reduceMotion) => tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme().copyWith(
-          extensions: const [AppTokensData(tokens: AppTokens.dark)],
-        ),
-        home: MediaQuery(
-          data: MediaQueryData.fromView(tester.view)
-              .copyWith(disableAnimations: reduceMotion),
-          child: const Scaffold(
-            body: Align(
-              alignment: Alignment.bottomCenter,
-              child: SizedBox(
-                width: 420,
-                child: TransportBar.preview(
-                  playing: false,
-                  loading: true,
-                  modeLabel: '列表循环',
-                  positionSeconds: 0,
-                  totalSeconds: 100,
+      // 进度滑杆要读 ThemeState（中国风换船形滑块），这条用例自己拼树，
+      // 补一颗缺省的经典皮肤状态的，否则「找不到 Provider」会盖掉转圈断言。
+      ChangeNotifierProvider<ThemeState>(
+        create: (_) => ThemeState.unloaded(),
+        child: MaterialApp(
+          theme: buildTheme().copyWith(
+            extensions: const [AppTokensData(tokens: AppTokens.dark)],
+          ),
+          home: MediaQuery(
+            data: MediaQueryData.fromView(tester.view)
+                .copyWith(disableAnimations: reduceMotion),
+            child: const Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: SizedBox(
+                  width: 420,
+                  child: TransportBar.preview(
+                    playing: false,
+                    loading: true,
+                    modeLabel: '列表循环',
+                    positionSeconds: 0,
+                    totalSeconds: 100,
+                  ),
                 ),
               ),
             ),
@@ -421,12 +540,12 @@ void main() {
     expect(find.byType(Panel), findsOneWidget);
     expect(find.text('十年'), findsOneWidget);
     final sheet = tester.getRect(find.byType(Panel));
-    expect(sheet.height, lessThanOrEqualTo(700 * 0.72 + 1));
-    expect(sheet.height, greaterThan(300));
-    // 贴底：卡片底边就是视口底边，顶边留出遮罩缝隙
-    expect(sheet.bottom, closeTo(700, 1));
-    // 弹层里的面板带可见的收起按钮（侧栏里那颗没有）
+    // 外框回到上一版贴底抽屉：420×700 视口里高 min(78%, 640)=546，
+    // 宽满 420、下沿贴住视口 → (0,154) 420×546。
+    expect(sheet, const Rect.fromLTRB(0, 154, 420, 700));
+    // 弹层右上角恢复上一版的 ✕ 收起，不再用「隐藏播放列表」面板图标
     expect(find.byKey(const Key('panel-close')), findsOneWidget);
+    expect(find.byKey(const Key('panel-collapse')), findsNothing);
 
     // 出口一：点遮罩（弹层上方）关闭
     await tester.tapAt(const Offset(10, 10));
@@ -434,7 +553,7 @@ void main() {
     expect(find.byType(Panel), findsNothing);
     expect(tester.takeException(), isNull);
 
-    // 出口二：再开一次，点收起按钮关闭
+    // 出口二：再开一次，点右上角 ✕ 关闭
     await openQueue(tester);
     expect(find.byType(Panel), findsOneWidget);
     expect(tester.getRect(find.byType(Panel)).bottom, closeTo(700, 1));

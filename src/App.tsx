@@ -20,7 +20,7 @@ import { ToastProvider, useToast } from './state/toast';
 import { PlayerProvider, usePlayer, usePlaybackTime, useBufferedEnd } from './state/player';
 import { CoverProvider, coverForDisplay, useCover } from './state/covers';
 import { COVER_SIZES } from './lib/cover-sizes';
-import { useCompactLayout, useHandsetLandscape } from './lib/compact-layout';
+import { useCompactLayout, useHandsetLandscape, useWideLayout } from './lib/compact-layout';
 import { LyricsProvider, useLyrics, findActiveCue, type Cue } from './state/lyrics';
 import { isMediaRefreshRunning, refreshAllMedia } from './state/media-refresh';
 import { SleepTimerProvider } from './state/sleep-timer';
@@ -47,6 +47,7 @@ import { MiniSleep } from './components/MiniSleep';
 import { SleepProvider } from './state/sleep';
 import { PageSwap, usePageSwap, type PageId } from './state/page-swap';
 import { WaveStylePicker } from './components/WaveStylePicker';
+import { SangmoScene } from './components/SangmoScene';
 import { clearRecent as clearRecentStore, formatRelativeTime } from './lib/recent-store.js';
 import { isOnline } from './lib/lyrics-source.js';
 import { remove as removeLocalRecord } from './lib/local-store.js';
@@ -117,21 +118,26 @@ const VolumeIcon = ({ level }: { level: 'high' | 'low' | 'mute' }) => (
   </svg>
 );
 
-/** 简约模式入口：黑胶盘，点了回到带封面的播放页 */
-const DiscIcon = () => (
-  <svg viewBox="0 0 24 24" className="icon" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
-    <circle cx="12" cy="12" r="8.5" />
-    <circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none" />
+/**
+ * 全屏入口：四只向外展开的角托（24×24、1.8 描边、圆端）。
+ * 与 Flutter 端 `header.dart` 的 `_FullscreenIconPainter` 同一份几何。
+ */
+const FullscreenIcon = () => (
+  <svg viewBox="0 0 24 24" className="icon" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+    <path d="M4.5 9.5V4.5h5" />
+    <path d="M14.5 4.5h5v5" />
+    <path d="M19.5 14.5v5h-5" />
+    <path d="M9.5 19.5h-5v-5" />
   </svg>
 );
 
-/** 沉浸模式入口：歌词行 + 音符，点了进完整歌词页 */
-const LyricsIcon = () => (
-  <svg viewBox="0 0 24 24" className="icon" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3.5 7h7M3.5 11.5h7M3.5 16h4.5" />
-    <path d="M15 16.5V6.2l4.5-1.1v9.6" />
-    <circle cx="13" cy="16.8" r="2" />
-    <circle cx="17.5" cy="15.6" r="2" />
+/** 退出全屏：四只向内收拢的角托（FullscreenIcon 的镜像），点了把列表滑回来 */
+const ExitFullscreenIcon = () => (
+  <svg viewBox="0 0 24 24" className="icon" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+    <path d="M9.5 4.5v5H4.5" />
+    <path d="M14.5 4.5v5h5" />
+    <path d="M19.5 14.5h-5v5" />
+    <path d="M4.5 14.5h5v5" />
   </svg>
 );
 
@@ -173,6 +179,23 @@ const ClearIcon = () => (
   </svg>
 );
 
+/** 定位当前：十字准星 + 中心点，和参考稿统计行右侧那颗同形。 */
+const LocateCurrentIcon = () => (
+  <svg viewBox="0 0 24 24" className="icon" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+    <path d="M12 3v3.2M12 17.8V21M3 12h3.2M17.8 12H21" />
+    <circle cx="12" cy="12" r="4.4" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+/** 收起左栏：方框左侧一条竖线，与参考稿表头右上那颗同形。 */
+const PanelLeftIcon = () => (
+  <svg viewBox="0 0 24 24" className="icon" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2.6" />
+    <path d="M9.3 4.5v15" />
+  </svg>
+);
+
 // ---------------------------------------------------------------------------
 // 工具
 // ---------------------------------------------------------------------------
@@ -196,10 +219,13 @@ const formatTime = (seconds: number): string => {
 // 顶部栏
 // ---------------------------------------------------------------------------
 
-function Header({ immersive, onSwitchView, onOpenRadio, onOpenSleep, onAdd, onClear }: {
-  /** 当前是不是沉浸模式（完整歌词页） */
-  immersive: boolean;
-  onSwitchView: () => void;
+function Header({ fullscreen, showFullscreen, onToggleFullscreen, onOpenRadio, onOpenSleep, onAdd, onClear }: {
+  /** 当前是不是全屏（左侧播放列表已滑出） */
+  fullscreen: boolean;
+  /** 是否渲染全屏按钮：只有大屏（≥1280）且不是小横屏时为 true */
+  showFullscreen: boolean;
+  /** 全屏 / 退出全屏：切换左侧播放列表的滑出与滑回 */
+  onToggleFullscreen: () => void;
   /** 「电台」入口：切到电台页 */
   onOpenRadio: () => void;
   /** 「休眠」入口：切到休眠页（排在电台左边） */
@@ -209,8 +235,22 @@ function Header({ immersive, onSwitchView, onOpenRadio, onOpenSleep, onAdd, onCl
   /** 清空播放列表（内部还有一次确认） */
   onClear: () => void;
 }) {
+  /**
+   * 窄屏顶栏左边那块「歌名 / 艺人」。
+   *
+   * 只在小屏出现（≥900 时品牌与它都不显示）：桌面左列常驻播放列表，曲目信息在
+   * 唱片下面；手机上顶栏是一条 54px 的标题带，与预览稿一致。桌面档这一块
+   * `display: none`，不影响顶栏那排胶囊的位置。
+   */
+  const { current } = usePlayer();
+  const headerSub = [current?.artist, current?.album].filter(Boolean).join(' · ');
+
   return (
     <header className="app__header">
+      <div className="app__header-txt">
+        <b title={current?.title ?? IDLE_TITLE}>{current?.title ?? IDLE_TITLE}</b>
+        <span title={headerSub || IDLE_ARTIST}>{headerSub || IDLE_ARTIST}</span>
+      </div>
       <div className="brand">
         <span className="brand__logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
@@ -223,19 +263,27 @@ function Header({ immersive, onSwitchView, onOpenRadio, onOpenSleep, onAdd, onCl
         </span>
       </div>
       <div className="app__actions">
-        {/* 模式切换：沉浸（完整歌词）/ 简约（封面与黑胶盘），排在菜单左侧 */}
-        <button
-          className="btn app__mode"
-          type="button"
-          aria-label={immersive ? '切换到简约模式（封面页）' : '切换到沉浸模式（歌词页）'}
-          title={immersive ? '切换到简约模式（封面页）' : '切换到沉浸模式（歌词页）'}
-          onClick={onSwitchView}
-        >
-          {immersive ? <DiscIcon /> : <LyricsIcon />}
-          <span className="btn__text">{immersive ? '简约模式' : '沉浸模式'}</span>
-        </button>
-        {/* 助眠入口：排在「电台」**左侧**、模式切换右侧。它是第二条「另一个页面」
-            的入口，但顶栏**不靠底色区分身份**：这一排（模式切换 / 助眠 / 电台 /
+        {/* 全屏 / 退出全屏（2026-12-09）：原来这里是「沉浸模式」模式切换 ——
+            桌面点曲目区就能进歌词页、点正文留白 / Esc 就能退回来，那颗按钮是
+            重复的，按用户要求整颗拿掉，位置换成全屏。
+            点了把左侧播放列表从右往左整块滑出去、播放卡铺满整卡，退出时滑回
+            （动画在 app.css ≥1280 那一档的 `body.is-fullscreen` 一组里）。
+            只在**大屏**（≥1280）出现：900~1279 与窄屏没有这颗按钮。 */}
+        {showFullscreen && (
+          <button
+            className="btn app__fullscreen"
+            type="button"
+            aria-label={fullscreen ? '退出全屏（显示播放列表）' : '全屏（隐藏播放列表）'}
+            title={fullscreen ? '退出全屏（显示播放列表）' : '全屏（隐藏播放列表）'}
+            aria-pressed={fullscreen}
+            onClick={onToggleFullscreen}
+          >
+            {fullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+            <span className="btn__text">{fullscreen ? '退出全屏' : '全屏'}</span>
+          </button>
+        )}
+        {/* 助眠入口：排在「电台」**左侧**、全屏按钮右侧。它是第二条「另一个页面」
+            的入口，但顶栏**不靠底色区分身份**：这一排（全屏 / 助眠 / 电台 /
             更多）共用同一套素壳，换肤时整排一起翻。 */}
         <button
           className="btn app__sleep"
@@ -247,7 +295,7 @@ function Header({ immersive, onSwitchView, onOpenRadio, onOpenSleep, onAdd, onCl
           <MoonIcon />
           <span className="btn__text">助眠</span>
         </button>
-        {/* 电台入口：在「更多」**左侧**、模式切换右侧。与旁边几颗同宽同高同色的
+        {/* 电台入口：在「更多」**左侧**、全屏按钮右侧。与旁边几颗同宽同高同色的
             素壳胶囊 —— 从前它带 accent 描边 + 淡渐变底，在暗色顶栏里亮出一块，
             看着像「被选中」，用户反馈与其它按钮不统一。 */}
         <button
@@ -522,36 +570,48 @@ function VinylPlatter({ spinning, platterRef }: {
       </span>
       {/* 唱臂：播放时落到盘面，暂停时摆到右侧（由 .is-playing 驱动） */}
       <span className="stage__tonearm" aria-hidden="true">
-        <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+        <svg className="stage__tonearm-metal" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
           <defs>
-            {/* 金属臂杆：从支点到唱头方向的高光渐变 */}
+            {/* 金属臂杆：从支点到唱头方向的高光渐变。
+                经典皮肤用这根金属臂；桑墨会把它整体隐藏，换成下面那条细墨线 */}
             <linearGradient id="stageArmMetal" gradientUnits="userSpaceOnUse" x1="97" y1="3" x2="78.5" y2="29.5">
-              <stop offset="0%" stopColor="#e4e9ed" />
-              <stop offset="48%" stopColor="#97a2aa" />
-              <stop offset="100%" stopColor="#525b62" />
+              <stop offset="0%" stopColor="var(--tonearm-metal-1, #e4e9ed)" />
+              <stop offset="48%" stopColor="var(--tonearm-metal-2, #97a2aa)" />
+              <stop offset="100%" stopColor="var(--tonearm-metal-3, #525b62)" />
             </linearGradient>
             {/* 支点底座：深色同心金属盘 */}
             <radialGradient id="stageArmBase" cx="0.42" cy="0.38" r="0.62">
-              <stop offset="0%" stopColor="#39424a" />
-              <stop offset="62%" stopColor="#171c20" />
-              <stop offset="100%" stopColor="#0a0e11" />
+              <stop offset="0%" stopColor="var(--tonearm-base-1, #39424a)" />
+              <stop offset="62%" stopColor="var(--tonearm-base-2, #171c20)" />
+              <stop offset="100%" stopColor="var(--tonearm-base-3, #0a0e11)" />
             </radialGradient>
           </defs>
           {/* 支点底座 + 薄荷绿轴心 */}
-          <circle cx="97" cy="3" r="3.6" fill="url(#stageArmBase)" stroke="rgba(255,255,255,0.3)" strokeWidth="0.5" />
+          <circle cx="97" cy="3" r="3.6" fill="url(#stageArmBase)" stroke="var(--tonearm-ring, rgba(255,255,255,0.3))" strokeWidth="0.5" />
           <circle cx="97" cy="3" r="1.5" fill="none" stroke="url(#stageArmMetal)" strokeWidth="0.7" />
           <circle cx="97" cy="3" r="0.75" fill="var(--accent, #2ee6a8)" />
           {/* 臂杆：投影 → 深色轮廓 → 金属内芯 → 顶部高光 */}
-          <path d="M95.6 4.6 C 91 12, 85 21, 78.5 29.5" fill="none" stroke="rgba(0,0,0,0.55)" strokeWidth="3" strokeLinecap="round" transform="translate(0.7,0.9)" />
-          <path d="M95.6 4.6 C 91 12, 85 21, 78.5 29.5" fill="none" stroke="#0a0e11" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="M95.6 4.6 C 91 12, 85 21, 78.5 29.5" fill="none" stroke="var(--tonearm-shadow, rgba(0,0,0,0.55))" strokeWidth="3" strokeLinecap="round" transform="translate(0.7,0.9)" />
+          <path d="M95.6 4.6 C 91 12, 85 21, 78.5 29.5" fill="none" stroke="var(--tonearm-body, #0a0e11)" strokeWidth="2.5" strokeLinecap="round" />
           <path d="M95.6 4.6 C 91 12, 85 21, 78.5 29.5" fill="none" stroke="url(#stageArmMetal)" strokeWidth="1.7" strokeLinecap="round" />
-          <path d="M95.6 4.6 C 91 12, 85 21, 78.5 29.5" fill="none" stroke="rgba(255,255,255,0.5)" strokeWidth="0.5" strokeLinecap="round" transform="translate(0.15,-0.3)" />
+          <path d="M95.6 4.6 C 91 12, 85 21, 78.5 29.5" fill="none" stroke="var(--tonearm-hi, rgba(255,255,255,0.5))" strokeWidth="0.5" strokeLinecap="round" transform="translate(0.15,-0.3)" />
           {/* 唱头：深色壳体 + 薄荷绿识别线 */}
           <g transform="rotate(-45 78.5 29.5)">
-            <rect x="75" y="27.5" width="7" height="4" rx="2" fill="#12181c" stroke="rgba(255,255,255,0.26)" strokeWidth="0.4" />
+            <rect x="75" y="27.5" width="7" height="4" rx="2" fill="var(--tonearm-head, #12181c)" stroke="var(--tonearm-head-ring, rgba(255,255,255,0.26))" strokeWidth="0.4" />
             <rect x="76.4" y="28.9" width="4.2" height="1.1" rx="0.55" fill="var(--accent, #2ee6a8)" opacity="0.9" />
           </g>
         </svg>
+        {/* 插画皮肤：扁平墨色笔杆 + 毛笔尖。坐标与金属臂同一套（支点 97,3，
+            落针点 78.5,29.5），外层 .stage__tonearm 的旋转与过冲动画直接沿用 */}
+        <svg className="stage__tonearm-brush" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <circle cx="97" cy="3" r="2.3" fill="#26342c" opacity="0.92" />
+          <circle cx="96.55" cy="2.5" r="0.2" fill="#f6f0e2" opacity="0.8" />
+          {/* 一笔从支点按下去，收尖到落针点；不另加笔杆，免得小尺寸像别针 */}
+          <path d="M96.8 3.2 C 92.6 11.4, 86 22, 79.2 29.1 C 82.9 26.2, 87.6 20.4, 94.7 3 Z" fill="#26342c" opacity="0.94" />
+          <path d="M96.6 3.6 C 92.3 11.6, 86.2 21.8, 79.9 28.7" fill="none" stroke="rgba(255, 255, 255, 0.16)" strokeWidth="0.35" />
+        </svg>
+        {/* 桑墨：方案 A 原图唱臂抠成透明墨迹贴片，位置按盘径百分比对译；经典皮肤不显示 */}
+        <span className="stage__tonearm-ink" aria-hidden="true" />
       </span>
     </>
   );
@@ -765,14 +825,47 @@ function Stage({ onOpenLightbox, discRef }: { onOpenLightbox: (trigger?: HTMLEle
 }
 
 // ---------------------------------------------------------------------------
+// 全屏时左缘的「播放列表」拉手
+// ---------------------------------------------------------------------------
+
+/**
+ * 列表整块滑出卡外之后，左缘留下的那枚竖排书签。
+ *
+ * 原来收起后唯一的回程是顶栏那颗「退出全屏」—— 鼠标停在画面左侧时要横跨
+ * 整屏去点。这里把「左栏」自己的边缘做成入口：贴卡左缘、竖排写字，点一下
+ * 与顶栏是同一个开关（`toggleFullscreen`，带同一段 380ms 滑回动画）。
+ *
+ * 只在全屏时可见 / 可点：其余时候它缩在卡外、`visibility: hidden`，不占
+ * Tab 顺序 —— 列表滑回时不会压在列表上面。
+ */
+function QueueHandle({ onShow }: { onShow: () => void }) {
+  return (
+    <button
+      className="queue-handle"
+      type="button"
+      aria-label="显示播放列表"
+      title="显示播放列表"
+      onClick={onShow}
+    >
+      <span className="queue-handle__body">
+        <span className="queue-handle__icon" aria-hidden="true"><QueueIcon /></span>
+        <span className="queue-handle__label" aria-hidden="true">播放列表</span>
+      </span>
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // 右侧面板（播放列表 / 最近）
 // ---------------------------------------------------------------------------
 
-function Panel({ onClose, onNavigate }: {
+function Panel({ onClose, onNavigate, onCollapse }: {
   /** 传了就以「底部弹层里的一版」呈现：隐藏提示、右上角出关闭按钮 */
   onClose?: () => void;
   /** 选中曲目开始播放后调用（弹层据此收起） */
   onNavigate?: () => void;
+  /** 桌面左栏的「收起」：与顶栏全屏开关同一条路径，收起后仍能从顶栏叫回来 */
+  onCollapse?: () => void;
 } = {}) {
   const { current, tracks, currentIndex, playing, playAt, removeTrack, removeRecent, recent, syncRecent, failedIds, notice, hideNotice, resumeAutoplay, refresh, persist } = usePlayer();
   /** 播放列表卡跟着播放卡一起做磨砂：用当前曲目的封面当模糊底 */
@@ -872,16 +965,37 @@ function Panel({ onClose, onNavigate }: {
    */
   const visibleTracks: { track: Track; index: number }[] = [];
   tracks.forEach((track, index) => {
-    if (!keyword || track.title.toLowerCase().includes(keyword)) {
+    const haystack = `${track.title} ${track.artist} ${track.album}`.toLowerCase();
+    if (!keyword || haystack.includes(keyword)) {
       visibleTracks.push({ track, index });
     }
   });
   const visibleRecent = keyword
-    ? recent.filter((entry) => entry.title.toLowerCase().includes(keyword))
+    ? recent.filter((entry) => `${entry.title} ${entry.artist}`.toLowerCase().includes(keyword))
     : recent;
   // 两个列表各自滚动，滚动条都在滚动时才浮现
   const playlistScroll = useAutoHideScroll<HTMLUListElement>();
   const recentScroll = useAutoHideScroll<HTMLUListElement>();
+
+  /** 把当前曲目滚到列表可视区中间；返回是否真的找到了这一行。 */
+  const scrollToCurrentTrack = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const list = playlistScroll.ref.current;
+    const item = list?.querySelector<HTMLElement>('.track.is-active');
+    if (!list || !item) {
+      return false;
+    }
+    // 用相对位置算，别依赖 offsetTop 的定位祖先
+    const listRect = list.getBoundingClientRect();
+    const itemRect = item.getBoundingClientRect();
+    const offset = list.scrollTop + itemRect.top - listRect.top - (list.clientHeight - itemRect.height) / 2;
+    // 小屏弹层：行高 72、行间无间隙，把落点吸到整行边界上，
+    // 否则「当前行居中」会让列表顶部露出上一行的半截封面。侧栏仍是精确居中。
+    const top = list.closest('.sheet')
+      ? Math.round(offset / 72) * 72
+      : offset;
+    list.scrollTo({ top, behavior });
+    return true;
+  }, [playlistScroll.ref]);
 
   /**
    * 打开播放列表时把正在播放的那首滚到可视区中间。
@@ -892,16 +1006,29 @@ function Panel({ onClose, onNavigate }: {
     if (tab !== 'playlist') {
       return;
     }
-    const list = playlistScroll.ref.current;
-    const item = list?.querySelector<HTMLElement>('.track.is-active');
-    if (!list || !item) {
+    scrollToCurrentTrack('auto');
+  }, [tab, scrollToCurrentTrack]);
+
+  /** 统计行右侧「定位当前」：如果在搜索中，先清掉筛选再平滑滚过去。 */
+  const locateCurrentTrack = useCallback(() => {
+    if (tab !== 'playlist') {
+      setTab('playlist');
+    }
+    const scroll = () => {
+      if (!scrollToCurrentTrack('smooth')) {
+        show(current ? '当前歌曲不在列表里' : '还没有正在播放的歌曲', 'info');
+      }
+    };
+    if (keyword) {
+      applyKeyword.cancel();
+      setQuery('');
+      setKeyword('');
+      // 等筛选结果重新铺回列表后再找 .track.is-active
+      requestAnimationFrame(() => requestAnimationFrame(scroll));
       return;
     }
-    // 用相对位置算，别依赖 offsetTop 的定位祖先
-    const listRect = list.getBoundingClientRect();
-    const itemRect = item.getBoundingClientRect();
-    list.scrollTop += itemRect.top - listRect.top - (list.clientHeight - itemRect.height) / 2;
-  }, [tab, playlistScroll.ref]);
+    scroll();
+  }, [applyKeyword, current, keyword, scrollToCurrentTrack, show, tab]);
 
   /**
    * 总时长就地算，不要 useMemo。
@@ -962,6 +1089,11 @@ function Panel({ onClose, onNavigate }: {
           >
             <RefreshIcon />
           </button>
+          {onCollapse && (
+            <button className="panel__collapse" type="button" aria-label="隐藏播放列表" title="隐藏播放列表" onClick={onCollapse}>
+              <PanelLeftIcon />
+            </button>
+          )}
           {onClose && (
             <button className="panel__close" type="button" aria-label="收起播放列表" title="收起" onClick={onClose}>
               <CloseIcon />
@@ -977,8 +1109,8 @@ function Panel({ onClose, onNavigate }: {
           className="panel__search-input"
           type="search"
           value={query}
-          placeholder="搜索歌名"
-          aria-label="搜索歌名"
+          placeholder="搜索歌名、歌手..."
+          aria-label="搜索歌名、歌手"
           enterKeyHint="search"
           onChange={(event) => onSearchInput(event.target.value)}
           onKeyDown={(event) => {
@@ -996,11 +1128,26 @@ function Panel({ onClose, onNavigate }: {
         )}
       </div>
 
-      <p className="panel__count" role="status" aria-live="polite">
-        {keyword
-          ? `找到 ${visibleTracks.length} 首 · 共 ${tracks.length} 首`
-          : `${tracks.length} 首 · 总时长 ${formatTime(totalDuration)}`}
-      </p>
+      <div className="panel__count-row">
+        <p className="panel__count" role="status" aria-live="polite">
+          {keyword
+            ? `找到 ${visibleTracks.length} 首 · 共 ${tracks.length} 首`
+            : `${tracks.length} 首 · 总时长 ${formatTime(totalDuration)}`}
+        </p>
+        {tab === 'playlist' && (
+          <button
+            className="panel__locate"
+            type="button"
+            disabled={!current}
+            aria-label="定位到当前播放歌曲"
+            title="定位到当前播放歌曲"
+            onClick={locateCurrentTrack}
+          >
+            <LocateCurrentIcon />
+            定位当前
+          </button>
+        )}
+      </div>
 
       {/* 常驻提示条：自动播放被拦、全列表失败这类事不该用会消失的 toast。位置与 vanilla 一致 */}
       {notice && (
@@ -1073,7 +1220,7 @@ function Panel({ onClose, onNavigate }: {
           {keyword && tracks.length > 0 && visibleTracks.length === 0 && (
             <div className="panel__empty">
               <p className="panel__empty-title">没有找到《{query.trim()}》</p>
-              <p className="panel__empty-text">换个关键词试试</p>
+              <p className="panel__empty-text">换个歌名或歌手试试</p>
             </div>
           )}
         </div>
@@ -1126,7 +1273,7 @@ function Panel({ onClose, onNavigate }: {
           {keyword && recent.length > 0 && visibleRecent.length === 0 && (
             <div className="panel__empty">
               <p className="panel__empty-title">没有找到《{query.trim()}》</p>
-              <p className="panel__empty-text">换个关键词试试</p>
+              <p className="panel__empty-text">换个歌名或歌手试试</p>
             </div>
           )}
         </div>
@@ -1478,10 +1625,11 @@ function LyricsPage({ onOpenLightbox }: { onOpenLightbox: (trigger?: HTMLElement
    * 点卡片上的非控件区域 → 一律切回简约模式（封面页），桌面与小屏同一套。
    *
    * 窄屏为什么要整片热区：手机上没有 Esc / L，页头也不放「返回」（与原版一致），
-   * 退出只剩顶栏那颗模式按钮 —— 手指要够到右上角，还是个小图标。
+   * 2026-12-09 起顶栏那颗「模式切换」也整颗拿掉了（位置换成了只在大屏出现的
+   * 「全屏」）—— 退出就只剩这条「点空白处」热区，所以它必须够大。
    * 于是**歌名那条带 + 正文 + 控制条上的工具行**（`.lyrics-page__head`、
    * `.lyrics-page__body`、`transport__lyric-row`）整片都算，点哪儿都能切回简约模式；
-   * 桌面同样点正文留白退（页头那一带除外），退出更顺手。
+   * 桌面同样点正文留白退（页头那一带除外），另外还有 Esc / L 两个快捷键。
    *
    * 有意不接管的几处（判据见 closeImmersiveOnTap）：
    *   · 歌词文字 / 译文（`.lyrics__text`）—— 点它是定位到那句；
@@ -1562,6 +1710,10 @@ function LyricsPage({ onOpenLightbox }: { onOpenLightbox: (trigger?: HTMLElement
               }}
             />
           </button>
+          {/* 封面下的两行小字：歌手 · 专辑，再一行歌词来源（预览 .cover-card） */}
+          <p className="lyrics-page__caption">
+            {[current?.artist, current?.album].filter(Boolean).join(' · ') || '未知歌手'}
+          </p>
           {/* 律动频谱已搬到进度条上方（Transport 的 transport__wave 行）；
               这里只留歌词来源：桌面放在封面下方，窄屏该栏隐藏也就不再显示 */}
           {state === 'ready' && (transNote || status) && (
@@ -1574,7 +1726,7 @@ function LyricsPage({ onOpenLightbox }: { onOpenLightbox: (trigger?: HTMLElement
 }
 
 /**
- * 小尺寸横屏（手机横过来）的唯一视图：左歌词、右封面。
+ * 小尺寸横屏（手机横过来）的唯一视图：左歌词、右唱片。
  *
  * 为什么不是把 Stage / LyricsPage 压扁：
  *   · 横屏只有 390–640px 高，桌面那套「封面 46vh + 信息 + 歌词 + 控制条」
@@ -1582,8 +1734,9 @@ function LyricsPage({ onOpenLightbox }: { onOpenLightbox: (trigger?: HTMLElement
  *   · 沉浸页那套「左歌词、右封面」本来就是对的方向，但它的控制条在整页
  *     最底下，封面被挤成一张小方图，且顶栏还留着「简约 / 沉浸」切换。
  *
- * 这里把两页拼成一张卡：左列从歌名到控制条一列到底，右列封面吃满剩余高度
- * （顶部给顶栏那排图标让出 48px）。小横屏没有第二个视图可切，所以
+ * 这里把两页拼成一张卡：左列从歌名到控制条一列到底，右列是与 Stage 同款的
+ * 唱片（皮肤决定盘面 / 唱臂 / 标签比例），盘径仍按视口高度收一档（0.66）
+ * 并在列内上下居中，上下留白相等。小横屏没有第二个视图可切，所以
  * Transport 只拿工具行 + 进度 + 控制，不挂「点空白进/退沉浸」的手势。
  */
 function LandscapePlayer({ onOpenLightbox, onOpenQueue, queueOpen, onOpenSleep, onOpenRadio }: {
@@ -1632,15 +1785,22 @@ function LandscapePlayer({ onOpenLightbox, onOpenQueue, queueOpen, onOpenSleep, 
         <Transport onOpenQueue={onOpenQueue} queueOpen={queueOpen} immersive={false} landscape />
       </div>
       <aside className="landscape-player__art">
+        {/* 换曲目时整块重挂：唱片的 CSS 动画从 0° 重新转起（和 Stage 里
+            拨 currentTime 的语义一致，横屏没有 ref 也能拿到同样的效果）。 */}
         <button
-          className="landscape-player__art-btn"
+          key={current?.id ?? 'idle'}
+          className={`landscape-player__art-btn stage__cover-wrap${playing ? ' is-playing' : ''}`}
           type="button"
           aria-label="放大封面图片"
           title="点击放大封面"
           onClick={(event) => onOpenLightbox(event.currentTarget)}
         >
+          {/* 与 Stage 同一套唱片：黑胶盘面 + 唱臂 + 中央标签封面。
+              皮肤（经典 / 桑墨）的盘面纹理、唱臂、标签比例都由
+              `.stage__cover-wrap` / `.stage__vinyl` / `.stage__cover` 的规则自动接管。 */}
+          <VinylPlatter spinning={playing} />
           <img
-            className="landscape-player__cover"
+            className={`stage__cover${playing ? ' is-spinning' : ''}`}
             src={cover}
             alt=""
             width={600}
@@ -2022,6 +2182,17 @@ function Shell() {
   }, [clearList, persist, playlist, refresh, show]);
   const [lyricsPage, setLyricsPage] = useState(false);
   const [lightbox, setLightbox] = useState(false);
+  /**
+   * 全屏（2026-12-09）：只做「把左侧播放列表整块滑出去」这一件事，不调
+   * `requestFullscreen` —— 用户要的效果就是列表让位、播放卡铺满整卡，
+   * 浏览器 / 桌面壳的窗口全屏另外有系统入口，混在一起反而说不清哪层在管。
+   *
+   * 只在**大屏**（≥1280）可用（`useWideLayout`），并且窗口一旦缩回小屏、
+   * 或转成小横屏，立刻回到「列表常驻」的普通形态 —— 那两档根本没有这颗按钮，
+   * 不能把列表藏在一个够不着的状态里。
+   */
+  const [fullscreen, setFullscreen] = useState(false);
+  const wide = useWideLayout();
   /** 放大层可以用两个入口打开（曲目区封面 / 歌词页右栏），焦点要还给实际的那个 */
   const lightboxReturnFocus = useRef<HTMLElement | null>(null);
   const openLightbox = useCallback((trigger?: HTMLElement | null) => {
@@ -2042,7 +2213,7 @@ function Shell() {
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const compact = useCompactLayout();
-  /** 小尺寸横屏：全部内容收进「左歌词、右封面」的一张卡，模式切换不参与 */
+  /** 小尺寸横屏：全部内容收进「左歌词、右封面」的一张卡，全屏按钮不参与 */
   const handsetLandscape = useHandsetLandscape();
   /** 移动端播放列表弹层；切回桌面时立刻收起（右栏会接管） */
   const [queueOpen, setQueueOpen] = useState(false);
@@ -2155,6 +2326,40 @@ function Shell() {
   useEffect(() => {
     document.body.classList.toggle('is-lyrics-page', lyricsPage && !handsetLandscape);
   }, [lyricsPage, handsetLandscape]);
+
+  /**
+   * 全屏开关：列表的滑出 / 滑回全部由 CSS 的 `body.is-fullscreen` 一族驱动
+   * （app.css ≥1280 那一档），这里只负责状态与那两枚类。
+   *
+   * `body.is-panel-sliding` 只在「点按钮」后 420ms 内存在：把 380ms 的过渡
+   * 限定在全屏开关上 —— 否则 1280 档里切「简约 ↔ 歌词」时左列宽度
+   * 400 → clamp(...) 也会跟着动画，那是另一件事（封面雾还是瞬变的，会错位）。
+   */
+  const [panelSliding, setPanelSliding] = useState(false);
+  const slideTimer = useRef<number | undefined>(undefined);
+  const toggleFullscreen = useCallback(() => {
+    if (!wide || handsetLandscape) {
+      return;
+    }
+    setPanelSliding(true);
+    window.clearTimeout(slideTimer.current);
+    slideTimer.current = window.setTimeout(() => setPanelSliding(false), 420);
+    setFullscreen((value) => !value);
+  }, [handsetLandscape, wide]);
+  useEffect(() => () => window.clearTimeout(slideTimer.current), []);
+  useEffect(() => {
+    // 窗口缩到 1280 以下 / 转成小横屏时，按钮已经不再渲染：状态必须跟着退回，
+    // 否则回来时列表凭空消失，用户还找不到开关。
+    if (!wide || handsetLandscape) {
+      setFullscreen(false);
+    }
+  }, [wide, handsetLandscape]);
+  useEffect(() => {
+    document.body.classList.toggle('is-fullscreen', fullscreen);
+  }, [fullscreen]);
+  useEffect(() => {
+    document.body.classList.toggle('is-panel-sliding', panelSliding);
+  }, [panelSliding]);
   useEffect(() => {
     document.body.classList.toggle('is-lightbox-open', lightbox);
   }, [lightbox]);
@@ -2355,8 +2560,9 @@ function Shell() {
         <a className="skip-link" href="#btnPlay">跳到播放控制</a>
         <div className={`app${handsetLandscape ? ' app--landscape' : ''}`}>
           <Header
-            immersive={lyricsPage}
-            onSwitchView={toggle}
+            fullscreen={fullscreen}
+            showFullscreen={wide && !handsetLandscape}
+            onToggleFullscreen={toggleFullscreen}
             onOpenRadio={openRadio}
             onOpenSleep={openSleep}
             onAdd={onMenuAdd}
@@ -2367,6 +2573,7 @@ function Shell() {
               <div className="glass-frost" aria-hidden="true">
                 <img src={playerCover} alt="" />
               </div>
+              {/* 远山交给整页铺底的山水长卷（skin-sangmo.css 的 #root::before），这里不再画 SVG */}
               {handsetLandscape ? (
                 <LandscapePlayer
                   onOpenLightbox={openLightbox}
@@ -2395,7 +2602,18 @@ function Shell() {
                 </>
               )}
             </div>
-            {!compact && !handsetLandscape && <Panel />}
+            {/* 全屏时左缘的拉手：列表收起后的第二条回程，点它和点顶栏
+                「退出全屏」是同一个开关。摆在前面的 DOM 位次是为了 Tab：
+                全屏时列表虽然移出视口、里面的行仍可聚焦，拉手先到才不用
+                穿过去；非全屏时它 `visibility: hidden`，不进 Tab 顺序。
+                与那颗收起按钮同一档才渲染（≥1280、非小横屏），窄屏没有
+                「列表已收起」这个状态。 */}
+            {wide && !handsetLandscape && <QueueHandle onShow={toggleFullscreen} />}
+            {/* 全屏（隐藏左列）只在 ≥1280 成立：更窄的桌面档虽然还有左栏，
+                但没有「列宽收到 0」的那套布局，按钮摆出来也是死的 */}
+            {!compact && !handsetLandscape && (
+              <Panel onCollapse={wide ? toggleFullscreen : undefined} />
+            )}
           </main>
         </div>
       </>
@@ -2404,6 +2622,8 @@ function Shell() {
 
   return (
     <>
+      {/* 中国风皮肤的「活山水」：整页最底下一层，只在出声时动（经典皮肤下不渲染） */}
+      <SangmoScene />
       {/* 整页层：圆形扩散的过渡全在这一层里（见 state/page-swap.tsx） */}
       <PageSwap control={swap} renderPage={renderPage} />
       {/* 下面这些浮层只属于音乐页：目标页一离开音乐就把它们收掉，免得压在扩散层上 */}
@@ -2411,7 +2631,10 @@ function Shell() {
       {/* 窄屏一直是弹层；桌面只在歌词页（右栏让位）由按钮唤起，所以不做 compact 门限 */}
       {page === 'music' && (
         <PlaylistSheet open={queueOpen} onClose={() => setQueueOpen(false)}>
-          <Panel onClose={() => setQueueOpen(false)} onNavigate={() => setQueueOpen(false)} />
+          <Panel
+            onClose={() => setQueueOpen(false)}
+            onNavigate={() => setQueueOpen(false)}
+          />
         </PlaylistSheet>
       )}
       {page === 'music' && <DropOverlay visible={dragging} />}
@@ -2481,3 +2704,4 @@ export default function App() {
     </ThemeProvider>
   );
 }
+

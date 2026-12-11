@@ -14,6 +14,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:light_music/playback/track.dart';
 import 'package:light_music/theme/app_theme.dart';
 import 'package:light_music/theme/app_tokens.dart';
+import 'package:light_music/theme/kids_clear_scope.dart';
+import 'package:light_music/theme/kids_ink.dart';
+import 'package:light_music/theme/theme_state.dart';
+import 'package:light_music/ui/fused_card.dart';
+import 'package:light_music/ui/panel.dart';
+import 'package:light_music/ui/track_row.dart';
 
 import 'panel_harness.dart';
 
@@ -22,6 +28,16 @@ import 'panel_harness.dart';
 /// 「placeholder 文案逐字」由 `find.text('搜索歌名')` 断言（面板用自绘 hint，
 /// 视觉上仍是 `搜索歌名`）。
 Finder searchField() => find.byKey(const Key('panel-search'));
+
+/// 搜索框的放大镜：自绘的 15×15 CustomPaint，painter 是私有类，只能按类型名认。
+Finder searchGlyph() => find.byWidgetPredicate(
+  (w) =>
+      w is CustomPaint && '${w.painter.runtimeType}' == '_SearchGlyphPainter',
+);
+
+/// 搜索框那颗 36 高的胶囊 Container（TextField 最近的 Container 祖先）。
+Finder searchBox() =>
+    find.ancestor(of: searchField(), matching: find.byType(Container)).first;
 
 /// 最近列表里的标题。`find.text` 也会命中输入框的 `EditableText`，关键词
 /// 恰好等于某个歌名时（`十年`）两种文本同时在树上，断言只取列表里的那份。
@@ -62,6 +78,58 @@ void main() {
     expect(searchField(), findsOneWidget);
     expect(find.bySemanticsLabel('搜索歌名'), findsOneWidget);
     handle.dispose();
+  });
+
+  testWidgets('占位文字和放大镜落在同一条中线上', (tester) async {
+    final harness = PanelHarness(titles: ['十年']);
+    addTearDown(harness.dispose);
+    await pump(tester, harness);
+
+    final icon = tester.getRect(searchGlyph());
+    final hint = tester.getRect(find.text('搜索歌名'));
+    final box = tester.getRect(searchBox());
+
+    expect(box.height, 36);
+    // 2026-12-03 用户截图：InputDecorator 的 hint 槽把占位压到图标下方 4.5px。
+    // 现在占位和输入共用同一个行盒，三者中线必须对齐。
+    expect(hint.center.dy, closeTo(icon.center.dy, 1), reason: '占位与放大镜同中线');
+    expect(hint.center.dy, closeTo(box.center.dy, 1), reason: '占位在搜索框中线');
+    expect(hint.height, closeTo(icon.height, 2), reason: '行盒高度接近 15 的图标');
+  });
+
+  testWidgets('中国风搜索框铺 --surface（纸白），经典仍铺 --tint-1', (tester) async {
+    final harness = PanelHarness(titles: ['十年']);
+    addTearDown(harness.dispose);
+
+    // harness 内部已经把 [harness.theme] 挂成 Provider，直接改它的皮肤即可。
+    Future<Color?> fillOf(AppTokens tokens, AppSkin skin) async {
+      harness.theme.setSkin(skin);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme().copyWith(
+            extensions: [AppTokensData(tokens: tokens)],
+          ),
+          home: Scaffold(
+            body: SizedBox(width: 420, height: 700, child: harness.build()),
+          ),
+        ),
+      );
+      // MaterialApp 换 theme 走 200ms 的 AnimatedTheme，一帧内读到的还是旧 token。
+      await tester.pump(const Duration(milliseconds: 300));
+      final container = tester.widget<Container>(searchBox());
+      return (container.decoration as BoxDecoration?)?.color;
+    }
+
+    expect(
+      await fillOf(AppTokens.sangmoLight, AppSkin.sangmo),
+      AppTokens.sangmoLight.surface,
+      reason: 'skin-sangmo.css:643 把底色改成 --surface',
+    );
+    expect(
+      await fillOf(AppTokens.dark, AppSkin.classic),
+      AppTokens.dark.tint1,
+      reason: '经典皮肤保持 --tint-1',
+    );
   });
 
   testWidgets('输入后 200ms 才生效，期间列表不跳', (tester) async {
@@ -211,12 +279,13 @@ void main() {
         theme: buildTheme().copyWith(
           extensions: const [AppTokensData(tokens: AppTokens.dark)],
         ),
-        home: Scaffold(body: harness.build()),
+        home: Scaffold(body: harness.build(onCollapse: () {})),
       ),
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('panel-refresh')), findsOneWidget);
+    expect(find.byKey(const Key('panel-collapse')), findsOneWidget);
     expect(find.byKey(const Key('panel-tabs')), findsOneWidget);
   });
 
@@ -368,5 +437,283 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('playlist-list')), findsOneWidget);
     expect(tester.getRect(find.byKey(const ValueKey('3'))).top, lessThan(700));
+  });
+
+  testWidgets('插画浅色桌面左栏：文字、线条与竖线全部转白', (tester) async {
+    final harness = PanelHarness(titles: ['十年']);
+    addTearDown(harness.dispose);
+    // 桌面融合卡 + 插画浅色：左栏的纸面已经撤掉（见 shell.dart），面板
+    // 走 `_whitePanelTokens`；这里把两个作用域的标记都摆上，断言真转白。
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme().copyWith(
+          extensions: [AppTokensData(tokens: AppTokens.kidsLight)],
+        ),
+        home: KidsClearScope(
+          enabled: true,
+          child: FusedCardScope(
+            child: Scaffold(
+              body: SizedBox(
+                width: 420,
+                height: 700,
+                child: Row(
+                  children: [
+                    Expanded(child: harness.build()),
+                    const FusedDivider(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final title = tester.widget<Text>(
+      find.descendant(of: find.byType(TrackRow), matching: find.text('十年')),
+    );
+    expect(title.style?.color, KidsInk.text);
+    final divider = tester.widget<ColoredBox>(
+      find.byKey(const Key('fused-divider-line')),
+    );
+    expect(divider.color, const Color(0x42FFFFFF));
+  });
+
+  testWidgets('插画浅色纸卡：搜索占位、定位当前与深墨标题就位', (tester) async {
+    final harness = PanelHarness(titles: ['十年', '白玫瑰']);
+    addTearDown(harness.dispose);
+    final locate = PanelLocateController();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme().copyWith(
+          extensions: [AppTokensData(tokens: AppTokens.kidsLight)],
+        ),
+        home: FusedCardScope(
+          child: Scaffold(
+            body: SizedBox(
+              width: 362,
+              height: 700,
+              child: harness.build(
+                child: Panel(
+                  kidsCardPanel: true,
+                  locateController: locate,
+                  flush: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('搜索歌名、歌手...'), findsOneWidget);
+    expect(find.byKey(const Key('panel-locate')), findsOneWidget);
+    final title = tester.widget<Text>(
+      find.descendant(
+        of: find.byType(TrackRow).at(1),
+        matching: find.text('白玫瑰'),
+      ),
+    );
+    expect(title.style?.color, const Color(0xFF16324F));
+    // 纸卡行尾删除叉仍在树上（热区可点），但默认透明、只在悬停时显形。
+    final remove = tester.widget<AnimatedOpacity>(
+      find
+          .ancestor(
+            of: find.byKey(const Key('track-remove')),
+            matching: find.byType(AnimatedOpacity),
+          )
+          .first,
+    );
+    expect(remove.opacity, 0);
+  });
+
+  testWidgets('插画暗色浮动卡：月光黄页签、38 搜索、58 行与定位当前', (tester) async {
+    final harness = PanelHarness(titles: ['十年', '白玫瑰']);
+    addTearDown(harness.dispose);
+    final locate = PanelLocateController();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme().copyWith(
+          extensions: [AppTokensData(tokens: AppTokens.kidsDark)],
+        ),
+        home: FusedCardScope(
+          child: Scaffold(
+            body: SizedBox(
+              width: 362,
+              height: 700,
+              child: harness.build(
+                child: Panel(
+                  kidsCardPanel: true,
+                  locateController: locate,
+                  flush: false,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('搜索歌名、歌手...'), findsOneWidget);
+    expect(find.byKey(const Key('panel-locate')), findsOneWidget);
+    final tab = tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(const Key('panel-tab-playlist')),
+        matching: find.text('播放列表'),
+      ),
+    );
+    expect(tab.style?.color, const Color(0xFFFFE3A3));
+    final search = tester.getSize(searchBox());
+    expect(search.height, 38);
+    final firstRow = tester.getSize(find.byType(TrackRow).first);
+    expect(firstRow.height, 58);
+    // 2026-12-11：统计行那条 1px 分隔线与第一行之间要留出面板的 10px 间距
+    // （Web `.panel { gap: 10px }`）—— 此前是 0，选中行的描边直接贴线。
+    expect(
+      tester.getSize(find.byKey(const Key('panel-body-gap'))).height,
+      10,
+    );
+    final title = tester.widget<Text>(
+      find.descendant(
+        of: find.byType(TrackRow).at(1),
+        matching: find.text('白玫瑰'),
+      ),
+    );
+    expect(title.style?.color, const Color(0xFFF3F8FF));
+    final remove = tester.widget<AnimatedOpacity>(
+      find
+          .ancestor(
+            of: find.byKey(const Key('track-remove')),
+            matching: find.byType(AnimatedOpacity),
+          )
+          .first,
+    );
+    expect(remove.opacity, 0);
+  });
+
+  testWidgets('经典皮肤：表头「隐藏播放列表」与统计行「定位当前」都在', (tester) async {
+    var collapsed = 0;
+    final harness = PanelHarness(titles: ['十年', '白玫瑰']);
+    addTearDown(harness.dispose);
+    final locate = PanelLocateController();
+    // 经典皮肤（非插画卡）的常驻面板：收起与定位当前都必须出现。
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme().copyWith(
+          extensions: const [AppTokensData(tokens: AppTokens.dark)],
+        ),
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 700,
+            child: harness.build(
+              child: Panel(
+                onCollapse: () => collapsed += 1,
+                locateController: locate,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('panel-collapse')), findsOneWidget);
+    expect(find.byKey(const Key('panel-locate')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('panel-collapse')));
+    expect(collapsed, 1);
+    // 有当前曲目：定位当前是亮的（播放列表第一首默认成为光标）。
+    expect(
+      tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byKey(const Key('panel-locate')),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity,
+      1,
+    );
+  });
+
+  testWidgets('空列表没有当前曲目：定位当前置灰', (tester) async {
+    final harness = PanelHarness();
+    addTearDown(harness.dispose);
+    final locate = PanelLocateController();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme().copyWith(
+          extensions: const [AppTokensData(tokens: AppTokens.dark)],
+        ),
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 700,
+            child: harness.build(locateController: locate),
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const Key('panel-locate')), findsOneWidget);
+    expect(
+      tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byKey(const Key('panel-locate')),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity,
+      0.42,
+    );
+  });
+
+  testWidgets('播放列表滚到底：最后一行不贴视口下沿', (tester) async {
+    final harness = PanelHarness(
+      titles: List<String>.generate(30, (i) => '歌$i'),
+    );
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme().copyWith(
+          extensions: const [AppTokensData(tokens: AppTokens.dark)],
+        ),
+        home: Scaffold(
+          body: SizedBox(width: 400, height: 600, child: harness.build()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.drag(
+      find.byKey(const Key('playlist-list')),
+      const Offset(0, -4000),
+    );
+    await tester.pumpAndSettle();
+    final list = tester.getRect(find.byKey(const Key('playlist-list')));
+    final last = tester.getRect(find.byType(TrackRow).last);
+    // 10px 滚动余量：最后一行的底边（含当前行描边）完整落在视口里。
+    expect(list.bottom - last.bottom, closeTo(10, 0.5));
+  });
+
+  testWidgets('弹层（flush）不画「隐藏播放列表」', (tester) async {
+    final harness = PanelHarness(titles: ['十年']);
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme().copyWith(
+          extensions: const [AppTokensData(tokens: AppTokens.dark)],
+        ),
+        home: Scaffold(
+          body: SizedBox(
+            width: 400,
+            height: 700,
+            child: harness.build(flush: true),
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const Key('panel-collapse')), findsNothing);
   });
 }

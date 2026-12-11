@@ -20,7 +20,9 @@ import '../state/player_state.dart';
 import '../theme/app_tokens.dart';
 import '../theme/theme_state.dart';
 import 'cover_lightbox.dart';
+import 'page_wash.dart';
 import 'header.dart';
+import 'kids_panel_frame.dart';
 import 'landscape_player.dart';
 import 'lyrics_page.dart';
 import 'page_reveal.dart';
@@ -33,18 +35,47 @@ import 'sleep_page.dart';
 import 'stage.dart';
 import 'transport.dart';
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  /// 全屏（2026-12-09）：把左侧播放列表整块滑出去，播放卡铺满整卡。
+  ///
+  /// 只在大屏（≥1280）且不是小横屏时有效 —— 窗口缩回小屏 / 转成小横屏时
+  /// 立刻退回普通形态：那两档连按钮都不渲染，状态不能留在一个够不着的地方。
+  /// 动画本体在 `shell.dart`（左列宽度收窄 + 右对齐裁切，面板整块往左滑出），
+  /// 这里只管状态与顶栏那颗按钮的回调。
+  bool _fullscreen = false;
+
+  /// 新版纸卡统计行的「定位当前」桥；面板自己会在播放列表 body 挂载时接上。
+  final PanelLocateController _panelLocate = PanelLocateController();
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final viewport = MediaQuery.sizeOf(context);
-    // 小尺寸横屏：唯一视图，模式切换按钮不渲染，歌词页 overlay 也不接。
+    // 小尺寸横屏：唯一视图，全屏按钮不渲染，歌词页 overlay 也不接。
     final handsetLandscape = isHandsetLandscape(
       viewport.width,
       viewport.height,
     );
+    // 大屏档（≥1280）：全屏按钮与「隐藏左列」只这一档成立
+    // （React `useWideLayout` 的同一条媒体查询）。
+    final wide = isWide(viewport.width);
+    final fullscreen = _fullscreen && wide && !handsetLandscape;
+    if (_fullscreen && !fullscreen) {
+      // 掉出大屏档：下一帧把状态也退回来（按钮已经不再渲染，不能留在隐藏列表的
+      // 形态里）。build 里不能直接 setState，丢到帧后。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _fullscreen) {
+          setState(() => _fullscreen = false);
+        }
+      });
+    }
     // 抽屉的动作要落在同一份曲库状态上；先取出来，回调触发时再 await，
     // 不在 await 之后碰 context。
     final library = context.read<LibraryState>();
@@ -67,74 +98,130 @@ class HomePage extends StatelessWidget {
             title: current.title,
             trackId: current.id,
           );
-    final frostLevel = context.watch<ThemeState?>()?.frostLevel ?? 0.0;
-    final glassLevel = context.watch<ThemeState?>()?.glassLevel ?? 1.0;
-    return Scaffold(
-      backgroundColor: tokens.bg,
-      // `body::before`：一整面对角渐变，不参与滚动
-      body: DecoratedBox(
-        decoration: BoxDecoration(
+    // 中国风 / 插画：整页让位给底层那张画（`skin-sangmo.css` / `skin-kids.css`
+    // 都把 body / .app 改成 transparent），这里就不再铺纸色与对角渐变。
+    final theme = context.watch<ThemeState>();
+    final sangmo = theme.isSangmo;
+    final kids = theme.isKids;
+    // 插画：桌面左栏在浅 / 暗两档都换成浮在插画上的圆角卡
+    // （浅色纸感 3.1d、夜色玻璃 3.1h）；小屏弹层不套这层外壳。
+    final kidsPanelTone = kids
+        ? (tokens.brightness == Brightness.dark
+              ? KidsPanelTone.darkGlass
+              : KidsPanelTone.paper)
+        : null;
+    final hasBackdrop = sangmo || kids;
+    // 中国风：React 侧 `.sangmo .glass-frost { display: none }`，磨砂整层关掉；
+    // 否则整窗 BackdropFilter（sigma 16+）会把山水糊成一片灰雾。
+    // 插画：封面糊成的色雾也整层关掉（只糊整页画），但磨砂滑杆仍有效。
+    final frostLevel = sangmo ? 0.0 : theme.frostLevel;
+    final glassLevel = theme.glassLevel;
+    // 插画不垫封面雾：`GlassFrostLayer` 的 cover 层在 kids 下是 display:none。
+    final cardCoverPath = hasBackdrop ? '' : coverPath;
+    return PopScope(
+      // 遥控器返回键 = Android back。歌词页 / 封面放大层是页面内的 overlay，
+      // 不是路由 —— 系统默认会直接把 Activity 收掉（电视上就是退回桌面）。
+      // 有层时拦下返回并关层，没层时才放行给系统（手机上等于退出应用）。
+      canPop: !page.isOpen && !lightbox.isOpen,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (lightbox.isOpen) {
+          lightbox.close();
+        } else if (page.isOpen) {
+          page.close();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: hasBackdrop ? Colors.transparent : tokens.bg,
+        // `body::before`：一整面对角渐变，不参与滚动
+        body: PageWash(
+          enabled: !hasBackdrop,
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [tokens.bgGradA, tokens.bgGradB],
           ),
-        ),
-        child: Stack(
-          children: [
-            HomeLayout(
-              header: AppHeader(
-                onAddFiles: () => _addFiles(library),
-                onAddFolder: () => _addFolder(library),
-                onClearPlaylist: library.clearPlaylist,
-                // 「电台」入口（T31）：整页切过去；回来时电台继续在后台放，
-                // 由控制条上方那条迷你电台条交代状态（见 RadioBar）。
-                onOpenRadio: () => _openRadio(context),
-                // 「休眠」入口（T32）：整页切过去；回来时声景继续在后台放，
-                // 由控制条上方那条迷你休眠条交代状态（见 SleepBar）。
-                onOpenSleep: () => _openSleep(context),
-                // React `App.tsx:1700` 的 onSwitchView：在封面页 / 完整歌词页
-                // 之间切，与「点曲目区进歌词页」共用同一个控制器。
-                // 小横屏只有一个视图：按钮整个不渲染（传 null），与 React
-                // `.app--landscape .app__mode { display: none }` 同一条。
-                onSwitchView: handsetLandscape ? null : page.toggle,
-                immersive: page.isOpen,
-              ),
-              stage: const Stage(), // T26 起是真的播放卡
-              panel: Panel(
-                // M3 D.6：面板与播放卡共用同一套磨砂膜（`.panel::before`）。
-                coverPath: coverPath,
+          child: Stack(
+            children: [
+              HomeLayout(
+                header: AppHeader(
+                  onAddFiles: () => _addFiles(library),
+                  onAddFolder: () => _addFolder(library),
+                  onClearPlaylist: library.clearPlaylist,
+                  // 「电台」入口（T31）：整页切过去；回来时电台继续在后台放，
+                  // 由控制条上方那条迷你电台条交代状态（见 RadioBar）。
+                  onOpenRadio: () => _openRadio(context),
+                  // 「休眠」入口（T32）：整页切过去；回来时声景继续在后台放，
+                  // 由控制条上方那条迷你休眠条交代状态（见 SleepBar）。
+                  onOpenSleep: () => _openSleep(context),
+                  // 全屏（2026-12-09）：原来这里是「模式切换」—— 桌面点曲目区
+                  // 就能进歌词页、点正文留白 / Esc 就能退回来，那颗按钮是重复的，
+                  // 按用户要求整颗拿掉，位置换成「全屏 / 退出全屏」。
+                  // 只在大屏（≥1280）且非小横屏渲染（`AppHeader` 自己判宽，
+                  // 这里把条件传齐）：点了把左侧播放列表从右往左滑出去。
+                  onToggleFullscreen: () =>
+                      setState(() => _fullscreen = !_fullscreen),
+                  isFullscreen: fullscreen,
+                ),
+                stage: const Stage(), // T26 起是真的播放卡
+                panel: Panel(
+                  // M3 D.6：面板与播放卡共用同一套磨砂膜（`.panel::before`）。
+                  coverPath: cardCoverPath,
+                  frostLevel: frostLevel,
+                  kidsCardPanel: kids,
+                  locateController: _panelLocate,
+                  // 表头「隐藏播放列表」（2026-12-10，三种皮肤都有）：与顶栏
+                  // 那颗全屏同一个开关。只在 ≥1280 成立 —— 更窄的桌面档虽然
+                  // 还有左栏，但没有「列宽收到 0」那套布局，按钮摆出来是死的。
+                  onCollapse: wide && !handsetLandscape
+                      ? () => setState(() => _fullscreen = !_fullscreen)
+                      : null,
+                ),
+                // 控制条：T29 进度、五个按钮、音量与窄屏列表入口。
+                // 2026-12-10 起全屏不在控制条上补「队列入口」（所有皮肤同一
+                // 逻辑：全屏只看播放页）；列表的回程改由下面 `onShowPanel`
+                // 那枚卡左缘拉手承担。
+                transport: const TransportBar(),
+                // 迷你条：休眠声景在后台放时贴在最上面，电台条在其下。
+                // 两条都自己判空，没在响的那一条不占位。
+                radioBar: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SleepBar(onOpen: () => _openSleep(context)),
+                    RadioBar(onOpen: () => _openRadio(context)),
+                  ],
+                ),
+                coverPath: cardCoverPath,
                 frostLevel: frostLevel,
+                // 融合卡整张底色的 alpha 缩放（`.app__main` 的 color-mix）
+                glassLevel: glassLevel,
+                kids: kids,
+                kidsPanelTone: kidsPanelTone,
+                // 左缘拉手要按皮肤换纸面（插画 / 中国风 / 经典各一份色值）
+                skin: theme.skin,
+                // 全屏（2026-12-09）：左列播放列表整块滑出，播放卡铺满整卡。
+                // 只在 ≥1280 成立（下面 `wide` 已经是同一条媒体查询）。
+                fullscreen: fullscreen,
+                // 全屏时卡左缘的「播放列表」拉手（2026-12-10）：
+                // 与顶栏「退出全屏」同一个开关 —— 鼠标停在画面左侧时就近
+                // 点它让列表滑回来，不必横跨整屏回右上角。
+                onShowPanel: () => setState(() => _fullscreen = false),
+                // 小尺寸横屏的唯一视图；HomeLayout 只在断点成立时采用它。
+                landscape: LandscapePlayer(
+                  onOpenSleep: () => _openSleep(context),
+                  onOpenRadio: () => _openRadio(context),
+                ),
+                // 小横屏不接歌词页 overlay：它只有一个视图，没有「简约 / 沉浸」可切。
+                overlay: !handsetLandscape && page.isOpen
+                    ? const LyricsPage()
+                    : null,
               ),
-              transport: const TransportBar(), // T29：进度、五个按钮、音量与窄屏列表入口
-              // 迷你条：休眠声景在后台放时贴在最上面，电台条在其下。
-              // 两条都自己判空，没在响的那一条不占位。
-              radioBar: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SleepBar(onOpen: () => _openSleep(context)),
-                  RadioBar(onOpen: () => _openRadio(context)),
-                ],
-              ),
-              coverPath: coverPath,
-              frostLevel: frostLevel,
-              // 融合卡整张底色的 alpha 缩放（`.app__main` 的 color-mix）
-              glassLevel: glassLevel,
-              // 小尺寸横屏的唯一视图；HomeLayout 只在断点成立时采用它。
-              landscape: LandscapePlayer(
-                onOpenSleep: () => _openSleep(context),
-                onOpenRadio: () => _openRadio(context),
-              ),
-              // 小横屏不接歌词页 overlay：它只有一个视图，没有「简约 / 沉浸」可切。
-              overlay: !handsetLandscape && page.isOpen
-                  ? const LyricsPage()
-                  : null,
-            ),
-            // 放大层（M2b T11）：全屏 Stack 顶层；关闭走 controller.close
-            //（焦点归还给封面热区，T11 的入口接线）。
-            if (lightbox.isOpen)
-              Positioned.fill(child: CoverLightbox(onClose: lightbox.close)),
-          ],
+              // 放大层（M2b T11）：全屏 Stack 顶层；关闭走 controller.close
+              //（焦点归还给封面热区，T11 的入口接线）。
+              if (lightbox.isOpen)
+                Positioned.fill(child: CoverLightbox(onClose: lightbox.close)),
+            ],
+          ),
         ),
       ),
     );

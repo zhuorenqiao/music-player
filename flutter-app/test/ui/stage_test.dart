@@ -257,7 +257,9 @@ void main() {
       );
 
       final disc = tester.getRect(find.byKey(const Key('cover-disc')));
-      final expected = kCoverSize(width, viewportHeight: 900);
+      // 手机档不再是 kCoverSize：2026-12-03 起走 `clamp(176, 28vh, 212)`
+      // （与 React 的 --disc-size 同口径），这里跟 kStageDiscSize 一致。
+      final expected = kStageDiscSize(width, 900);
       expect(disc.width, closeTo(expected, 1.0), reason: 'width=$width');
       expect(disc.height, closeTo(expected, 1.0), reason: 'width=$width');
     }

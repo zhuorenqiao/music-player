@@ -93,6 +93,30 @@ void main() {
     expect(quarter, contains('24.5'));
   });
 
+  testWidgets('GlassFrostLayer 跨度算术：0→26 时 0.35 对应 9.1px', (tester) async {
+    // 插画已改为只糊 KidsBackdrop 的整页画（frostLevel 传 0），不再走本层；
+    // 这里只钉住通用跨度的算术：0.03 → 0.78、0.35 → 9.1、1.0 → 26。
+    Future<String> descAt(double frost) async {
+      await tester.pumpWidget(
+        wrap(
+          GlassFrostLayer(
+            coverPath: '',
+            frostLevel: frost,
+            frostBlurBase: 0,
+            frostBlurSpan: 26,
+            child: const SizedBox(width: 100, height: 100),
+          ),
+        ),
+      );
+      await tester.pump();
+      return _backdrop(tester).filter.toString();
+    }
+
+    expect(await descAt(0.03), contains('0.78'));
+    expect(await descAt(0.35), contains('9.1'));
+    expect(await descAt(1.0), contains('26.0'));
+  });
+
   testWidgets('frost 越界值被夹到 [0,1]', (tester) async {
     await tester.pumpWidget(
       wrap(
@@ -195,10 +219,19 @@ void main() {
       // 装饰层（卡面渐变/色雾/膜/高光）整体压在内容之下，而且必须自成一块
       // RepaintBoundary：不隔开的话，内容每帧重绘都会把 card 上的背景模糊
       // （BackdropFilter）重算一次，核显机型上播放/滚动/缩放全卡。
-      expect(kids.first, isA<Positioned>(), reason: '装饰层应是铺满的 Positioned');
-      final decor = (kids.first as Positioned).child!;
-      expect(decor, isA<RepaintBoundary>(), reason: '静态装饰层要单独栅格化');
-      final decorStack = (decor as RepaintBoundary).child! as Stack;
+      // frost>0 时第一个子节点是背景模糊（它不能进 RepaintBoundary，见
+      // glass_frost.dart 的注释），所以按「带 RepaintBoundary 的那个 Positioned」
+      // 找装饰层，而不是盲取第一个。
+      final decorPositioned = kids.whereType<Positioned>().firstWhere(
+        (p) => p.child is RepaintBoundary,
+      );
+      expect(
+        decorPositioned.child,
+        isA<RepaintBoundary>(),
+        reason: '静态装饰层要单独栅格化',
+      );
+      final decor = decorPositioned.child as RepaintBoundary;
+      final decorStack = decor.child! as Stack;
       final inner = decorStack.children;
 
       // 卡面渐变（`glass-face`）必须排在磨砂膜（CustomPaint）之前 = 更底层。

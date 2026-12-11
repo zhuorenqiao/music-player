@@ -26,13 +26,14 @@ class Calls {
 
 /// 按逻辑像素设视口，pump 一个只挂顶栏的页面。
 ///
-/// [onSwitchView] / [immersive] 用来展开「模式切换」按钮：窄屏只有歌词页
-/// （immersive == true）才渲染它，桌面两种状态都有。
+/// [onToggleFullscreen] / [isFullscreen] 用来展开「全屏 / 退出全屏」按钮：
+/// 它只在大屏（≥1280）渲染 —— 900~1279 与窄屏都不出现（与 React
+/// `showFullscreen = wide && !handsetLandscape` 同一条）。
 Future<Calls> pumpHeader(
   WidgetTester tester,
   double width, {
-  VoidCallback? onSwitchView,
-  bool immersive = false,
+  VoidCallback? onToggleFullscreen,
+  bool isFullscreen = false,
   VoidCallback? onOpenSleep,
   VoidCallback? onOpenRadio,
   bool showFolderImport = true,
@@ -52,8 +53,8 @@ Future<Calls> pumpHeader(
           onAddFiles: () async => calls.addFiles++,
           onAddFolder: () async => calls.addFolder++,
           onClearPlaylist: () async => calls.cleared++,
-          onSwitchView: onSwitchView,
-          immersive: immersive,
+          onToggleFullscreen: onToggleFullscreen,
+          isFullscreen: isFullscreen,
           onOpenSleep: onOpenSleep,
           onOpenRadio: onOpenRadio,
           showFolderImport: showFolderImport,
@@ -87,7 +88,7 @@ Future<void> openMenu(WidgetTester tester) async {
 
 void main() {
   headerTest('桌面也没有品牌区：顶栏只剩那一排按钮', (tester) async {
-    await pumpHeader(tester, 1200, onSwitchView: () {}, onOpenSleep: () {}, onOpenRadio: () {});
+    await pumpHeader(tester, 1200, onOpenSleep: () {}, onOpenRadio: () {});
 
     // 2026-11-30 起桌面卡片铺满窗口，左上角就是播放列表本身，品牌（logo +
     // 「流光音乐」+ 英文副标题）整块不再渲染 —— 与小屏同一套。
@@ -95,8 +96,9 @@ void main() {
     expect(find.text('LIGHT MUSIC PLAYER'), findsNothing);
     expect(find.byKey(const Key('brand-logo')), findsNothing);
     // 右侧那一排入口都在，且整条顶栏收成按钮自身的大小（浮在卡片角上，
-    // 不能撑满整行横着压住曲目区）
-    expect(find.byKey(const Key('view-mode-button')), findsOneWidget);
+    // 不能撑满整行横着压住曲目区）。1200 还不到大屏档（≥1280）：
+    // 「全屏」不出现，那一排只有助眠 / 电台 / 更多。
+    expect(find.byKey(const Key('fullscreen-button')), findsNothing);
     expect(find.bySemanticsLabel('助眠'), findsOneWidget);
     expect(find.bySemanticsLabel('电台'), findsOneWidget);
     expect(find.bySemanticsLabel('更多'), findsOneWidget);
@@ -159,20 +161,21 @@ void main() {
 
   headerTest('桌面顶栏四颗胶囊是同一套素壳（surface + border）', (tester) async {
     // 用户反馈过「电台按钮和其它按钮样式不统一」：从前那颗是 accent 描边 +
-    // 淡渐变底，在暗色顶栏里亮出一块，看着像被选中。现在模式切换 / 助眠 /
+    // 淡渐变底，在暗色顶栏里亮出一块，看着像被选中。现在全屏 / 助眠 /
     // 电台 / 更多共用同一套素壳，身份只靠图标与文案（React 侧同一条：
-    // app.css 的 `.app__radio` / `.app__sleep` 都只是 `--surface` + `--border`）。
+    // app.css 的 `.app__fullscreen` / `.app__radio` / `.app__sleep`
+    // 都只是 `--surface` + `--border`）。
     await pumpHeader(
       tester,
-      1200,
-      onSwitchView: () {},
+      1280,
+      onToggleFullscreen: () {},
       onOpenSleep: () {},
       onOpenRadio: () {},
     );
 
     final tokens = tester.element(find.byType(AppHeader)).tokens;
     for (final key in [
-      'view-mode-button',
+      'fullscreen-button',
       'sleep-button',
       'radio-button',
       'menu-button',
@@ -195,25 +198,76 @@ void main() {
     }
   });
 
-  headerTest('窄屏不渲染「模式切换」：简约模式与歌词页都没有', (tester) async {
-    // 简约模式：点曲目区就能进歌词页，这颗按钮是重复的
-    await pumpHeader(tester, 420, onSwitchView: () {});
-    expect(find.byKey(const Key('view-mode-button')), findsNothing);
+  headerTest('全屏按钮只在大屏（≥1280）出现', (tester) async {
+    // 900~1279：左列虽然也在，但按用户要求这颗按钮只留大屏
+    await pumpHeader(tester, 1200, onToggleFullscreen: () {});
+    expect(find.byKey(const Key('fullscreen-button')), findsNothing);
 
-    // 歌词页：点空白处就能退回来（`LyricsPageController.close`），同样不渲染
-    await pumpHeader(tester, 420, onSwitchView: () {}, immersive: true);
-    expect(find.byKey(const Key('view-mode-button')), findsNothing);
-    // 顶栏只剩「更多」，仍是 32×32
+    // 窄屏：没有左列可让位，整个不渲染
+    await pumpHeader(tester, 420, onToggleFullscreen: () {});
+    expect(find.byKey(const Key('fullscreen-button')), findsNothing);
     expect(find.bySemanticsLabel('更多'), findsOneWidget);
     expect(tester.getSize(find.bySemanticsLabel('更多')), const Size(32, 32));
+
+    // 大屏：出现，四字胶囊宽（100，两态钉死同宽 —— 「全屏」71 /「退出全屏」98
+    // 自由撑开会差 25，进出全屏时整排按钮会左右跳）
+    await pumpHeader(tester, 1280, onToggleFullscreen: () {});
+    expect(find.byKey(const Key('fullscreen-button')), findsOneWidget);
+    expect(find.text('全屏'), findsOneWidget);
+    final size = tester.getSize(find.bySemanticsLabel('全屏（隐藏播放列表）'));
+    expect(size.height, 36);
+    expect(size.width, 100);
   });
 
-  headerTest('桌面仍是「模式切换 + 更多」两颗文字胶囊', (tester) async {
-    await pumpHeader(tester, 1200, onSwitchView: () {});
+  headerTest('全屏 / 退出全屏两态同一格宽：切换时旁边按钮不跳', (tester) async {
+    await pumpHeader(
+      tester,
+      1280,
+      onToggleFullscreen: () {},
+      onOpenSleep: () {},
+      onOpenRadio: () {},
+    );
+    final sleepLeft = tester.getRect(find.bySemanticsLabel('助眠')).left;
+    final normal = tester.getSize(find.bySemanticsLabel('全屏（隐藏播放列表）'));
 
-    expect(find.text('沉浸模式'), findsOneWidget);
+    await pumpHeader(
+      tester,
+      1280,
+      onToggleFullscreen: () {},
+      onOpenSleep: () {},
+      onOpenRadio: () {},
+      isFullscreen: true,
+    );
+    final full = tester.getSize(find.bySemanticsLabel('退出全屏（显示播放列表）'));
+    expect(full.width, normal.width, reason: '「全屏」与「退出全屏」占同一格');
+    expect(
+      tester.getRect(find.bySemanticsLabel('助眠')).left,
+      sleepLeft,
+      reason: '文案变长也不把旁边的助眠 / 电台挤走',
+    );
+  });
+
+  headerTest('全屏态：文案换「退出全屏」、图标换成收拢的四角，点了回调', (tester) async {
+    var toggles = 0;
+    await pumpHeader(
+      tester,
+      1280,
+      onToggleFullscreen: () => toggles++,
+      isFullscreen: true,
+    );
+
+    expect(find.text('退出全屏'), findsOneWidget);
+    expect(find.text('全屏'), findsNothing);
+    expect(find.bySemanticsLabel('退出全屏（显示播放列表）'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('退出全屏（显示播放列表）'));
+    expect(toggles, 1);
+  });
+
+  headerTest('大屏还是文字胶囊：36px 高、宽度撑开', (tester) async {
+    await pumpHeader(tester, 1280, onToggleFullscreen: () {});
+    expect(find.text('全屏'), findsOneWidget);
     expect(find.text('更多'), findsOneWidget);
-    // 桌面不收敛：36px 高、带文字的胶囊（宽度撑开而不是 32 方块）
     final menuSize = tester.getSize(find.bySemanticsLabel('更多'));
     expect(menuSize.height, 36);
     expect(menuSize.width, greaterThan(32));

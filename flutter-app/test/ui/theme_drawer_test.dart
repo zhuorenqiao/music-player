@@ -15,18 +15,12 @@ Widget wrap(ThemeState state) => MultiProvider(
   providers: [ChangeNotifierProvider<ThemeState>.value(value: state)],
   child: MaterialApp(
     theme: buildTheme(tokens: AppTokens.dark),
-    home: Scaffold(
-      body: Center(
-        child: ThemeDrawer(),
-      ),
-    ),
+    home: Scaffold(body: Center(child: ThemeDrawer())),
   ),
 );
 
 void main() {
-  testWidgets('抽屉渲染三段选择与主题色 swatch；选择即时生效、抽屉不关', (
-    tester,
-  ) async {
+  testWidgets('抽屉渲染三段选择与主题色 swatch；选择即时生效、抽屉不关', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 800);
     addTearDown(tester.view.reset);
@@ -58,7 +52,51 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('与 Web 对齐：说明行、药丸分段、竖排 22px 色卡、340 宽', (tester) async {
+  testWidgets('皮肤是三张小样卡；选插画后主题色整组换成说明行', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 800);
+    addTearDown(tester.view.reset);
+    final state = await ThemeState.load(AppPrefs.inMemory());
+    await tester.pumpWidget(wrap(state));
+
+    expect(find.text('皮肤'), findsOneWidget);
+    expect(find.text('经典'), findsOneWidget);
+    expect(find.text('中国风'), findsOneWidget);
+    expect(find.text('插画'), findsOneWidget);
+    expect(find.text('深色霓虹 + 薄荷高光'), findsOneWidget);
+    expect(find.text('宣纸墨色，朱砂点睛'), findsOneWidget);
+    expect(find.text('绘本画风，蓝天白云，夜里换月亮星星'), findsOneWidget);
+
+    // 预览是 40px 高的两色小样（旧实现是两颗 32px 药丸分段）。
+    expect(
+      tester.getSize(find.byKey(const Key('skin-plate-classic'))).height,
+      40,
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('skin-plate-sangmo'))).height,
+      40,
+    );
+    expect(tester.getSize(find.byKey(const Key('skin-plate-kids'))).height, 40);
+
+    // 默认经典：主题色那一组在。
+    expect(find.text('主题色'), findsOneWidget);
+
+    // 点插画：皮肤立即生效；主题色整组隐藏，改为一行说明（与 Web 一致）。
+    await tester.tap(find.byKey(const Key('skin-option-kids')));
+    await tester.pumpAndSettle();
+    expect(state.skin, AppSkin.kids);
+    expect(find.text('主题色'), findsNothing);
+    expect(find.text('这套皮肤自带配色，主题色只在「经典」皮肤下生效。'), findsOneWidget);
+
+    // 再点回经典：主题色重新出现。
+    await tester.tap(find.byKey(const Key('skin-option-classic')));
+    await tester.pumpAndSettle();
+    expect(state.skin, AppSkin.classic);
+    expect(find.text('主题色'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('与 Web 对齐：说明行、药丸分段、竖排 22px 色卡、392 宽', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 800);
     addTearDown(tester.view.reset);
@@ -69,11 +107,16 @@ void main() {
     expect(tester.getSize(find.byType(ThemeDrawer)).width, ThemeDrawer.width);
 
     // 抬头多了说明行（`.drawer__hint`，一级菜单那档没有）。
-    expect(find.text('明暗和主题色分开设置，选择会记住'), findsOneWidget);
+    expect(find.text('皮肤、明暗和主题色分开设置，选择会记住'), findsOneWidget);
 
     // 三段选择是一颗药丸里的「渐变」选中块（旧实现是三个独立淡底方块）。
     final seg = tester.widget<AnimatedContainer>(
-      find.ancestor(of: find.text('系统'), matching: find.byType(AnimatedContainer)).first,
+      find
+          .ancestor(
+            of: find.text('系统'),
+            matching: find.byType(AnimatedContainer),
+          )
+          .first,
     );
     final segDecoration = seg.decoration! as BoxDecoration;
     expect(segDecoration.gradient, isNotNull, reason: '选中项铺强调色渐变');
@@ -133,8 +176,7 @@ void main() {
     await tester.pumpWidget(wrap(state));
 
     Color dotOf(String id) {
-      final box = tester
-          .widget<Container>(find.byKey(Key('swatch-dot-$id')));
+      final box = tester.widget<Container>(find.byKey(Key('swatch-dot-$id')));
       return (box.decoration! as BoxDecoration).color!;
     }
 

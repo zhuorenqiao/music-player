@@ -1,10 +1,13 @@
 /**
- * theme.tsx —— 外观设置（明暗模式 + 主题色）
+ * theme.tsx —— 外观设置（皮肤 + 明暗模式 + 主题色）
  *
- * 两个维度分开存，互不影响：
+ * 三个维度分开存，互不影响：
+ *   · 皮肤：classic（原版霓虹）/ sangmo（中国风：宣纸墨色 + 朱砂）/
+ *           kids（插画：日间蓝天白云、夜间月亮星星）
  *   · 明暗模式：system（跟随系统）/ light / dark
- *   · 主题色：mint / pink / blue
- * 最终只往 <html> 上落两个属性，具体颜色全部由 CSS 变量决定，组件层不碰颜色：
+ *   · 主题色：mint / pink / blue（非经典皮肤由皮肤自己定色，主题色不参与）
+ * 最终只往 <html> 上落三个属性，具体颜色全部由 CSS 变量决定，组件层不碰颜色：
+ *   data-skin="classic|sangmo|kids"
  *   data-mode="dark|light"   实际生效的明暗（system 在这里解析成具体值）
  *   data-accent="mint|pink|blue"
  */
@@ -16,9 +19,27 @@ import { Storage } from '../lib/storage.js';
 import { applyFavicon } from '../lib/favicon';
 import { STORAGE_KEYS } from './constants';
 
+export type Skin = 'classic' | 'sangmo' | 'kids';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ThemeColor = 'mint' | 'pink' | 'blue';
 export type ResolvedMode = 'light' | 'dark';
+
+/** 皮肤选项：两枚颜色给抽屉画同一套「底色 / 重点色」小样 */
+export interface SkinOption {
+  id: Skin;
+  name: string;
+  hint: string;
+  swatch: [string, string];
+}
+
+export const SKIN_OPTIONS: SkinOption[] = [
+  { id: 'classic', name: '经典', hint: '深色霓虹 + 薄荷高光', swatch: ['#0a0e14', '#2ee6a8'] },
+  // 显示名从「桑墨」改成「中国风」；id 仍是 sangmo，老用户已存的皮肤设置不能丢
+  { id: 'sangmo', name: '中国风', hint: '宣纸墨色，朱砂点睛', swatch: ['#f5f2ec', '#b0563a'] },
+  // 插画（原「儿童」）：白天蓝天白云、夜里月亮星星（跟着明暗模式走）。
+  // 显示名改了，id 仍是 kids —— 老用户已存的皮肤设置不能丢
+  { id: 'kids', name: '插画', hint: '绘本画风，蓝天白云，夜里换月亮星星', swatch: ['#9ed8ff', '#0f2148'] },
+];
 
 export interface ModeOption {
   id: ThemeMode;
@@ -45,12 +66,14 @@ export const COLOR_OPTIONS: ColorOption[] = [
 ];
 
 interface ThemeContextValue {
+  skin: Skin;
   mode: ThemeMode;
   color: ThemeColor;
   /** system 解析后的实际明暗，给需要「浅色底压暗文字」的地方用 */
   resolvedMode: ResolvedMode;
-  /** 明暗 + 主题色的组合 key：波形这类「变了就重画」的地方拿它做依赖 */
+  /** 皮肤 + 明暗 + 主题色的组合 key：波形这类「变了就重画」的地方拿它做依赖 */
   themeKey: string;
+  setSkin: (next: Skin) => void;
   setMode: (next: ThemeMode) => void;
   setColor: (next: ThemeColor) => void;
 }
@@ -64,6 +87,15 @@ const isMode = (value: unknown): value is ThemeMode => (
 const isColor = (value: unknown): value is ThemeColor => (
   value === 'mint' || value === 'pink' || value === 'blue'
 );
+
+const isSkin = (value: unknown): value is Skin => (
+  value === 'classic' || value === 'sangmo' || value === 'kids'
+);
+
+function readSkin(): Skin {
+  const stored = Storage.read(STORAGE_KEYS.themeSkin, null);
+  return isSkin(stored) ? stored : 'classic';
+}
 
 /** 老版本只存一个 theme 键（mint / pink / blue / light），读到它就折成新的两个维度 */
 function readLegacyTheme(): unknown {
@@ -98,6 +130,7 @@ function readColor(): ThemeColor {
 const readSystemDark = (): boolean => window.matchMedia('(prefers-color-scheme: dark)').matches;
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
+  const [skin, setSkinState] = useState<Skin>(readSkin);
   const [mode, setModeState] = useState<ThemeMode>(readMode);
   const [color, setColorState] = useState<ThemeColor>(readColor);
   const [systemDark, setSystemDark] = useState(readSystemDark);
@@ -113,11 +146,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const resolvedMode: ResolvedMode = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode;
 
-  // 用 layout effect：首帧就换上属性，切主题不会先闪一帧旧色
+// 用 layout effect：首帧就换上属性，切主题不会先闪一帧旧色
   useLayoutEffect(() => {
     const root = document.documentElement;
+    root.dataset.skin = skin;
     root.dataset.mode = resolvedMode;
     root.dataset.accent = color;
+    // 手机浏览器的「自动深色 / 夜间模式」是按 root 的 color-scheme 决定要不要把页面
+    // 再压暗一遍的：浅色主题如果只写 color-scheme: light（或不写），系统深色时整页
+    // 会被浏览器二次压暗，宣纸变墨、看上去仍是深色。这里用内联值落成 only light
+    // （内联优先级最高，样式表里同权重的规则覆盖不掉）；深色时清空，交回样式表决定。
+    root.style.setProperty('color-scheme', resolvedMode === 'light' ? 'only light' : '');
     // 老属性留着会命中旧的 [data-theme] 选择器，清掉
     delete root.dataset.theme;
     // 手机浏览器的工具栏 / 状态栏底色跟着当前模式走：否则系统深色时，
@@ -131,7 +170,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (accent) {
       applyFavicon(accent);
     }
-  }, [resolvedMode, color]);
+  }, [skin, resolvedMode, color]);
+
+  const setSkin = useCallback((next: Skin) => {
+    setSkinState(next);
+    Storage.write(STORAGE_KEYS.themeSkin, next);
+  }, []);
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
@@ -143,14 +187,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     Storage.write(STORAGE_KEYS.themeColor, next);
   }, []);
 
-  const value = useMemo<ThemeContextValue>(() => ({
+const value = useMemo<ThemeContextValue>(() => ({
+    skin,
     mode,
     color,
     resolvedMode,
-    themeKey: `${resolvedMode}-${color}`,
+    themeKey: `${skin}-${resolvedMode}-${color}`,
+    setSkin,
     setMode,
     setColor,
-  }), [mode, color, resolvedMode, setMode, setColor]);
+  }), [skin, mode, color, resolvedMode, setSkin, setMode, setColor]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

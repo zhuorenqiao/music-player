@@ -40,6 +40,21 @@ $index = Join-Path $snapshot "index.html"
 (Get-Content -LiteralPath $index -Raw).Replace('<base href="/">', "<base href=""$BaseHref"">") |
   Set-Content -LiteralPath $index -Encoding utf8
 
+# 3. 发布包限 20MB（2026-12-10）：快照里的全量霞鹜文楷（25.3MB）换成子集
+#    （3.5MB，ASCII / 标点 / 全角 / GB2312 汉字 / 假名，见 tool\subset_lyric_wenkai.py）。
+#    子集缺的罕用字走 fontFamilyFallback（Noto Serif SC → KaiTi → LightSans）。
+#    安卓与本地 build/web 不受影响，仍是全量字体。
+$wenkaiSubset = Join-Path $root "assets\fonts\web\LyricWenKai.ttf"
+$wenkaiInSnapshot = Join-Path $snapshot "assets\assets\fonts\LyricWenKai.ttf"
+if (Test-Path $wenkaiSubset -PathType Leaf) {
+  if (-not (Test-Path $wenkaiInSnapshot -PathType Leaf)) {
+    throw "快照里找不到 LyricWenKai.ttf（$wenkaiInSnapshot）：pubspec 的 assets 路径变了？"
+  }
+  Copy-Item -LiteralPath $wenkaiSubset -Destination $wenkaiInSnapshot -Force
+} else {
+  Write-Warning "缺少文楷 Web 子集（$wenkaiSubset），快照将带着 25MB 全量字体 —— 发布会超 20MB 限制。先跑：python tool\subset_lyric_wenkai.py"
+}
+
 $sizeMb = [math]::Round(((Get-ChildItem -LiteralPath $web -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
 Write-Output "build/web 已就绪：$sizeMb MB"
 Write-Output "发布快照：$snapshot（base=$BaseHref）"

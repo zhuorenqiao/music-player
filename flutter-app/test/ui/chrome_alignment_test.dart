@@ -78,7 +78,6 @@ void main() {
                   onClearPlaylist: () async {},
                   onOpenRadio: () {},
                   onOpenSleep: () {},
-                  onSwitchView: () {},
                 ),
                 stage: const SizedBox(width: 600, height: 300),
                 panel: const SizedBox(width: 400, height: 300),

@@ -66,7 +66,8 @@ String toHexString(Color color) {
   return '#${two(_ch(color.r))}${two(_ch(color.g))}${two(_ch(color.b))}';
 }
 
-/// `--lyric-hl` 的解析结果：用户没选过（`''`）就跟随 `--accent-light`；
+/// `--lyric-hl` 的解析结果：用户没选过（`''`）就跟随当前皮肤的默认高亮色
+///（经典 = [accentLight]，中国风 = 墨色 / 纸白，用 [lyricDefault] 传）；
 /// 选过就用那个色，浅色主题下再按 [highlightOnLight] 压暗。
 ///
 /// 对应 React `src/state/theme.tsx:66-70`（歌词当前行）与 `:160-219`（压暗公式）：
@@ -76,11 +77,13 @@ String toHexString(Color color) {
 Color lyricHighlightColor({
   required String picked,
   required Color accentLight,
+  Color? lyricDefault,
   required Brightness brightness,
 }) {
-  if (picked.isEmpty) return accentLight;
+  final fallback = lyricDefault ?? accentLight;
+  if (picked.isEmpty) return fallback;
   final parsed = parseHexColor(picked);
-  if (parsed == null) return accentLight;
+  if (parsed == null) return fallback;
   return brightness == Brightness.light ? highlightOnLight(parsed) : parsed;
 }
 

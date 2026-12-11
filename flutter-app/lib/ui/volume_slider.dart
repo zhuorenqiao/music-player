@@ -3,6 +3,10 @@
 // 音量块：对译 `src/App.tsx:1018-1034` 与 `src/styles/app.css` 的 `.volume*`
 // （:1271-1369）。静音按钮（40×40 圆钮，图标随电平换档）+ 0~1 滑轨。
 //
+//   静音钮就是原版 `.btn`（`.volume > .btn` 只改尺寸，底色与墨色都继承
+//   `app.css:757-767` 的 `background: var(--surface)` / `color: var(--text)`）——
+//   与播放 / 上一首 / 下一首同一规格：白底实心圆。
+//
 //   - 电平档位与原版 `VolumeIcon level` 同一套分界（0 / <0.4 / <0.75 / 其余），
 //     静音时读作 0，图标必是「关闭」那一档；
 //   - **拖动过程中只改本地值，松手才交给状态层**：原版 `onChange` 只在释放时
@@ -97,6 +101,11 @@ class _VolumeSliderState extends State<VolumeSlider> {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(color: tokens.border),
+                // 2026-12-11 修：这颗钮原版就是 `.btn`（`background: var(--surface)`、
+                // `color: var(--text)`，app.css:757-767），与播放 / 上一首 / 下一首
+                // 同一个规格 —— 少了这层底色，插画皮肤下它就成了一枚只留细描边的
+                // 「空圆」，草绿直接从按钮里透上来，与旁边的白圆钮不是一套。
+                color: tokens.surface,
               ),
               child: InkWell(
                 onTap: widget.onToggleMute,
@@ -105,7 +114,9 @@ class _VolumeSliderState extends State<VolumeSlider> {
                 child: Icon(
                   _iconFor(shown),
                   size: 18,
-                  color: _muted ? tokens.textFaint : tokens.textDim,
+                  // 图标同 `.btn { color: var(--text) }`：静音与否只换图标形状
+                  // （原版 `VolumeIcon level`），不换颜色。
+                  color: tokens.text,
                 ),
               ),
             ),

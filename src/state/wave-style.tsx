@@ -104,8 +104,14 @@ export function WaveStyleProvider({ children }: { children: ReactNode }) {
     const effective = resolvedMode === 'light' && lyricColor ? highlightOnLight(lyricColor) : lyricColor;
     if (effective) {
       root.style.setProperty('--lyric-hl', effective);
+      // 插画皮肤的画上文字（skin-kids.css 第 6 节）：彩色高亮配白描边，
+      // 把彩字从树冠 / 天空里剥出来。
+      root.style.setProperty('--lyric-hl-edge', 'rgba(255, 255, 255, 0.96)');
     } else {
       root.style.removeProperty('--lyric-hl');
+      // 回到默认色（插画浅色下就是白字）时撤掉这条，让 CSS 的默认黑描边
+      // 接管 —— 白边压在白字下面等于没有边。
+      root.style.removeProperty('--lyric-hl-edge');
     }
     setWaveAccent(effective || null);
   }, [lyricColor, resolvedMode]);

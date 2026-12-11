@@ -68,11 +68,12 @@ void main() {
     await tester.tap(find.text('T'));
     await tester.pump();
 
-    // 色板：8 颗，顺序里的第一颗与最后一颗都在
-    for (final preset in kLyricColorPresets) {
+    // 色板：8 颗（经典皮肤：薄荷（默认）…白），顺序里的第一颗与最后一颗都在
+    final presets = lyricColorPresets(sangmo: false, dark: false);
+    for (final preset in presets) {
       expect(find.byTooltip(preset.name), findsOneWidget);
     }
-    expect(kLyricColorPresets.length, 8);
+    expect(presets.length, 8);
 
     // 字号：滑杆 + 默认读数
     expect(find.byKey(const Key('lyric-scale-slider')), findsOneWidget);

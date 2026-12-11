@@ -1,4 +1,4 @@
-﻿// lib/theme/app_tokens.dart
+// lib/theme/app_tokens.dart
 import 'package:flutter/material.dart';
 
 /// 设计 token 表：字段名与 `src/styles/app.css` 的 `:root` 变量一一对应。
@@ -79,6 +79,7 @@ class AppTokens {
     required this.vinylHi,
     required this.vinylLine,
     required this.accentSoftHover,
+    this.lyricHlDefault,
   });
 
   /// 主题标识，仅用于日志 / 调试与测试断言。
@@ -107,6 +108,16 @@ class AppTokens {
 
   /// `--accent-light`（歌词当前行高亮色 `--lyric-hl` 的默认值）
   final Color accentLight;
+
+  /// `--lyric-hl-default`：**当前皮肤自己的**歌词默认高亮色。
+  ///
+  /// 经典皮肤为空 → 跟随 [accentLight]；中国风显式给墨色 / 纸白，
+  /// 因为那边 `--accent-light` 是朱砂（点睛色），不再兼任歌词色。
+  /// 「T」色板第一颗读 [lyricDefault]，色点与点选结果才会是同一个颜色。
+  final Color? lyricHlDefault;
+
+  /// 用户没选过颜色时，歌词当前行真正落的颜色。
+  Color get lyricDefault => lyricHlDefault ?? accentLight;
 
   /// `--accent-ink`
   final Color accentInk;
@@ -830,6 +841,488 @@ class AppTokens {
     vinylLine: Color(0x29FFFFFF),
     accentSoftHover: Color(0x383B7CF6), // rgb(59 124 246 / 0.22)
   );
+
+  /// 以本表为底、逐字段覆写（null = 沿用）。
+  ///
+  /// 中国风不是「再抄一遍 63 个字段」：它九成沿用经典表的形状（阴影半径、字号口径），
+  /// 只有颜色和「玻璃」相关的几项归零。用这个拷贝器拼皮肤，改一处 CSS 只补一行。
+  AppTokens copyWith({
+    String? name,
+    Color? bg,
+    Color? bgGradA,
+    Color? bgGradB,
+    Color? text,
+    Color? textDim,
+    Color? textFaint,
+    Color? accent,
+    Color? accentLight,
+    Color? accentInk,
+    (int, int, int)? accentRgb,
+    Color? danger,
+    Color? dangerInk,
+    Color? toastBg,
+    Color? toastErrorBg,
+    Color? border,
+    Color? borderStrong,
+    Color? cardA,
+    Color? cardB,
+    Color? panelA,
+    Color? panelB,
+    Color? sheetA,
+    Color? sheetB,
+    Color? barA,
+    Color? barB,
+    Color? progressTrack,
+    Color? sliderThumb,
+    Color? tint1,
+    Color? accentSoft,
+    Color? accentLine,
+    Color? dangerSoft,
+    Color? dangerLine,
+    List<BoxShadow>? shadowCard,
+    List<BoxShadow>? shadowBar,
+    List<BoxShadow>? shadowPop,
+    double? glassBlurSigma,
+    Color? lightboxScrim,
+    Color? glowA,
+    Color? glowB,
+    Color? surface,
+    Color? surface2,
+    Color? surface3,
+    Color? scrim,
+    Color? scrimStrong,
+    double? pastOpacity,
+    double? pastOpacityPage,
+    Color? scrollThumb,
+    Color? frostSheenA,
+    Color? frostSheenB,
+    Color? frostBloom,
+    Color? frostTint,
+    double? frostCoverOpacity,
+    double? frostCoverBlur,
+    double? frostCoverSat,
+    double? frostCoverBrightness,
+    Color? frostVeilA,
+    Color? frostVeilB,
+    Color? vinylLow,
+    Color? vinylMid,
+    Color? vinylHi,
+    Color? vinylLine,
+    Color? accentSoftHover,
+    Color? lyricHlDefault,
+  }) => AppTokens(
+    name: name ?? this.name,
+    bg: bg ?? this.bg,
+    bgGradA: bgGradA ?? this.bgGradA,
+    bgGradB: bgGradB ?? this.bgGradB,
+    text: text ?? this.text,
+    textDim: textDim ?? this.textDim,
+    textFaint: textFaint ?? this.textFaint,
+    accent: accent ?? this.accent,
+    accentLight: accentLight ?? this.accentLight,
+    accentInk: accentInk ?? this.accentInk,
+    accentRgb: accentRgb ?? this.accentRgb,
+    danger: danger ?? this.danger,
+    dangerInk: dangerInk ?? this.dangerInk,
+    toastBg: toastBg ?? this.toastBg,
+    toastErrorBg: toastErrorBg ?? this.toastErrorBg,
+    border: border ?? this.border,
+    borderStrong: borderStrong ?? this.borderStrong,
+    cardA: cardA ?? this.cardA,
+    cardB: cardB ?? this.cardB,
+    panelA: panelA ?? this.panelA,
+    panelB: panelB ?? this.panelB,
+    sheetA: sheetA ?? this.sheetA,
+    sheetB: sheetB ?? this.sheetB,
+    barA: barA ?? this.barA,
+    barB: barB ?? this.barB,
+    progressTrack: progressTrack ?? this.progressTrack,
+    sliderThumb: sliderThumb ?? this.sliderThumb,
+    tint1: tint1 ?? this.tint1,
+    accentSoft: accentSoft ?? this.accentSoft,
+    accentLine: accentLine ?? this.accentLine,
+    dangerSoft: dangerSoft ?? this.dangerSoft,
+    dangerLine: dangerLine ?? this.dangerLine,
+    shadowCard: shadowCard ?? this.shadowCard,
+    shadowBar: shadowBar ?? this.shadowBar,
+    shadowPop: shadowPop ?? this.shadowPop,
+    glassBlurSigma: glassBlurSigma ?? this.glassBlurSigma,
+    lightboxScrim: lightboxScrim ?? this.lightboxScrim,
+    glowA: glowA ?? this.glowA,
+    glowB: glowB ?? this.glowB,
+    surface: surface ?? this.surface,
+    surface2: surface2 ?? this.surface2,
+    surface3: surface3 ?? this.surface3,
+    scrim: scrim ?? this.scrim,
+    scrimStrong: scrimStrong ?? this.scrimStrong,
+    pastOpacity: pastOpacity ?? this.pastOpacity,
+    pastOpacityPage: pastOpacityPage ?? this.pastOpacityPage,
+    scrollThumb: scrollThumb ?? this.scrollThumb,
+    frostSheenA: frostSheenA ?? this.frostSheenA,
+    frostSheenB: frostSheenB ?? this.frostSheenB,
+    frostBloom: frostBloom ?? this.frostBloom,
+    frostTint: frostTint ?? this.frostTint,
+    frostCoverOpacity: frostCoverOpacity ?? this.frostCoverOpacity,
+    frostCoverBlur: frostCoverBlur ?? this.frostCoverBlur,
+    frostCoverSat: frostCoverSat ?? this.frostCoverSat,
+    frostCoverBrightness:
+        frostCoverBrightness ?? this.frostCoverBrightness,
+    frostVeilA: frostVeilA ?? this.frostVeilA,
+    frostVeilB: frostVeilB ?? this.frostVeilB,
+    vinylLow: vinylLow ?? this.vinylLow,
+    vinylMid: vinylMid ?? this.vinylMid,
+    vinylHi: vinylHi ?? this.vinylHi,
+    vinylLine: vinylLine ?? this.vinylLine,
+    accentSoftHover: accentSoftHover ?? this.accentSoftHover,
+    lyricHlDefault: lyricHlDefault ?? this.lyricHlDefault,
+  );
+
+  /// 中国风 · 浅色：`skin-sangmo.css` 的日间一套（纸 #f5f2ec、朱砂 #b0563a、
+  /// 墨字 #1c1a17）。玻璃膜与磨砂在这套皮肤里不存在（React 是把
+  /// `.player::before` / `.glass-frost` 直接关掉），所以 frost 相关项全部归零。
+  static final AppTokens sangmoLight = lightMint.copyWith(
+    name: 'sangmo-light',
+    bg: const Color(0xFFF5F2EC), // --sangmo-paper
+    bgGradA: const Color(0xFFF8F5EF),
+    bgGradB: const Color(0xFFECE6DB),
+    text: const Color(0xFF1C1A17),
+    textDim: const Color(0xFF5B554C),
+    textFaint: const Color(0xFF726B60),
+    accent: const Color(0xFFB0563A),
+    accentLight: const Color(0xFFA64F32),
+    accentInk: const Color(0xFFFFF8F4),
+    accentRgb: (176, 86, 58),
+    // 中国风的歌词默认高亮色是墨色（朱砂只做点睛），不是 accentLight
+    lyricHlDefault: const Color(0xFF1C1A17),
+    danger: const Color(0xFFB23A33),
+    dangerInk: const Color(0xFF8E2B25),
+    toastBg: const Color(0xF7FBF8F3),
+    toastErrorBg: const Color(0xF7FFF2F0),
+    border: const Color(0x1C1C1A17),
+    borderStrong: const Color(0x331C1A17),
+    cardA: const Color(0x00FBF8F3),
+    cardB: const Color(0x00F7F3EC),
+    panelA: const Color(0xE6FBF8F3),
+    panelB: const Color(0xE0F5F1E9),
+    sheetA: const Color(0xFFFBF8F3),
+    sheetB: const Color(0xFFF4F0E7),
+    barA: const Color(0x00FAF7F1),
+    barB: const Color(0x00F6F2EB),
+    progressTrack: const Color(0x171C1A17),
+    sliderThumb: const Color(0xFFFFFFFF),
+    tint1: const Color(0x091C1A17),
+    accentSoft: const Color(0x17B0563A),
+    accentLine: const Color(0x52B0563A),
+    dangerSoft: const Color(0x14B23A33),
+    dangerLine: const Color(0x4DB23A33),
+    shadowCard: const <BoxShadow>[
+      BoxShadow(
+        color: Color(0x4D1C1A17),
+        offset: Offset(0, 20),
+        blurRadius: 44,
+        spreadRadius: -34,
+      ),
+    ],
+    shadowBar: const <BoxShadow>[
+      BoxShadow(
+        color: Color(0x421C1A17),
+        offset: Offset(0, -14),
+        blurRadius: 44,
+        spreadRadius: -30,
+      ),
+    ],
+    shadowPop: const <BoxShadow>[
+      BoxShadow(
+        color: Color(0x731C1A17),
+        offset: Offset(0, 24),
+        blurRadius: 52,
+        spreadRadius: -28,
+      ),
+    ],
+    glassBlurSigma: 0,
+    lightboxScrim: const Color(0xDB1C1A17),
+    glowA: const Color(0x0FB0563A),
+    glowB: const Color(0x0D786E5A),
+    surface: const Color(0xFFFBF8F3),
+    surface2: const Color(0xFFFFFFFF),
+    surface3: const Color(0xFFFFFDF8),
+    scrim: const Color(0x571C1A17),
+    scrimStrong: const Color(0x701C1A17),
+    scrollThumb: const Color(0x421C1A17),
+    frostSheenA: const Color(0x00FFFFFF),
+    frostSheenB: const Color(0x00FFFFFF),
+    frostBloom: const Color(0x00FFFFFF),
+    frostTint: const Color(0x00B0563A),
+    frostCoverOpacity: 0,
+    frostCoverBlur: 0,
+    frostCoverSat: 1,
+    frostCoverBrightness: 1,
+    frostVeilA: const Color(0x00000000),
+    frostVeilB: const Color(0x00000000),
+    vinylLow: const Color(0xFF0D0C0A),
+    vinylMid: const Color(0x17FFFFFF),
+    vinylHi: const Color(0xFF2A2724),
+    vinylLine: const Color(0x29FFFFFF),
+    accentSoftHover: const Color(0x38B0563A),
+  );
+
+  /// 中国风 · 深色：夜间一套（纸 #141312、陶土 #d07c58、月白字 #f3efe8）。
+  static final AppTokens sangmoDark = dark.copyWith(
+    name: 'sangmo-dark',
+    bg: const Color(0xFF141312),
+    bgGradA: const Color(0xFF1A1817),
+    bgGradB: const Color(0xFF0F0E0D),
+    text: const Color(0xFFF3EFE8),
+    textDim: const Color(0xFFB6AEA3),
+    textFaint: const Color(0xFF8F8779),
+    accent: const Color(0xFFD07C58),
+    accentLight: const Color(0xFFDE9068),
+    accentInk: const Color(0xFF1A1412),
+    accentRgb: (208, 124, 88),
+    // 夜间的默认高亮色是纸白（app.css 的 --lyric-hl-default: #f3efe8）
+    lyricHlDefault: const Color(0xFFF3EFE8),
+    danger: const Color(0xFFD9635A),
+    dangerInk: const Color(0xFFF0C2BD),
+    toastBg: const Color(0xF21E1C1A),
+    toastErrorBg: const Color(0xF53A1613),
+    border: const Color(0x1CF3EFE8),
+    borderStrong: const Color(0x33F3EFE8),
+    cardA: const Color(0x001C1A18),
+    cardB: const Color(0x00141211),
+    panelA: const Color(0xB81C1A18),
+    panelB: const Color(0xB3151312),
+    sheetA: const Color(0xFF1C1A18),
+    sheetB: const Color(0xFF141211),
+    barA: const Color(0x00181614),
+    barB: const Color(0x0012100F),
+    progressTrack: const Color(0x1AF3EFE8),
+    sliderThumb: const Color(0xFFFFFFFF),
+    tint1: const Color(0x0AF3EFE8),
+    accentSoft: const Color(0x21D07C58),
+    accentLine: const Color(0x52D07C58),
+    dangerSoft: const Color(0x1FD9635A),
+    dangerLine: const Color(0x5CD9635A),
+    shadowCard: const <BoxShadow>[
+      BoxShadow(
+        color: Color(0xBF000000),
+        offset: Offset(0, 20),
+        blurRadius: 44,
+        spreadRadius: -30,
+      ),
+    ],
+    shadowBar: const <BoxShadow>[
+      BoxShadow(
+        color: Color(0xBF000000),
+        offset: Offset(0, -14),
+        blurRadius: 44,
+        spreadRadius: -26,
+      ),
+    ],
+    shadowPop: const <BoxShadow>[
+      BoxShadow(
+        color: Color(0xE6000000),
+        offset: Offset(0, 24),
+        blurRadius: 52,
+        spreadRadius: -24,
+      ),
+    ],
+    glassBlurSigma: 0,
+    lightboxScrim: const Color(0xDB080706),
+    glowA: const Color(0x14D07C58),
+    glowB: const Color(0x0D786E5A),
+    surface: const Color(0xFF1C1A18),
+    surface2: const Color(0xFF232120),
+    surface3: const Color(0xFF2A2725),
+    scrim: const Color(0x9E080706),
+    scrimStrong: const Color(0xB8080706),
+    scrollThumb: const Color(0x47F3EFE8),
+    frostSheenA: const Color(0x00FFFFFF),
+    frostSheenB: const Color(0x00FFFFFF),
+    frostBloom: const Color(0x00FFFFFF),
+    frostTint: const Color(0x00D07C58),
+    frostCoverOpacity: 0,
+    frostCoverBlur: 0,
+    frostCoverSat: 1,
+    frostCoverBrightness: 1,
+    frostVeilA: const Color(0x00000000),
+    frostVeilB: const Color(0x00000000),
+    vinylLow: const Color(0xFF100E0B),
+    vinylMid: const Color(0x1AFFFFFF),
+    vinylHi: const Color(0xFF3C362D),
+    vinylLine: const Color(0x2EFFFFFF),
+    accentSoftHover: const Color(0x38D07C58),
+  );
+
+  /// 插画 · 浅色：`skin-kids.css` 第 1 节逐项取值。
+  ///
+  /// 这不是「蓝色版浅色薄荷」：整页画从卡后透上来，卡面是掺了 30%
+  /// 深蓝墨的半透明玻璃（0.86 → 0.66）；透明度越低，外层 alpha 越高、
+  /// 卡面越沉，滑杆 100 时整层归零，插画完整露出来。
+  /// 封面糊成的色雾整层关掉（React `kids .player > .glass-frost { display:none }`），
+  /// 所以 frostCover* 全部归零；磨砂滑杆只糊画（由 KidsBackdrop 承担）。
+  static final AppTokens kidsLight = lightMint.copyWith(
+    name: 'kids-light',
+    bg: const Color(0xFFCFE9FF),
+    bgGradA: const Color(0xFFA9D8FF),
+    bgGradB: const Color(0xFFEEF9FF),
+    text: const Color(0xFF16324F),
+    textDim: const Color(0xFF274056),
+    textFaint: const Color(0xFF334D66),
+    accent: const Color(0xFF2F9BFF),
+    accentLight: const Color(0xFF075A9E),
+    accentInk: const Color(0xFFFFFFFF),
+    accentRgb: (47, 155, 255),
+    danger: const Color(0xFFE5484D),
+    dangerInk: const Color(0xFFB0242B),
+    toastBg: const Color(0xF7FFFFFF),
+    toastErrorBg: const Color(0xFFFFF1F2),
+    border: const Color(0x1F153A5E),
+    borderStrong: const Color(0x38153A5E),
+    // 卡面渐变 = React `--card-a / --card-b` 的 color-mix 结果，取浏览器算完的值：
+    //   color-mix(in srgb, #16324f 30%, rgba(248,252,255,.8))
+    //     → color(srgb .663383 .711901 .759234 / .86)      = rgba(169,182,194,.86)
+    //   color-mix(in srgb, #0b1834 30%, rgba(236,248,255,.52))
+    //     → color(srgb .527495 .576323 .64092 / .665098)   ≈ rgba(134,147,163,.665)
+    // 原来是 (180,188,201)/.84 → (168,181,194)/.90 的近白：整页因此比 React 亮
+    // 15~18 级（2026-12-11 量到）。`--glass-level` 之外不再另调 alpha。
+    cardA: const Color(0xDBA9B6C2),
+    cardB: const Color(0xA98693A3),
+    panelA: const Color(0xFFFFFFFF),
+    panelB: const Color(0xFFF3FAFF),
+    sheetA: const Color(0xFFFFFFFF),
+    sheetB: const Color(0xFFF2F9FF),
+    barA: const Color(0xEBFFFFFF),
+    barB: const Color(0xFAF7FCFF),
+    progressTrack: const Color(0x1A153A5E),
+    sliderThumb: const Color(0xFFFFFFFF),
+    tint1: const Color(0x0A153A5E),
+    accentSoft: const Color(0x1F2F9BFF),
+    accentLine: const Color(0x572F9BFF),
+    dangerSoft: const Color(0x17E5484D),
+    dangerLine: const Color(0x4DE5484D),
+    shadowCard: <BoxShadow>[
+      BoxShadow(
+        color: Color(0x57143C64),
+        offset: Offset(0, 22),
+        blurRadius: 46,
+        spreadRadius: -26,
+      ),
+    ],
+    shadowBar: <BoxShadow>[
+      BoxShadow(
+        color: Color(0x4D143C64),
+        offset: Offset(0, -14),
+        blurRadius: 42,
+        spreadRadius: -28,
+      ),
+    ],
+    shadowPop: <BoxShadow>[
+      BoxShadow(
+        color: Color(0x5C143C64),
+        offset: Offset(0, 22),
+        blurRadius: 48,
+        spreadRadius: -26,
+      ),
+    ],
+    glowA: const Color(0x66FFFFFF),
+    glowB: const Color(0x292F9BFF),
+    surface: const Color(0xDBFFFFFF),
+    surface2: const Color(0xF5FFFFFF),
+    surface3: const Color(0xFFFFFFFF),
+    scrim: const Color(0x4D102A42),
+    scrimStrong: const Color(0x66102A42),
+    scrollThumb: const Color(0x3D153A5E),
+    frostCoverOpacity: 0,
+    frostCoverBlur: 0,
+    frostCoverSat: 1,
+    frostCoverBrightness: 1,
+    accentSoftHover: const Color(0x332F9BFF),
+    lyricHlDefault: const Color(0xFF075A9E),
+  );
+
+  /// 插画 · 深色：夜空 / 月亮星星；卡面是深蓝玻璃（0.80 → 0.64）。
+  static final AppTokens kidsDark = dark.copyWith(
+    name: 'kids-dark',
+    bg: const Color(0xFF0B1834),
+    bgGradA: const Color(0xFF132C57),
+    bgGradB: const Color(0xFF071020),
+    text: const Color(0xFFEDF4FF),
+    textDim: const Color(0xFFB7C6DE),
+    textFaint: const Color(0xFF8FA2BF),
+    accent: const Color(0xFFFFD166),
+    accentLight: const Color(0xFFFFE3A3),
+    accentInk: const Color(0xFF2A1E05),
+    accentRgb: (255, 209, 102),
+    danger: const Color(0xFFFF8F8F),
+    dangerInk: const Color(0xFFFFC3C3),
+    toastBg: const Color(0xF5111F3C),
+    toastErrorBg: const Color(0xF53C161C),
+    border: const Color(0x24D6E6FF),
+    borderStrong: const Color(0x38D6E6FF),
+    cardA: const Color(0xCC16284E),
+    cardB: const Color(0xA30C1832),
+    panelA: const Color(0xFF122347),
+    panelB: const Color(0xFF0B1734),
+    sheetA: const Color(0xFF122347),
+    sheetB: const Color(0xFF0A1530),
+    barA: const Color(0xEB0D1932),
+    barB: const Color(0xFA080F20),
+    progressTrack: const Color(0x1CFFFFFF),
+    sliderThumb: const Color(0xFFFFFFFF),
+    tint1: const Color(0x0BFFFFFF),
+    accentSoft: const Color(0x21FFD166),
+    accentLine: const Color(0x57FFD166),
+    dangerSoft: const Color(0x1FFF8F8F),
+    dangerLine: const Color(0x5CFF8F8F),
+    shadowCard: <BoxShadow>[
+      BoxShadow(
+        color: Color(0xBF000000),
+        offset: Offset(0, 20),
+        blurRadius: 44,
+        spreadRadius: -30,
+      ),
+    ],
+    shadowBar: <BoxShadow>[
+      BoxShadow(
+        color: Color(0xBF000000),
+        offset: Offset(0, -14),
+        blurRadius: 44,
+        spreadRadius: -26,
+      ),
+    ],
+    shadowPop: <BoxShadow>[
+      BoxShadow(
+        color: Color(0xE6000000),
+        offset: Offset(0, 24),
+        blurRadius: 52,
+        spreadRadius: -24,
+      ),
+    ],
+    glowA: const Color(0x1AFFD166),
+    glowB: const Color(0x245A96FF),
+    surface: const Color(0x12FFFFFF),
+    surface2: const Color(0x1CFFFFFF),
+    surface3: const Color(0x24FFFFFF),
+    scrim: const Color(0x99030710),
+    scrimStrong: const Color(0xB3030710),
+    pastOpacity: 0.62,
+    pastOpacityPage: 0.5,
+    scrollThumb: const Color(0x42FFFFFF),
+    frostCoverOpacity: 0,
+    frostCoverBlur: 0,
+    frostCoverSat: 1,
+    frostCoverBrightness: 1,
+    accentSoftHover: const Color(0x38FFD166),
+    lyricHlDefault: const Color(0xFFFFE3A3),
+  );
+
+  /// 插画解析器：只认日 / 夜，主题色不参与（皮肤自带天空蓝 / 月光黄）。
+  static AppTokens resolveKids(String mode) =>
+      mode == 'light' ? kidsLight : kidsDark;
+
+  /// 中国风解析器：皮肤里只有「日 / 夜」两档，主题色不再参与（朱砂是固定的）。
+  static AppTokens resolveSangmo(String mode) =>
+      mode == 'light' ? sangmoLight : sangmoDark;
 
   /// 两维换肤解析器：`(mode, color)` → token 实例。
   ///

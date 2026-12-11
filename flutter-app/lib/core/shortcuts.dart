@@ -40,6 +40,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'device_profile.dart';
+
 /// 一次快退/快进的秒数（README：`←` / `→` = 5 秒）。
 const double kSeekStep = 5;
 
@@ -100,18 +102,37 @@ class CloseOverlayIntent extends Intent {
   const CloseOverlayIntent();
 }
 
-const Map<ShortcutActivator, Intent> _kLightMusicShortcutMap =
+const Map<ShortcutActivator, Intent>
+_kLightMusicShortcutMap = <ShortcutActivator, Intent>{
+  SingleActivator(LogicalKeyboardKey.space): TogglePlayIntent(),
+  SingleActivator(LogicalKeyboardKey.arrowLeft): SeekByIntent(-kSeekStep),
+  SingleActivator(LogicalKeyboardKey.arrowRight): SeekByIntent(kSeekStep),
+  SingleActivator(LogicalKeyboardKey.arrowUp): VolumeByIntent(kVolumeStep),
+  SingleActivator(LogicalKeyboardKey.arrowDown): VolumeByIntent(-kVolumeStep),
+  SingleActivator(LogicalKeyboardKey.keyM): ToggleMuteIntent(),
+  // N / P：与 M 不冲突，也不与系统媒体键冲突（上下曲由 MediaSessionBridge 管）。
+  SingleActivator(LogicalKeyboardKey.keyN): PlayNextIntent(),
+  SingleActivator(LogicalKeyboardKey.keyP): PlayPrevIntent(),
+  // L（开 / 关全屏歌词页）/ Escape（关歌词页）—— T19 落地，见文件头。
+  SingleActivator(LogicalKeyboardKey.keyL): ToggleLyricsPageIntent(),
+  SingleActivator(LogicalKeyboardKey.escape): CloseOverlayIntent(),
+};
+
+/// 电视版快捷键表：**没有方向键**。
+///
+/// 遥控器只有一组方向键 + 确认 + 返回。桌面版把 ←→ 绑成快退 / 快进、↑↓ 绑成
+/// 音量，到了电视上就会把方向键全部吃光：焦点永远停在原处，曲目行、控制条
+/// 上的按钮一个都到不了（Flutter 的 `DirectionalFocusIntent` 拿不到键）。
+/// 这一档因此只留「遥控器上不存在、但插了键盘也能用」的那几个键：
+/// 空格播放 / 暂停、M 静音、N / P 上下曲、L 歌词页、Esc 关层。
+/// 方向键交还给 `WidgetsApp` 的默认快捷键 → Focus 遍历；
+/// 进度的快进 / 快退改由进度条自身获得焦点后用 ←→ 调（见 `progress_slider`）。
+const Map<ShortcutActivator, Intent> _kTvShortcutMap =
     <ShortcutActivator, Intent>{
       SingleActivator(LogicalKeyboardKey.space): TogglePlayIntent(),
-      SingleActivator(LogicalKeyboardKey.arrowLeft): SeekByIntent(-kSeekStep),
-      SingleActivator(LogicalKeyboardKey.arrowRight): SeekByIntent(kSeekStep),
-      SingleActivator(LogicalKeyboardKey.arrowUp): VolumeByIntent(kVolumeStep),
-      SingleActivator(LogicalKeyboardKey.arrowDown): VolumeByIntent(-kVolumeStep),
       SingleActivator(LogicalKeyboardKey.keyM): ToggleMuteIntent(),
-      // N / P：与 M 不冲突，也不与系统媒体键冲突（上下曲由 MediaSessionBridge 管）。
       SingleActivator(LogicalKeyboardKey.keyN): PlayNextIntent(),
       SingleActivator(LogicalKeyboardKey.keyP): PlayPrevIntent(),
-      // L（开 / 关全屏歌词页）/ Escape（关歌词页）—— T19 落地，见文件头。
       SingleActivator(LogicalKeyboardKey.keyL): ToggleLyricsPageIntent(),
       SingleActivator(LogicalKeyboardKey.escape): CloseOverlayIntent(),
     };
@@ -120,8 +141,10 @@ const Map<ShortcutActivator, Intent> _kLightMusicShortcutMap =
 ///
 /// 表里**刻意没有**修饰键组合：原版第一件事就是 `if (altKey || ctrlKey ||
 /// metaKey) return;`，`SingleActivator` 的四个修饰位默认全要求松开，同一件事。
+///
+/// 电视（[DeviceProfile.isTv]）换成 [_kTvShortcutMap]：方向键必须留给焦点遍历。
 Map<ShortcutActivator, Intent> get kLightMusicShortcuts =>
-    _kLightMusicShortcutMap;
+    DeviceProfile.isTv ? _kTvShortcutMap : _kLightMusicShortcutMap;
 
 /// 焦点是不是落在文本输入上（TextField / EditableText / Dropdown 的搜索框）。
 bool _hasTextEditingFocus() {
@@ -166,11 +189,7 @@ class _LightMusicAction<T extends Intent> extends CallbackAction<T> {
 /// （增量，不是绝对值）。界面层负责把它落到播放器上，
 /// core 层不认识 [PlayerState]，方向依赖不反过来。
 class AppShortcuts extends StatelessWidget {
-  const AppShortcuts({
-    required this.child,
-    required this.onAction,
-    super.key,
-  });
+  const AppShortcuts({required this.child, required this.onAction, super.key});
 
   final Widget child;
   final ShortcutCallback onAction;
@@ -246,9 +265,13 @@ class AppShortcuts extends StatelessWidget {
         // 焦点宿主：页面里没落任何控件焦点时，按键由这里交给上面的 Shortcuts。
         // `skipTraversal` 让它不进 Tab 序列（读屏用户不会 Tab 到一个看不见的节点），
         // `autofocus` 让它只在「确实没人聚焦」时才拿初始焦点。
+        //
+        // 电视**不要**这个初始焦点：焦点必须落在播放键上（那颗按钮自己
+        // `autofocus`），用户第一眼就能看到描边、按一下确认就能播放。宿主把
+        // 焦点拿走的话，画面里没有任何东西带焦点，方向键第一下等于白按。
         child: Focus(
           debugLabel: 'light-music-shortcuts-host',
-          autofocus: true,
+          autofocus: !DeviceProfile.isTv,
           skipTraversal: true,
           canRequestFocus: true,
           child: child,

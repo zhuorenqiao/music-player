@@ -12,10 +12,10 @@ import 'package:light_music/ui/glass_control.dart';
 import 'package:light_music/ui/lyric_color_button.dart';
 import 'package:provider/provider.dart';
 
-Widget wrap(ThemeState state) => MultiProvider(
+Widget wrap(ThemeState state, {AppTokens tokens = AppTokens.dark}) => MultiProvider(
   providers: [ChangeNotifierProvider<ThemeState>.value(value: state)],
   child: MaterialApp(
-    theme: buildTheme(tokens: AppTokens.dark),
+    theme: buildTheme(tokens: tokens),
     home: Scaffold(
       body: Center(
         child: Row(
@@ -28,6 +28,13 @@ Widget wrap(ThemeState state) => MultiProvider(
 );
 
 void main() {
+  /// 水滴那颗图标（`Icons.water_drop_outlined`）的 Icon widget。
+  Icon dropIcon(WidgetTester tester) => tester.widget<Icon>(
+    find.byWidgetPredicate(
+      (w) => w is Icon && w.icon == Icons.water_drop_outlined,
+    ),
+  );
+
   testWidgets('水滴按钮打开面板：透明/磨砂两行滑杆与 % 文案', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(600, 600);
@@ -105,6 +112,35 @@ void main() {
       reason: '拖完之后仍由右侧那格静态文案报数',
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('水滴颜色跟顶栏那三颗图标同一档：暗色纯白', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(600, 600);
+    addTearDown(tester.view.reset);
+
+    // 与 header.dart 的 `ink` 一样：暗色统一纯白，不再吃 accentLight。
+    final state = await ThemeState.load(AppPrefs.inMemory());
+    await tester.pumpWidget(wrap(state, tokens: AppTokens.dark));
+    await tester.pump();
+    expect(dropIcon(tester).color, Colors.white);
+  });
+
+  testWidgets('水滴颜色跟顶栏那三颗图标同一档：浅色 text', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(600, 600);
+    addTearDown(tester.view.reset);
+
+    // 浅色与顶栏图标同一档主文本色（CSS `--text` → AppTokens.text）。
+    final state = await ThemeState.load(AppPrefs.inMemory());
+    await tester.pumpWidget(wrap(state, tokens: AppTokens.lightMint));
+    await tester.pump();
+    expect(
+      tester.element(find.byType(GlassControl)).tokens.brightness,
+      Brightness.light,
+      reason: '前提：浅色 token 表确实是 light',
+    );
+    expect(dropIcon(tester).color, AppTokens.lightMint.text);
   });
 
   test('glassLevel 换算：0→1、100→0、50→0.5', () async {

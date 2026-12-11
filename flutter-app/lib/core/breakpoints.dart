@@ -19,6 +19,11 @@ abstract final class Breaks {
   /// 封面加档的起点（含 1180）：`@media (min-width: 1180px) { --cover-size: 248px }`
   /// （app.css:4980-4996）—— 这一档只抬封面，不动骨架。
   static const double wideCover = 1180;
+
+  /// 宽屏控制行「三键居中」的起点（含 1100）：`@media (min-width: 1100px)` 里的
+  /// `.controls { grid-template-columns: minmax(0,1fr) auto auto auto minmax(0,1fr) }`
+  /// （app.css；2026-12-08 起三套皮肤共用这条中线，不再只挂中国风）。
+  static const double controlCenter = 1100;
 }
 
 /// 宽 ≥900 走桌面双栏。
@@ -41,6 +46,10 @@ bool isWide(double width) => width >= Breaks.wide;
 
 /// 宽 ≥1680 为满宽档。
 bool isUltraWide(double width) => width >= Breaks.ultra;
+
+/// 宽 ≥1100：控制行排成「左右等宽留白 + 中间三键」，三键因此落在播放卡中线上
+/// （app.css 的 `@media (min-width: 1100px)`，三套皮肤同一条规则）。
+bool isControlCenter(double width) => width >= Breaks.controlCenter;
 
 /// 整页盒的最大宽度三档：`.app { max-width }` 在 1180 / 1360 / 1680 之间跳。
 ///
@@ -105,6 +114,22 @@ double kCoverSize(double width, {double? viewportHeight}) {
   return _clamp(108, (viewportHeight ?? 700) * 0.24, 150);
 }
 
+/// 播放卡（Stage）里唱片容器的直径 —— `.stage__cover-wrap` 的实际宽度。
+///
+/// - 宽 ≥900：就是 [kCoverSize]（桌面四档，另有 46vh / 340 的高度上限）；
+/// - 宽 <900：`clamp(176px, 28vh, 212px)`（app.css 手机档的 `--disc-size`，
+///   与 React 端 2026-12-03 之后的取值一致）。唱片不再按「封面基准 × 1.2」算：
+///   480×746 给 209（原 176 / Flutter 原 180），390×844 封顶 212，320×640 保底 176。
+///
+/// 手机上这 176 的下限是给歌词留位置，212 的上限是给歌词窗留住 ~4 行双语；
+/// 两端都要改时先看 480×746 与 390×844 两个档的歌词窗高度。
+double kStageDiscSize(double width, double viewportHeight) {
+  if (width >= Breaks.desktop) {
+    return kCoverSize(width, viewportHeight: viewportHeight);
+  }
+  return _clamp(176, viewportHeight * 0.28, 212);
+}
+
 /// 播放卡里歌词块的宽度上限：`.stage__lyrics { max-width }` 的三档
 /// （app.css:4955-4957 / :5050-5052 / :5084-5086）。
 ///
@@ -136,6 +161,9 @@ const double kTouchTarget = 44;
 
 /// `--radius-xl: 24px`
 const double kRadiusXl = 24;
+
+/// 插画皮肤的卡面圆角：`skin-kids.css:131` 把 `--radius-xl` 覆写成 26。
+const double kKidsRadiusXl = 26;
 
 /// `--radius-lg: 16px`
 const double kRadiusLg = 16;

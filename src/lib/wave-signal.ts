@@ -66,8 +66,9 @@ function fallbackBands(seed: string, count: number, phase: number, out: Float32A
     const t = i / Math.max(1, count - 1);
     const bell = Math.exp(-((t - center) ** 2) / (2 * spread * spread));
     const jitter = 0.72 + ((hashString(`${seed}#${i}`) % 1000) / 1000) * 0.45;
-    // 两端强制压低，形成「中间高、两头贴地」
-    const edge = Math.min(1, Math.sin(Math.PI * Math.min(1, t * 1.04 + 0.02)) * 1.8);
+    // 两端只压到一半、不压到零：柱子要一直顶到条的两头，
+    // 否则整条看着像没铺满（左右各空出一小截）
+    const edge = 0.5 + 0.5 * Math.min(1, Math.sin(Math.PI * t));
     const wobble = 1 + (Math.sin(phase * 2.2 + i * 0.35) + Math.sin(phase * 1.4 + i * 0.11)) * 0.12;
     out[i] = Math.min(1, Math.max(0.03, bell * jitter * edge * wobble));
   }

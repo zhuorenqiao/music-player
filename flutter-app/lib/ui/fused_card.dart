@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 
 import '../core/breakpoints.dart';
 import '../theme/app_tokens.dart';
+import '../theme/kids_clear_scope.dart';
 import 'glass_frost.dart';
 
 /// 「我在这张融合卡里面」的标记。
@@ -36,8 +37,10 @@ class FusedCard extends StatelessWidget {
     required this.coverPath,
     required this.frostLevel,
     this.glassLevel = 1,
+    this.kids = false,
     this.radius = kRadiusXl,
     this.bordered = true,
+    this.overlay,
     required this.child,
     super.key,
   });
@@ -58,6 +61,14 @@ class FusedCard extends StatelessWidget {
   /// 卡面不透明度（ThemeState.glassLevel）：与 CSS 的
   /// `color-mix(in srgb, --card-a/−card-b calc(--glass-level * 100%), transparent)` 同义。
   final double glassLevel;
+
+  /// 插画皮肤：与中国风同算法，磨砂只糊 KidsBackdrop 的整页画；
+  /// 这张卡不挂 GlassFrostLayer 的 blur / 膜 / 高光，只保留 glassLevel 卡面。
+  final bool kids;
+
+  /// 卡面之上的装饰层（插画浅色的左栏晨雾）：画在卡面渐变之上、内容之下，
+  /// 由本层保证它被圆角裁掉，且不吃点击。
+  final Widget? overlay;
 
   final Widget child;
 
@@ -88,7 +99,7 @@ class FusedCard extends StatelessWidget {
           ? card
           : GlassFrostLayer(
               coverPath: coverPath,
-              frostLevel: frostLevel,
+              frostLevel: kids ? 0 : frostLevel,
               glassLevel: glassLevel,
               colorA: tokens.cardA,
               colorB: tokens.cardB,
@@ -98,7 +109,16 @@ class FusedCard extends StatelessWidget {
               gradientDegrees: 165,
               // 卡外投影归玻璃层（画在卡面之下）
               shadow: tokens.shadowCard,
-              child: card,
+              child: overlay == null
+                  ? card
+                  : Stack(
+                      children: [
+                        Positioned.fill(
+                          child: IgnorePointer(child: overlay),
+                        ),
+                        card,
+                      ],
+                    ),
             ),
     );
   }
@@ -116,6 +136,8 @@ class FusedDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = Theme.of(context).extension<AppTokensData>()?.tokens;
+    // 插画浅色：左列纸面撤掉后，这条线也要转白（React 3.1b 节同款 .26）。
+    final whiteOnArt = KidsClearScope.of(context);
     // 外层只负责那 18px 的上下余量（撑满整卡高度），真正的 1px 线在内层 ——
     // 几何断言量的是 `fused-divider-line`，不是这层 Padding。
     return Padding(
@@ -125,7 +147,9 @@ class FusedDivider extends StatelessWidget {
         width: 1,
         child: ColoredBox(
           key: const Key('fused-divider-line'),
-          color: tokens?.borderStrong ?? const Color(0x2BFFFFFF),
+          color: whiteOnArt
+              ? const Color(0x42FFFFFF)
+              : tokens?.borderStrong ?? const Color(0x2BFFFFFF),
         ),
       ),
     );

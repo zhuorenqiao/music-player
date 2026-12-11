@@ -51,6 +51,30 @@ flutter:
   # `lib/theme/lyric_fonts.dart` 的 `ensureLyricFontLoaded()` 在真正选中时才用
   # FontLoader 注册（桌面 / 移动端行为不变，只是注册时机从启动推迟到使用时）。
   assets:
+    # 插画皮肤：日间 / 夜间整页画 + 半透明水彩纸胶片（与 React 版
+    # src/assets/kids 同一份文件；唱片环的 alpha 已经烘进 WebP）
+    - assets/kids/scene-day.jpg
+    - assets/kids/sky-night.jpg
+    - assets/kids/vinyl-ring-day.webp
+    - assets/kids/vinyl-ring-night.webp
+    # 中国风皮肤的两幅山水（与 React 版 src/assets/sangmo 同一份原图）
+    - assets/sangmo/mountain-day.jpg
+    - assets/sangmo/mountain-night.jpg
+    # 「活的山水」用的图层：无树底图 + 两处会摇的树（由
+    # tools/sangmo-scene/build-assets.mjs 生成，与 React 版同一份）
+    - assets/sangmo/mountain-day-plate.jpg
+    - assets/sangmo/tree-hill.webp
+    - assets/sangmo/tree-grove.webp
+    # 桑墨唱片的盘面纹理 / 细墨沿（与 React 版同一份）
+    - assets/sangmo/vinyl-ring-day-1024.webp
+    - assets/sangmo/vinyl-ring-night-1024.webp
+    - assets/sangmo/vinyl-ink-border-thin-768.webp
+    # 方案 A 原图唱臂抠出的透明墨迹贴片（日间 / 夜间同一 alpha）
+    - assets/sangmo/tonearm-ink-day.png
+    - assets/sangmo/tonearm-ink-night.png
+    # 抽屉磨砂玻璃的颗粒（384×384 噪点，按 128 逻辑像素平铺；与 React 版
+    # src/assets/frost-grain-384.png 同一份文件）
+    - assets/frost/frost-grain-384.png
     - assets/fonts/LyricSmiley.ttf
     - assets/fonts/LyricWenKai.ttf
     # Web 韩文兜底：Noto Sans KR 的谚文子集（2.26MB，11172 个现代音节 + 字母 +

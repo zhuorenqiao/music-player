@@ -31,6 +31,7 @@ import 'package:flutter/services.dart' show SystemChrome, SystemUiMode;
 import 'app.dart';
 import 'core/app_paths.dart';
 import 'core/app_prefs.dart';
+import 'core/device_profile.dart';
 import 'core/platform_files.dart';
 import 'core/platform_services.dart';
 import 'core/screen_wake_lock.dart';
@@ -95,6 +96,10 @@ const Duration kNotificationQueryTimeout = Duration(seconds: 3);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 电视 / 手机分流：必须早于任何按键与首帧（遥控器方向键在电视上要让位给
+  // Focus 遍历，见 core/device_profile.dart 与 core/shortcuts.dart）。这一次
+  // 平台往返只查两条系统特性，毫秒级；失败按非电视处理，不拖启动。
+  await DeviceProfile.detect();
   // Web：韩文兜底字体（Noto Sans KR 谚文子集 2.26MB）在启动时就并发拉起。
   // 引擎的韩文分片要从 `fonts.gstatic.com` 现拉、国内基本拉不全 —— 韩语歌词
   // 就会一行方块（见 theme/fallback_fonts.dart）。**不 await**：这一份只影响

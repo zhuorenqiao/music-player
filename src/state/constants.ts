@@ -33,7 +33,8 @@ export const STORAGE_KEYS = Object.freeze({
   cardFrost: 'cardFrost',
   /** 睡眠定时器的截止时刻（时间戳 ms）；缺失 = 未启用 */
   sleepTimer: 'sleepTimer',
-  /** 主题：mint（薄荷深色）/ light（白色） */
+  /** 皮肤：classic（原版霓虹）/ sangmo（中国风：宣纸墨色 + 朱砂）/ kids（插画） */
+  themeSkin: 'themeSkin',
   /** 明暗模式：system / light / dark */
   themeMode: 'themeMode',
   /** 主题色：mint / pink / blue */

@@ -92,6 +92,8 @@ import '../state/bilingual_state.dart';
 import '../state/lyrics_state.dart';
 import '../state/player_state.dart';
 import '../theme/app_tokens.dart';
+import '../theme/kids_clear_scope.dart';
+import '../theme/kids_ink.dart';
 import '../theme/color_utils.dart';
 import '../theme/lyric_fonts.dart';
 import '../theme/theme_state.dart';
@@ -122,6 +124,16 @@ const double kActiveLyricFontScale = 1.2;
 /// 暗色主题里「未高亮」歌词的统一颜色：一档柔白，不区分唱过 / 没唱过，
 /// 也比纯白低一档（与 React 的 `#d6e0e9` 逐字一致）。
 const Color kDarkIdleLyricColor = Color(0xFFD6E0E9);
+
+/// 插画浅色时当前行外面的 1px 白边：React 用八向 `text-shadow` 拼出一圈实边
+/// （不用 `-webkit-text-stroke`，避免切行时闪黑字）。
+///
+/// 2026-12-09 起按用户口径改回**白边**（见 [KidsInk.activeEdge]）：白边负责
+/// 把彩色字（「T」里自选的玫红 / 浅金，默认白）从树冠、天空里剥出来；底下
+/// 只留一层薄落影，不再有黑边套在字外面。
+///
+/// 白字底下那层「1px 暗边 + 柔影」（[KidsInk.shadow]）：浅色天空段也要有
+/// 边界，深树干上不发糊，数值与 `--kids-ink-shadow` 逐字对齐。
 
 /// 字号渐变的时长与曲线，与 CSS 的
 /// `transition: font-size 0.28s var(--ease)`（`--ease: cubic-bezier(0.22, 0.61, 0.36, 1)`）
@@ -517,18 +529,31 @@ class _LyricsLinesViewState extends State<LyricsLinesView> {
     final Color highlight = lyricHighlightColor(
       picked: picked,
       accentLight: tokens.accentLight,
+      // 插画浅色的默认高亮就是白（React 在 `skin-kids.css` 第 6 节把
+      // `--lyric-hl-default` 改成了 #ffffff，等价）：「T」色板第一颗
+      // 与当前行实际颜色一致，不会出现「色点蓝、字却白」。
+      lyricDefault: KidsClearScope.of(context) ? KidsInk.text : tokens.lyricDefault,
       brightness: tokens.brightness,
     );
     final Color color;
     final double opacity;
     // 暗色主题只分两层：当前行高亮，其余所有行（唱过 / 没唱过 / 纯文本）
     // 统一成一档柔白，且不再给唱过的行压不透明度。
+    // 插画浅色「卡面够透」：所有行同一个白（唱过 / 没唱过不再分色，只有当前行
+    // 靠字重与 1.2 倍字号跳出来）；实卡时保持原来的深色层级。
     final dark = tokens.brightness == Brightness.dark;
+    final clearCard = KidsClearScope.of(context);
+    // 当前行描边跟着字色走：白字配黑边（白边压白字等于没边），彩字配白边
+    // （见 [KidsInk.activeEdgeFor]，与 React `--lyric-hl-edge` 同一口径）。
+    final activeEdge = KidsInk.activeEdgeFor(highlight);
     if (isActive) {
       color = highlight;
       opacity = 1;
     } else if (dark) {
       color = kDarkIdleLyricColor;
+      opacity = 1;
+    } else if (clearCard) {
+      color = KidsInk.text;
       opacity = 1;
     } else if (isPast) {
       color = tokens.textDim;
@@ -552,7 +577,12 @@ class _LyricsLinesViewState extends State<LyricsLinesView> {
           fontSize: baseFontSize * factor,
           height: metrics.lineHeight,
           color: color,
-          fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+          fontWeight: isActive
+              ? (clearCard ? FontWeight.w700 : FontWeight.w600)
+              : (clearCard ? FontWeight.w600 : FontWeight.w400),
+          shadows: clearCard
+              ? (isActive ? activeEdge : KidsInk.shadow)
+              : null,
         ),
         font,
       );
@@ -578,6 +608,19 @@ class _LyricsLinesViewState extends State<LyricsLinesView> {
       builder: (context, factor, _) => mainTextAt(factor),
     );
 
+    // 插画皮肤的当前行：译文与原文同一档高亮色、同样 w600（原文是 w700，
+    // 译文小一号、轻一档来分主次）、同一圈暗边；不透明度 1。
+    // （React `skin-kids.css` 第 6 节把 `.lyrics__trans` 一起圈进去了。）
+    final activeTrans = isActive && (clearCard || theme?.skin == AppSkin.kids);
+    final Color translationColor;
+    if (activeTrans) {
+      translationColor = highlight;
+    } else if (clearCard) {
+      translationColor = KidsInk.text.withValues(alpha: 0.9);
+    } else {
+      translationColor = tokens.textDim.withValues(alpha: 0.85);
+    }
+
     final Widget row = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -598,10 +641,11 @@ class _LyricsLinesViewState extends State<LyricsLinesView> {
                   TextStyle(
                     fontSize: metrics.transFontSize * scale,
                     height: 1.45,
-                    fontWeight: FontWeight.w400,
-                    // 不透明度 .85（:1977）；M2a 只有深色一套，浅色那档
-                    // (:1986-1988) 等 M3 加主题时再说。
-                    color: tokens.textDim.withValues(alpha: 0.85),
+                    fontWeight: activeTrans ? FontWeight.w600 : FontWeight.w400,
+                    color: translationColor,
+                    // 当前行译文与原文同一圈描边（白字黑边 / 彩字白边）；
+                    // 非当前行译文保持原样。
+                    shadows: activeTrans && clearCard ? activeEdge : null,
                   ),
                   font,
                 ),

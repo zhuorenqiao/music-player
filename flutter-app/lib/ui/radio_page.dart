@@ -29,8 +29,11 @@ import '../core/breakpoints.dart';
 import '../radio/radio_station.dart';
 import '../radio/radio_state.dart';
 import '../theme/app_tokens.dart';
+import '../theme/theme_lookup.dart';
+import 'kids_page_top_glass.dart';
 import 'more_menu.dart';
 import 'page_link_chip.dart';
+import 'page_wash.dart';
 import 'scroll_physics.dart';
 import 'sleep_moon.dart';
 import 'tab_slide.dart';
@@ -79,115 +82,128 @@ class _RadioPageState extends State<RadioPage> {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final radio = context.watch<RadioState>();
+    final theme = watchThemeState(context);
+    final hasBackdrop = theme?.isSangmo == true || theme?.isKids == true;
+    final kids = theme?.isKids == true;
     return Scaffold(
-      backgroundColor: tokens.bg,
-      body: DecoratedBox(
-        // `body::before`：与音乐页同一张对角渐变，只是两端的色落在 token 上。
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [tokens.bgGradA, tokens.bgGradB],
-          ),
-        ),
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final width = constraints.maxWidth;
-              final desktop = isDesktop(width);
-              final wide = isWide(width);
-              // 满宽档（≥1680）页头这一排要和音乐页顶栏落在同一条线上：
-              // 那一档的外边距是 32/28/32/32（`kUltraPadding`），不是 28/24。
-              // 2026-11-30 用户报「大屏切页时右上角按钮抖」—— 差的就是这 4px
-              // （x 差 4、y 差 4：1772/26 对 1768/30）。
-              final ultra = isUltraWide(width);
-              final inset = ultra ? 32.0 : kLongPageInset;
-              final insetTop = ultra ? 28.0 : 24.0;
-              // 2026-11-30 第三轮「铺满」：内容不再走 760 / 1304 / 1616 的版心，
-              // 而是通栏铺到窗口、只留页边（900~1679 = 28、满宽档 = 32），
-              // 与 React `.radio-page` 的 `padding: 24px 28px 28px`（满宽档
-              // `28px 32px 32px`）同档。页头品牌因此落在窗口左缘 28。
-              final padBottom = ultra ? 32.0 : 28.0;
-              // 右上角那一排贴**窗口**右上角（上缘 12、右侧 10），与音乐页整卡
-              // 铺满后的顶栏、与小屏同一口径。它和页头品牌不在同一列里：桌面用
-              // 一层全窗宽的 Stack 把它绝对摆到窗口角 —— 平移进版心外的做法会被
-              // SingleChildScrollView 的裁剪和命中测试卡住（点不到）。
-              final actions = _HeadActions(
-                onBack: widget.onBack,
-                onOpenSleep: widget.onOpenSleep,
-                narrow: false,
-              );
-              final body = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _Header(
+      backgroundColor: hasBackdrop ? Colors.transparent : tokens.bg,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (kids)
+            Positioned.fill(
+              child: KidsPageTopGlass(dark: theme?.resolvedMode == 'dark'),
+            ),
+          PageWash(
+            enabled: !hasBackdrop,
+            // `body::before`：与音乐页同一张对角渐变，只是两端的色落在 token 上。
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [tokens.bgGradA, tokens.bgGradB],
+            ),
+            child: SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  final desktop = isDesktop(width);
+                  final wide = isWide(width);
+                  // 满宽档（≥1680）页头这一排要和音乐页顶栏落在同一条线上：
+                  // 那一档的外边距是 32/28/32/32（`kUltraPadding`），不是 28/24。
+                  // 2026-11-30 用户报「大屏切页时右上角按钮抖」—— 差的就是这 4px
+                  // （x 差 4、y 差 4：1772/26 对 1768/30）。
+                  final ultra = isUltraWide(width);
+                  final inset = ultra ? 32.0 : kLongPageInset;
+                  final insetTop = ultra ? 28.0 : 24.0;
+                  // 2026-11-30 第三轮「铺满」：内容不再走 760 / 1304 / 1616 的版心，
+                  // 而是通栏铺到窗口、只留页边（900~1679 = 28、满宽档 = 32），
+                  // 与 React `.radio-page` 的 `padding: 24px 28px 28px`（满宽档
+                  // `28px 32px 32px`）同档。页头品牌因此落在窗口左缘 28。
+                  final padBottom = ultra ? 32.0 : 28.0;
+                  // 右上角那一排贴**窗口**右上角（上缘 12、右侧 10），与音乐页整卡
+                  // 铺满后的顶栏、与小屏同一口径。它和页头品牌不在同一列里：桌面用
+                  // 一层全窗宽的 Stack 把它绝对摆到窗口角 —— 平移进版心外的做法会被
+                  // SingleChildScrollView 的裁剪和命中测试卡住（点不到）。
+                  final actions = _HeadActions(
                     onBack: widget.onBack,
                     onOpenSleep: widget.onOpenSleep,
-                    showActions: !desktop,
-                  ),
-                  _Greeting(desktop: desktop, wide: wide),
-                  SizedBox(height: wide ? 26 : (desktop ? 24 : 20)),
-                  _HeroCard(radio: radio, desktop: desktop, wide: wide),
-                  const SizedBox(height: 14),
-                  _StatusLine(radio: radio),
-                  SizedBox(height: desktop ? 22 : 18),
-                  TabSlide(
-                    index: radioTabs().indexWhere((tab) => tab.id == _active),
-                    count: radioTabs().length,
-                    onChanged: (next) => _selectTab(radioTabs()[next].id),
-                    tabs: _TabBar(active: _active, onChanged: _selectTab),
-                    builder: (next) => _StationList(
-                      stations: radioStationsOf(radioTabs()[next].id),
-                      radio: radio,
-                      desktop: desktop,
-                      wide: wide,
-                      gap: isUltraWide(width) ? 72 : 56,
-                    ),
-                  ),
-                  const SizedBox(height: 26),
-                  _FootLine(text: '让声音，慢一点。'),
-                ],
-              );
-              return SingleChildScrollView(
-                key: const Key('radio-scroll'),
-                // iOS 橡皮筋手感，但触边回弹压浅、放软：5000px/s 甩到底
-                // 从 122px 收到 46px，首帧位移不再跳一大截
-                //（细节见 scroll_physics.dart 的注释）。
-                physics: const SoftBouncingScrollPhysics(),
-                // 桌面把页边挪到里面的 Padding（Stack 要占满整窗，才放得下窗口角的那一排）；
-                // 窄屏仍是 16 的页边。
-                padding: desktop
-                    ? EdgeInsets.zero
-                    : EdgeInsets.fromLTRB(
-                        16,
-                        // 页头内容顶部内缩 18（与 Web 侧 `.app--radio` 的
-                        // `padding-top: calc(18px + env(safe-area-inset-top))` 同档）；
-                        // 刘海 / 状态栏那截由外层 SafeArea 让出。
-                        18,
-                        16,
-                        24 + MediaQuery.paddingOf(context).bottom,
+                    narrow: false,
+                  );
+                  final body = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _Header(
+                        onBack: widget.onBack,
+                        onOpenSleep: widget.onOpenSleep,
+                        showActions: !desktop,
                       ),
-                child: desktop
-                    // 通栏铺满（只留页边）+ 贴在窗口角的那一排
-                    ? Stack(
-                        children: [
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              inset,
-                              insetTop,
-                              inset,
-                              padBottom,
-                            ),
-                            child: body,
+                      _Greeting(desktop: desktop, wide: wide),
+                      SizedBox(height: wide ? 26 : (desktop ? 24 : 20)),
+                      _HeroCard(radio: radio, desktop: desktop, wide: wide),
+                      const SizedBox(height: 14),
+                      _StatusLine(radio: radio),
+                      SizedBox(height: desktop ? 22 : 18),
+                      TabSlide(
+                        index: radioTabs().indexWhere(
+                          (tab) => tab.id == _active,
+                        ),
+                        count: radioTabs().length,
+                        onChanged: (next) => _selectTab(radioTabs()[next].id),
+                        tabs: _TabBar(active: _active, onChanged: _selectTab),
+                        builder: (next) => _StationList(
+                          stations: radioStationsOf(radioTabs()[next].id),
+                          radio: radio,
+                          desktop: desktop,
+                          wide: wide,
+                          gap: isUltraWide(width) ? 72 : 56,
+                        ),
+                      ),
+                      const SizedBox(height: 26),
+                      _FootLine(text: '让声音，慢一点。'),
+                    ],
+                  );
+                  return SingleChildScrollView(
+                    key: const Key('radio-scroll'),
+                    // iOS 橡皮筋手感，但触边回弹压浅、放软：5000px/s 甩到底
+                    // 从 122px 收到 46px，首帧位移不再跳一大截
+                    //（细节见 scroll_physics.dart 的注释）。
+                    physics: const SoftBouncingScrollPhysics(),
+                    // 桌面把页边挪到里面的 Padding（Stack 要占满整窗，才放得下窗口角的那一排）；
+                    // 窄屏仍是 16 的页边。
+                    padding: desktop
+                        ? EdgeInsets.zero
+                        : EdgeInsets.fromLTRB(
+                            16,
+                            // 页头内容顶部内缩 18（与 Web 侧 `.app--radio` 的
+                            // `padding-top: calc(18px + env(safe-area-inset-top))` 同档）；
+                            // 刘海 / 状态栏那截由外层 SafeArea 让出。
+                            18,
+                            16,
+                            24 + MediaQuery.paddingOf(context).bottom,
                           ),
-                          Positioned(top: 12, right: 10, child: actions),
-                        ],
-                      )
-                    : body,
-              );
-            },
+                    child: desktop
+                        // 通栏铺满（只留页边）+ 贴在窗口角的那一排
+                        ? Stack(
+                            children: [
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  inset,
+                                  insetTop,
+                                  inset,
+                                  padBottom,
+                                ),
+                                child: body,
+                              ),
+                              Positioned(top: 12, right: 10, child: actions),
+                            ],
+                          )
+                        : body,
+                  );
+                },
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

@@ -1,5 +1,7 @@
 package com.lightmusic.light_music
 
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -33,6 +35,19 @@ class MainActivity : FlutterActivity() {
      * 用户按电源键手动熄屏；暂停 / 停止后撤掉，屏幕恢复按系统设置休眠。
      */
     const val SCREEN_CHANNEL = "com.lightmusic.light_music/screen"
+
+    /**
+     * 设备形态通道（对应 lib/core/device_profile.dart）。
+     *
+     * 电视与手机在 UI 上不是一套：电视没有触屏、只有遥控器方向键，方向键必须
+     * 让位给 Focus 遍历（不能像桌面版那样被全局快捷键吃掉去快进/调音量）。
+     * 这里只回答「是不是电视」，判断标准是三条里任意一条成立：
+     *   - UiMode 是 TELEVISION（Android TV / 小米电视的 PatchWall 都这么报）；
+     *   - 声明了 leanback 特性（部分盒子 UiMode 报 NORMAL）；
+     *   - 声明了 android.hardware.type.television（老电视）。
+     * 另附 hasTouchscreen，供「电视但接了鼠标」这类现场判断。
+     */
+    const val DEVICE_CHANNEL = "com.lightmusic.light_music/device"
   }
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -81,6 +96,28 @@ class MainActivity : FlutterActivity() {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             result.success(null)
           }
+          else -> result.notImplemented()
+        }
+      }
+
+    // 设备形态：只回两个布尔，不做任何缓存 —— 调用方（DeviceProfile）在
+    // runApp 之前问一次，之后形态不会变。
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEVICE_CHANNEL)
+      .setMethodCallHandler { call, result ->
+        when (call.method) {
+          "isTelevision" -> {
+            val uiMode =
+              resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+            val tv =
+              uiMode == Configuration.UI_MODE_TYPE_TELEVISION ||
+                packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                packageManager.hasSystemFeature("android.hardware.type.television")
+            result.success(tv)
+          }
+          "hasTouchscreen" ->
+            result.success(
+              packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN),
+            )
           else -> result.notImplemented()
         }
       }

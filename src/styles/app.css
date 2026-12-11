@@ -27,8 +27,11 @@
   --accent: #2ee6a8;
   --accent-rgb: 46 230 168;
   --accent-light: #b9ffe9;
-  /* 歌词当前行的高亮色：用户可在频谱左侧的「T」里改（空 = 跟随 --accent-light） */
-  --lyric-hl: var(--accent-light);
+  /* 歌词当前行的高亮色：用户可在频谱左侧的「T」里改（空 = 跟随 --lyric-hl-default）。
+     --lyric-hl-default 是「当前皮肤自己的默认高亮色」，色板第一颗直接读它，
+     保证「色点显示的颜色 = 点了之后歌词的颜色」；中国风皮肤会把它换成墨 / 纸白。 */
+  --lyric-hl-default: var(--accent-light);
+  --lyric-hl: var(--lyric-hl-default);
   /* 歌词字号缩放系数（1 = 设计稿原值）：「T」面板里的字号滑杆写进 <html>。
      各处歌词字号写成 calc(原 px * var(--lyric-scale))，一处改、两处歌词一起缩放 */
   --lyric-scale: 1;
@@ -61,13 +64,30 @@
   /* 播放卡卡面 alpha 的缩放系数：1 = 主题原样，0 = 完全透出页面底色。
      由「播放卡透明度」滑杆写进 <html>，只作用于 .player */
   --glass-level: 1;
-  /* 毛玻璃强度（0 = 普通卡面，1 = 全磨砂）：雾面 / 模糊封面色雾都按它缩放 */
-  --frost-level: 0;
+  /* 毛玻璃强度（0 = 普通卡面，1 = 全磨砂）：雾面 / 模糊封面色雾都按它缩放。
+     滑杆写的是 --frost-raw；--frost-level 原样透出（0~100 线性），
+     插画皮肤也与中国风同口径：100% → blur(10px)。 */
+  --frost-level: var(--frost-raw, 0);
   /* 磨砂玻璃膜：乳白雾面 + 左上高光 + 右下主题色晕染（无颗粒，背景要干净） */
   --frost-sheen-a: rgb(255 255 255 / 0.06);
   --frost-sheen-b: rgb(255 255 255 / 0.015);
   --frost-bloom: rgb(255 255 255 / 0.08);
   --frost-tint: rgb(var(--accent-rgb) / 0.04);
+  /* 右侧「更多」抽屉与小屏播放列表卡共用的薄玻璃浓度（深色默认）：
+     36%→24%，18px 模糊 + 106% 亮度把背后的颜色提上来；浅色主题在
+     [data-mode="light"] 里是 56% / 44%。只统一厚度，不统一色调。 */
+  --drawer-glass-a: 36%;
+  --drawer-glass-b: 24%;
+  /* 玻璃罩色按皮肤各取各的（2026-12-10 用户反馈：经典皮肤不能直接套插画
+     皮肤的色调）。这里 base 是经典皮肤：从当前 accent 调出一层很淡的
+     青瓷玻璃，薄荷 / 粉 / 蓝三种经典主题都会跟着自己的强调色走。
+     先给薄荷档的静态兜底，支持 color-mix 的浏览器再按 accent 派生。
+     插画与中国风分别在 skin-kids.css / skin-sangmo.css 里覆写。 */
+  --drawer-glass-tint-a: #0d3b2f;
+  --drawer-glass-tint-b: #08221b;
+  /* 磨砂颗粒（2026-12-10 用户「不要有磨砂效果了」）：整层停用。
+     插画深色若想保留自己的纸面，会在 skin-kids.css 里单独给 0.18。 */
+  --drawer-grain-alpha: 0;
   /* 玻璃后面垫的模糊封面：深色主题压暗 + 深色薄纱，免得亮封面把白歌词冲掉。
      不透明铺满，背景只吃封面这一种色相，不再和页面底色混成灰绿/灰褐的脏色；
      模糊拉大、饱和收小，糊成一片干净的色雾 */
@@ -189,6 +209,18 @@
   --frost-veil: linear-gradient(160deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.03));
   --panel-a: #ffffff;
   --panel-b: #f7fafd;
+  /* 浅色主题同样是薄玻璃（2026-12-10 全皮肤统一）：56%→44% 的面板色，
+     和插画浅色抽屉同一档；比旧版 52/46 略厚一点，深墨字压在树冠 / 山影上
+     也读得清。 */
+  --drawer-glass-a: 56%;
+  --drawer-glass-b: 44%;
+  /* 浅色的颗粒薄一点（0.85），再强就成噪点了 */
+  /* 用户「不要有磨砂效果了」：浅色也不铺颗粒 */
+  --drawer-grain-alpha: 0;
+  /* 浅色经典皮肤同样从 accent 取色：7% / 11% 的薄荷玻璃，压在白纸与
+     浅瓷底上；不再借用插画皮肤的暖白纸。静态兜底同样是薄荷档。 */
+  --drawer-glass-tint-a: #eefaf7;
+  --drawer-glass-tint-b: #d6f0e9;
   --sheet-a: #ffffff;
   --sheet-b: #f6f9fc;
   --bar-a: rgba(255, 255, 255, 0.88);
@@ -220,6 +252,20 @@
 
   --toast-bg: #ffffff;
   --toast-error-bg: #fff1f3;
+}
+
+/* 经典皮肤的玻璃罩色跟当前 accent 走（薄荷 / 粉 / 蓝各自成色）。
+   不支持 color-mix 的浏览器保留上面的薄荷静态值。 */
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  :root {
+    --drawer-glass-tint-a: color-mix(in srgb, var(--accent) 16%, #071a18);
+    --drawer-glass-tint-b: color-mix(in srgb, var(--accent) 8%, #05110f);
+  }
+
+  :root[data-mode="light"] {
+    --drawer-glass-tint-a: color-mix(in srgb, var(--accent) 7%, #ffffff);
+    --drawer-glass-tint-b: color-mix(in srgb, var(--accent) 11%, #eef7f4);
+  }
 }
 
 /* 手机上玻璃层按卡片宽度缩小模糊半径：观感接近，移动 GPU / 老浏览器更稳 */
@@ -358,6 +404,7 @@
 :root[data-mode="dark"] .app__actions .btn:hover,
 :root[data-mode="dark"] .app__actions .app__sleep .icon,
 :root[data-mode="dark"] .app__actions .app__radio .icon,
+:root[data-mode="dark"] .glass-control__trigger,
 :root[data-mode="dark"] .wave-style__trigger,
 :root[data-mode="dark"] .wave-style__trigger:hover {
   color: #fff;
@@ -406,7 +453,8 @@ html {
 
 body {
   margin: 0;
-  min-height: 100vh;
+  /* 可见视口高度由 main.tsx 实测写入；拿不到时退回 100vh（老浏览器行为不变） */
+  min-height: var(--app-height, 100vh);
   font-family: var(--font);
   font-size: 14px;
   line-height: 1.5;
@@ -455,7 +503,7 @@ h2 {
   gap: 14px;
   width: 100%;
   max-width: 1180px;
-  min-height: 100vh;
+  min-height: var(--app-height, 100vh);
   margin: 0 auto;
   /* 底部留白：整张播放卡浮在页面里，底边圆角与边距都要露出来 */
   padding: 16px 14px 14px;
@@ -467,6 +515,8 @@ h2 {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
+  /* 父级锁一屏高时，主槽必须能收缩，否则它的内容会把整页重新撑高 */
+  min-height: 0;
 }
 
 /* ---- 页面切换层（音乐 ⇄ 电台 / 休眠）----
@@ -615,12 +665,9 @@ h2 {
   backdrop-filter: none;
 }
 
-/* 移动端用 svh 兜底，避免地址栏收起时多出一条滚动 */
-@supports (min-height: 100svh) {
-  .app {
-    min-height: 100svh;
-  }
-}
+/* 移动端高度统一走 --app-height（main.tsx 实测 innerHeight）：
+   100vh 是地址栏收起后的大视口，100svh 又只有新内核认，两者都会在
+   老 WebView / 地址栏展开时留下一条多余的滚动。 */
 
 /* --------------------------------------------------------------------------
    4. 顶部栏
@@ -691,7 +738,7 @@ h2 {
   font-size: 12.5px;
 }
 
-/* 图标 16px（模式切换那颗仍按这一档） */
+/* 图标 16px（全屏那颗仍按这一档） */
 .app__actions .btn .icon {
   width: 16px;
   height: 16px;
@@ -880,10 +927,11 @@ h2 {
 
 .stage__cover-wrap {
   --vinyl-label: 62%;
-  /* 唱片（黑胶盘面 + 唱臂 + 中央标签位）的整体倍率。默认 1：桌面维持原尺寸；
-     只有 <900 的手机档（封面本身就小）放大到 1.2 —— 见那一档断点里的覆写。
+  /* 唱片（黑胶盘面 + 唱臂 + 中央标签位）的整体倍率。桌面档恒为 1，尺寸走
+     `--cover-size`（1179 / 1279 / 1679 各抬一档）；手机档（<900）不按倍率算了，
+     直接读 `--disc-size`（176→212 随视口高度长）—— 见那一档断点里的覆写。
      盘面、纹路、唱臂、标签位、光晕全都按百分比定位，放大容器即可等比放大整套唱机，
-     不需要逐个改像素值；要再调只改这一个数。 */
+     不需要逐个改像素值。 */
   --disc-scale: 1;
   /* 唱机整体下移 40px：留白加在封面之上，歌名 / 歌词跟着一起走，
      不会压到盘面。桌面档（≥900）单独写 80px —— 那一档 stage 的内容
@@ -1008,12 +1056,39 @@ h2 {
 }
 
 .stage__cover-wrap.is-playing .stage__tonearm {
-  /* -17°：唱头落在封面标签与外圈之间的黑胶纹路正中间，而不是贴着封面边缘 */
+  /* -17°：短臂端点 (78.5,29.5) 绕支点落到唱片外圈中心，不伸进封面 */
   transform: rotate(-17deg);
   /* 落针时给一点薄荷色微光，和播放光晕呼应 */
   filter:
     drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6))
     drop-shadow(0 0 5px rgb(var(--accent-rgb) / 0.18));
+}
+
+/* 插画皮肤的扁平毛笔臂：只在 kids 皮肤显示，几何与金属臂对齐 */
+.stage__tonearm-brush {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* 桑墨的备选唱臂：方案 A 原图抠出的透明墨迹贴片。
+   贴片裁切自设计稿 (1180,30)-(1370,310)，盘心 (1152,176)、盘径 292：
+   左 59.589%、宽 65.068%、高 95.890%；支点仍由外层 `.stage__tonearm`
+   的 transform-origin: 99.3% 17% 控制，贴片本身不再旋转。 */
+.stage__tonearm-ink {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 59.589%;
+  width: 65.068%;
+  height: 95.890%;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  pointer-events: none;
 }
 
 .stage__cover-wrap:focus-visible {
@@ -1657,10 +1732,23 @@ body.is-lyrics-page .lyrics-page__art .lyrics-page__wave {
   opacity: 0.72;
 }
 
+/* 统计行：左侧数量 / 总时长，右侧是「定位当前」（2026-12-10 起所有皮肤都有；
+   小屏弹层仍只有统计文字）。 */
+.panel__count-row {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  margin-top: -4px;
+}
+
 .panel__count {
   /* 固定行高：列表再长也只让列表滚，别把统计行按比例挤扁裁字 */
-  flex: 0 0 auto;
-  margin-top: -4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-top: 0;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   color: var(--text-faint);
@@ -1669,9 +1757,96 @@ body.is-lyrics-page .lyrics-page__art .lyrics-page__wave {
   text-overflow: ellipsis;
 }
 
+/* 「定位当前」：统计行右侧的常驻入口（2026-12-10 起所有皮肤都露出）。
+   颜色吃各皮肤自己的 --accent：经典薄荷、中国风朱砂、插画玫粉 / 月光黄。
+   小屏弹层（.panel--sheet）不摆这一颗 —— 弹层更窄、打开时本来就居中。 */
+.panel__locate {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--accent);
+  white-space: nowrap;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: color 0.2s var(--ease), opacity 0.2s var(--ease);
+}
+
+/* 新稿把「定位当前」也带进小屏弹层了（之前窄屏嫌挤藏掉，现在卡片是
+   整屏高的浮动卡，统计行右侧放得下）。 */
+.panel--sheet .panel__locate {
+  display: inline-flex;
+}
+
+.panel__locate:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.panel__locate:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.panel__locate .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* 桌面左栏的「隐藏播放列表」（2026-12-10 起所有皮肤都有；插画卡里是 32 的
+   无边框图标，见 skin-kids.css 3.1d）。样式与「重新获取」同一颗圆钮，
+   点下去就是顶栏那颗「全屏」的同一个动作，列表整块从右往左滑出。 */
+.panel__collapse {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    color 0.2s var(--ease),
+    border-color 0.2s var(--ease),
+    background-color 0.2s var(--ease),
+    transform 0.12s var(--ease);
+}
+
+.panel__collapse:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.panel__collapse:active {
+  transform: scale(0.94);
+}
+
+.panel__collapse:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 2px;
+}
+
+.panel__collapse .icon {
+  width: 16px;
+  height: 16px;
+}
+
+
 /* 面板里这几行高度固定，收缩全部交给列表 */
 .panel__head,
 .panel__search,
+.panel__count-row,
 .panel__count,
 .panel__notice {
   flex: 0 0 auto;
@@ -1833,7 +2008,10 @@ body.is-lyrics-page .lyrics-page__art .lyrics-page__wave {
   flex-direction: column;
   gap: 6px;
   margin: 0;
-  padding: 0;
+  /* 底部留 10px 滚动余量：最后一行滚到底时不再贴着滚动视口的下沿，
+     当前行的 1px 描边、圆角和阴影都能完整露出来（2026-12-10 修
+     「最后一个子项显示不全」）。面板自己的 18px 内边距在滚动区外，救不了它。 */
+  padding: 0 0 10px;
   list-style: none;
   scrollbar-color: transparent transparent;
   scrollbar-width: thin;
@@ -1894,14 +2072,113 @@ body.is-lyrics-page .lyrics-page__art .lyrics-page__wave {
   flex: 1 1 auto;
   /* 关键：不设 0 的话 min-height:auto 会让面板顶到内容全高，卡片裁掉后列表滚不动 */
   min-height: 0;
-  gap: 8px;
-  padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
+  gap: 12px;
+  /* 新稿卡内留白 20px：页签、搜索、统计和列表都从这条线起（下沿再让安全区） */
+  padding: 18px 20px calc(20px + env(safe-area-inset-bottom));
   border: none;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  /* 弹层自己就是一块面，里面的面板只留磨砂层，不用再糊一次背景 */
+  /* 弹层自己就是一块玻璃，里面的面板只摆内容，不再叠第二层背景/模糊 */
   backdrop-filter: none;
+}
+
+/* 新稿右上角只有「重新获取」和「隐藏播放列表」，没有独立关闭叉：
+   点遮罩或那颗隐藏按钮都能收，收起按钮不占地方。 */
+/* 弹层沿用上一版的 ✕ 收起：不再换成「隐藏播放列表」那颗面板图标。
+   和刷新一样只留 36 的图标热区，不套圆环。 */
+.panel--sheet .panel__refresh,
+.panel--sheet .panel__close {
+  width: 36px;
+  height: 36px;
+  border-color: transparent;
+  background: transparent;
+}
+
+/* 玻璃卡要透出背后的插画/封面，列表不能再铺一层「封面糊图」。 */
+.panel--sheet > .glass-frost {
+  display: none;
+}
+
+/* 新稿行距：设计图 840×1872（= 420×936 @2x）里一行 72、
+   封面 48、标题 14.5 / 副标题 12.5；旧面板是 58 的紧凑行，
+   在这张整屏卡里会显得过密，所以只在 .panel--sheet 里放宽。 */
+/* 2026-12-11 行内留白对齐设计图：列表左缘让出 11（这 11 是当前行竖条的海，
+   圆角色卡不再贴着卡沿），行内左 4 / 右 10 —— 封面落在卡内 15，时长右缘
+   落在卡内 10。删除叉改行尾浮层（见下方 .track__remove），不再占 44 的尾栏。 */
+.panel--sheet .track__main {
+  min-height: 70px;
+  padding: 11px 10px 11px 4px;
+  gap: 12px;
+}
+
+.panel--sheet .track__cover {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+
+.panel--sheet .track__title {
+  font-size: 14.5px;
+}
+
+.panel--sheet .track__sub {
+  font-size: 12.5px;
+}
+
+.panel--sheet .track__duration {
+  font-size: 12px;
+}
+
+/* 新稿当前行：圆角块 + 左缘一枚 accent 竖条；描边用 inset 影画，不吃 1px 布局，
+   免得当前行比邻行矮 2px、文字跟着上下跳。 */
+.panel--sheet .track {
+  position: relative;
+  /* 行高钉在 72：子按钮 70（48 封面 + 上下 11）+ 这层补的 2px 余量。
+     各皮肤都不再画 1px 边框，否则 kids 的 70 与经典的 72 会差 2px，
+     滚动到底时顶部会多露半行。 */
+  min-height: 72px;
+  border: 0;
+  border-radius: 12px;
+}
+
+/* 列表自身没有间隙，用贴着行底的 1px 细线分隔；当前行是一块圆角色卡，不画线。 */
+.panel--sheet .track::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+
+.panel--sheet .track.is-active::after {
+  display: none;
+}
+
+.panel--sheet .track.is-active {
+  /* 设计图里当前行只有一圈很淡的 accent 线；用 inset 影画，Row 高度与邻行
+     完全一致（真边框会把 70 的内容压成 68）。 */
+  border: 0;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.panel--sheet .track.is-active::before {
+  content: "";
+  position: absolute;
+  /* 设计图里这根条只有行高的一半（27 / 54.5 ≈ 50%），不是通到上下沿；
+     72 的行折算下来就是上下各让 18（条高 36）。 */
+  top: 18px;
+  bottom: 18px;
+  /* 竖条落在列表让出的 11px 海里：色卡左缘再往左 7，距内容左缘 4 */
+  left: -7px;
+  width: 4px;
+  border-radius: 3px;
+  background: var(--accent);
+  pointer-events: none;
 }
 
 .panel--sheet .panel__list {
@@ -1910,7 +2187,41 @@ body.is-lyrics-page .lyrics-page__art .lyrics-page__wave {
   overflow-y: auto;
   /* 滚到边界不要带着页面一起弹（body 已经锁滚动，双保险） */
   overscroll-behavior: contain;
-  padding-right: 4px;
+  /* 左缘让出 11 给当前行的竖条：圆角色卡与卡沿留出一圈呼吸（设计图同款），
+     右缘留 0，色卡一直走到内容右缘。 */
+  padding: 0 0 10px 11px;
+  /* 新稿行与行贴着排，靠 1px 细线分隔（不是 6px 间隙）。
+     行高 72 + gap 0，正好和设计图 840×1872 的 144px 行距对上。 */
+  gap: 0;
+}
+
+/* 删除叉改成行尾浮层：不占 44 的尾栏，时长才能贴到卡内 10（设计图里
+   行尾只有时长）。有指针的设备 hover / 聚焦才出，时长淡出让位；
+   没有 hover 的触摸端 Web 上同样按设计图留白，叉只在悬停时出现。 */
+.panel--sheet .track__remove {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  right: 2px;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border-radius: 8px;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.panel--sheet .track:hover .track__remove,
+.panel--sheet .track:focus-within .track__remove {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.panel--sheet .track:hover .track__duration,
+.panel--sheet .track:focus-within .track__duration {
+  opacity: 0;
 }
 
 .panel__close {
@@ -2020,6 +2331,9 @@ body.is-lyrics-page .lyrics-page__art .lyrics-page__wave {
    8.6 移动端播放列表弹层
    入场减速落位、退场加速滑出；遮罩同步淡入淡出
    -------------------------------------------------------------------------- */
+/* 2026-12-10 反馈：只换弹层里面的 UI；外框回到上一版的贴底抽屉尺寸 ——
+   宽满 420（上限 560）、高 min(78dvh, 640px)、下面两角与视口齐平。
+   2026-12-11 再确认：小屏「从下往上」的抽屉交互与外壳不要动，只在卡内改样式。 */
 .sheet {
   position: fixed;
   inset: 0;
@@ -2027,6 +2341,7 @@ body.is-lyrics-page .lyrics-page__art .lyrics-page__wave {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  padding: 0;
 }
 
 .sheet__scrim {
@@ -2044,19 +2359,46 @@ body.is-lyrics-page .lyrics-page__art .lyrics-page__wave {
 .sheet__card {
   position: relative;
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   width: 100%;
   max-width: 560px;
+  /* 回到上一版弹层的高度：内容自己撑，最多 78dvh / 640px */
   max-height: min(78vh, 640px);
   max-height: min(78dvh, 640px);
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-bottom: none;
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  background: linear-gradient(180deg, var(--sheet-a) 0%, var(--sheet-b) 100%);
-  box-shadow: var(--shadow-sheet);
+  /* 只磨上面两角，下面两角与视口下沿齐平；卡内仍是新稿的干净玻璃。 */
+  border: 0;
+  border-radius: 28px 28px 0 0;
+  background: linear-gradient(180deg, var(--drawer-glass-tint-a), var(--drawer-glass-tint-b));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--drawer-glass-tint-a) var(--drawer-glass-a), transparent),
+    color-mix(in srgb, var(--drawer-glass-tint-b) var(--drawer-glass-b), transparent)
+  );
+  -webkit-backdrop-filter: blur(18px) saturate(104%);
+  backdrop-filter: blur(18px) saturate(104%);
+  box-shadow: 0 26px 72px -34px rgba(0, 0, 0, 0.62);
   animation: sheet-slide-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-mode="light"] .sheet__card {
+  box-shadow: 0 26px 72px -34px rgba(10, 30, 46, 0.42);
+}
+
+:root[data-mode="dark"] .sheet__card {
+  -webkit-backdrop-filter: blur(18px) saturate(104%) brightness(106%);
+  backdrop-filter: blur(18px) saturate(104%) brightness(106%);
+}
+
+/* 卡片挂载后会把焦点收进来（role=dialog 的焦点起点）。浏览器给
+   tabindex=-1 的容器画的那圈 1px auto 描边会贴着圆角成一圈灰线 ——
+   2026-12-10 用户看到的就是它。容器本身不需要可见焦点环，里面的
+   按钮各有自己的 :focus-visible。 */
+.sheet__card:focus,
+.sheet__card:focus-visible {
+  outline: none;
 }
 
 .sheet--out .sheet__card {
@@ -2316,7 +2658,8 @@ html::-webkit-scrollbar {
 
 /* 高亮行字号放大：1.2em 相对这一行自己的正文字号，所以紧凑区 / 完整歌词页 /
    歌词页那几处不同的基础字号，以及「T」面板的字号缩放都会一起叠乘，不用在
-   每一处再补一条 px。译文排除在外 —— 主次仍要分得开（见下面译文那条 400）。 */
+   每一处再补一条 px。译文默认排除在外 —— 主次仍要分得开；只有插画透卡的
+   当前行例外，译文跟原文同一套高亮但保留小一号字号（见 skin-kids.css）。 */
 .lyrics__line.is-active .lyrics__text:not(.lyrics__trans) {
   font-size: 1.2em;
 }
@@ -2333,7 +2676,9 @@ html::-webkit-scrollbar {
   opacity: 0.85;
 }
 
-/* 当前行只有原文加粗，译文保持常规字重：一行里也要分得出主次 */
+/* 当前行默认只有原文加粗，译文保持常规字重：一行里也要分得出主次。
+   插画透卡当前行的译文例外（跟原文同色 / 同字重 / 同白边，只小一号），
+   见 skin-kids.css 的当前行高亮一条。 */
 .lyrics__line.is-active .lyrics__text.lyrics__trans {
   font-weight: 400;
 }
@@ -2999,7 +3344,10 @@ html::-webkit-scrollbar {
   flex: 0 0 auto;
 }
 
-/* 水滴：与「T」同规格的 26×26 命中区，同样**只留图标**（无描边 / 无底色 / 无圆角）。 */
+/* 水滴：与「T」同规格的 26×26 命中区，同样**只留图标**（无描边 / 无底色 / 无圆角）。
+   颜色不自己定，跟着顶栏右上角那三颗图标（月亮 / 电台 / 更多）走：
+   宽屏吃 `--text`、窄屏退到 `--text-dim`、暗色见文件上方那段统一刷白 ——
+   从前它吃 `--accent-light`，换皮肤 / 切主题会变橙变蓝，跟顶栏那排对不上。 */
 .glass-control__trigger {
   display: inline-flex;
   align-items: center;
@@ -3007,7 +3355,7 @@ html::-webkit-scrollbar {
   width: 26px;
   height: 26px;
   padding: 0;
-  color: var(--accent-light);
+  color: var(--text);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -3382,18 +3730,84 @@ html::-webkit-scrollbar {
   overflow: hidden;
   /* 纵向滚动交给浏览器，横向 pointermove 留给抽屉的右滑关闭手势。 */
   touch-action: pan-y;
-  border-left: 1px solid var(--border-strong);
+  /* 2026-12-10 用户「上面和左边有一条线看着别扭」：撤掉左缘 1px 边线与
+     两条内高光。抽屉只靠玻璃色差和向左的投影和页面分开，不再画硬边。 */
+  border: 0;
   border-radius: 0;
-  /* **实色面，不做磨砂**：背景既然不糊，面再半透明就会让后面的内容「清晰地」
-     透出来（菜单里叠着播放器的字）。改成不透明的面，层级才干净 ——
-     与 Flutter 端 drawer_shell.dart 的 sheetA→sheetB 实色渐变同一套做法。 */
-  background:
-    radial-gradient(120% 46% at 100% 0%, rgb(var(--accent-rgb) / 0.12), transparent 62%),
-    linear-gradient(180deg, var(--panel-a), var(--panel-b));
-  /* 向左铺的投影：面板和页面之间要有「前后」的边界，靠左描边一条线不够。 */
-  box-shadow: -32px 0 72px -36px rgba(0, 0, 0, 0.95);
+  /* 打开抽屉时焦点会落到这块容器上，浏览器默认的 `outline: auto` 会在
+     左缘 / 顶缘画出一圈 1px 黑线（同一句反馈的另一个来源）。容器不是
+     可操作控件，焦点环交给里面的按钮。 */
+  outline: 0;
+  /* **干净薄玻璃**（2026-12-10，用户两次改：先把插画皮肤的薄磨砂推广到全
+     皮肤，看完后说「不要有磨砂效果了，参考插画皮肤」，随后又指出「每个皮肤
+     的播放列表弹框和更多抽屉要用当前皮肤匹配的色调」）。现在厚度全皮肤统一，
+     玻璃罩色按皮肤各取：
+     · **玻璃罩**：经典从自身 accent 调淡青瓷色，插画走白纸 / 夜空蓝，
+       中国风走宣纸 / 暖墨（见各皮肤文件覆写的 `--drawer-glass-tint-*`）；
+     · **18px 模糊 / 104% 饱和**，深色再 brightness(106%)；
+     · **不铺磨砂膜、不铺颗粒**：用户明确说不要磨砂效果，只留玻璃本身的
+       透明与模糊；颗粒只在 `skin-kids.css` 里另有自己的纸面（若需要）；
+     · 不画左缘边线 / 顶边高光：2026-12-10 用户嫌那两条线别扭，已撤。
+     兜底那行留给不支持 color-mix 的老浏览器：退回不透明的实色面（此时
+     backdrop-filter 糊的是一块实心板，看不出差别，但面板也不会变成全透明）。
+     与 Flutter 端 drawer_shell.dart 里 DrawerPanel 的 BackdropFilter 逐值对齐。 */
+  background: linear-gradient(
+    180deg,
+    var(--drawer-glass-tint-a),
+    var(--drawer-glass-tint-b)
+  );
+  background: linear-gradient(
+    180deg,
+    color-mix(
+      in srgb,
+      var(--drawer-glass-tint-a) var(--drawer-glass-a),
+      transparent
+    ),
+    color-mix(
+      in srgb,
+      var(--drawer-glass-tint-b) var(--drawer-glass-b),
+      transparent
+    )
+  );
+  -webkit-backdrop-filter: blur(18px) saturate(104%);
+  backdrop-filter: blur(18px) saturate(104%);
+  /* 向左铺的投影：面板和页面之间要有「前后」的边界；不再画左缘 / 顶缘
+     两条内高光（用户 2026-12-10 嫌那两条线别扭）。 */
+  box-shadow: -32px 0 64px -40px rgba(0, 0, 0, 0.72);
   animation: drawer-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: translate;
+}
+
+/* 磨砂颗粒（2026-12-10，用户「加点颗粒感」）：一块 384px 的噪点图，按 128px
+   平铺 —— 手机上 DPR3 时正好 1:1 落进物理像素，是最细的一档；桌面 DPR2 会缩
+   一半，看着更像纸纹。
+   为什么用伪元素而不是背景层：背景层没法单独调透明度，深色主题需要把同一张
+   图压到 18%（不然白点像屏幕落灰），伪元素的 `opacity` 一个变量就能两端共用
+   同一份 PNG。`z-index: -1` 让它落在面板背景**之上**、正文与卡片**之下**：
+   `.drawer__panel` 有 backdrop-filter，本身就是层叠上下文，负 z-index 跑不掉。
+   与 Flutter 端 DrawerPanel 里那颗 `DecorationImage` 同一张图、同一个 128px 平铺。 */
+.drawer__panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: url("../assets/frost-grain-384.png");
+  background-size: 128px 128px;
+  opacity: var(--drawer-grain-alpha, 1);
+}
+
+/* 浅色皮肤：玻璃罩色按皮肤走（经典 accent 青瓷 / 插画暖白 / 中国风宣纸），
+   这里只换更轻的冷调投影；同样不再画左缘 / 顶缘两条内高光。 */
+:root[data-mode="light"] .drawer__panel {
+  box-shadow: -32px 0 64px -40px rgba(10, 30, 46, 0.44);
+}
+
+/* 深色皮肤：玻璃罩色同样按皮肤走（经典深青瓷 / 插画夜空蓝 / 中国风暖墨），
+   这里只补提亮，让各自的色调透出来，而不是被暗页面压成一块纯黑。 */
+:root[data-mode="dark"] .drawer__panel {
+  -webkit-backdrop-filter: blur(18px) saturate(104%) brightness(106%);
+  backdrop-filter: blur(18px) saturate(104%) brightness(106%);
 }
 
 .drawer--out .drawer__panel {
@@ -3653,11 +4067,106 @@ html::-webkit-scrollbar {
     0 0 0 4px var(--accent-line);
 }
 
+/* 皮肤：三张小样卡，一张一行竖排（单列）。小样是「底色 / 重点色」两块，与当前
+   明暗无关，让人一眼分出霓虹 / 纸墨 / 插画三套语言 */
+.skin-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.skin-option {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  font-family: inherit;
+  text-align: left;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  cursor: pointer;
+  transition:
+    color 0.18s var(--ease),
+    border-color 0.18s var(--ease),
+    background-color 0.18s var(--ease);
+}
+
+.skin-option:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.skin-option[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+.skin-option:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 2px;
+}
+
+.skin-option__plate {
+  position: relative;
+  display: block;
+  height: 40px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  /* 三张卡共用同一套小样：底色铺满、重点色占右下四分之一的一刀斜切。
+     只换每张卡自己的 --sw-a / --sw-b，不再给某个皮肤单独画图案 —— 三张
+     排在一起时读起来是同一套色卡，而不是三种画风 */
+  background: linear-gradient(135deg, var(--sw-a) 0 74%, var(--sw-b) 74% 100%);
+  /* 上下各一条极淡的高光 / 压暗，给纯色小样一点「实物卡片」的厚度 */
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    inset 0 -1px 0 rgb(0 0 0 / 0.12);
+}
+
+/* 小样上再压一条中性细线，像书页压痕 —— 灰线在深浅底上都看得见，三张同一条 */
+.skin-option__plate::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 1px solid rgb(128 132 136 / 0.26);
+  border-radius: 4px;
+}
+
+.skin-option__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.skin-option__name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.skin-option__hint {
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
 /* --------------------------------------------------------------------------
    菜单抽屉：一级入口列表
-   2026-12-01 起改成「分组卡」：语义相近的入口收进同一块 `--tint-1` 圆角面，
+   2026-12-01 起改成「分组卡」：语义相近的入口收进同一块 `--surface-2` 圆角面，
    组内行与行之间没有描边、没有缝隙，只靠行高和 hover 的高亮分界 ——
    参考截图的设置列表就是这个结构（旧版是一行一张带描边的小卡）。
+   2026-12-09：卡面从 `--tint-1` 改成 `--surface-2`（玻璃面板上不能叠半透明卡，
+   见 `.menu-group` 的注释）。
    -------------------------------------------------------------------------- */
 .menu-groups {
   display: flex;
@@ -3671,9 +4180,29 @@ html::-webkit-scrollbar {
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 16px;
-  background: var(--tint-1);
+  /* 卡面必须**实**：玻璃 + 半透明卡是两层透明叠在一起，背后的插画会在卡面里
+     再糊一遍，浅色主题下就是一块发灰的脏板（旧版 `--tint-1` 只有 4.5% 深色薄纱，
+     正好是用户截图里那两块的来历）。改读主题自己的「卡面」--surface-2：
+     浅色是一张近白实卡，深色是 7.5% 提亮面，玻璃只负责面板那一层。
+     一层投影把卡从玻璃上抬起来（不是再压一层玻璃）。 */
+  background: var(--surface-2);
+  box-shadow: 0 10px 24px -20px rgba(8, 18, 28, 0.45);
   /* 分组依次浮上来：40ms 一档，和抽屉的滑入错开，眼睛先看到面板再看到内容 */
   animation: menu-group-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 2026-12-11：用户要「和插画皮肤那样透明」。插画浅色早把卡面降到 40% 白，
+   经典 / 中国风还读 `--surface-2`（浅色纯白、中国风夜色 #232120），落在玻璃上
+   就是一块不透光的板，和插画皮肤并排看差别很明显。现在把这两族拉到同一档：
+   浅色一律 40% 白（和插画浅色同值，底下的纸纹 / 山水 / 黑胶透得进卡面），
+   中国风夜色 45% 墨（保住「深色卡」的观感，但让玻璃里的暖褐透上来）。
+   插画两条更具体的规则（skin-kids.css 的 .menu-group）权重更高，不受影响。 */
+:root[data-mode="light"] .menu-group {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .menu-group {
+  background: rgba(35, 33, 32, 0.45);
 }
 
 .menu-group:nth-child(2) { animation-delay: 0.05s; }
@@ -4066,21 +4595,14 @@ body.is-lyrics-page .panel:not(.panel--sheet) {
 /* 歌词页按「一屏」布局：外层高度确定，歌词列表自己滚动，
    控制区始终留在视口里，播放/进度/音量不用退出就能用 */
 body.is-lyrics-page .app {
-  height: 100vh;
-  max-height: 100vh;
+  height: var(--app-height, 100vh);
+  max-height: var(--app-height, 100vh);
   overflow: hidden;
 }
 
 body.is-lyrics-page .app__main {
   flex: 1 1 auto;
   min-height: 0;
-}
-
-@supports (height: 100svh) {
-  body.is-lyrics-page .app {
-    height: 100svh;
-    max-height: 100svh;
-  }
 }
 
 @keyframes page-in {
@@ -4756,6 +5278,17 @@ body.is-lightbox-open {
 
 /* 竖屏窄屏：压缩封面卡，给封面下方的歌词留出空间 */
 @media (max-width: 899px) {
+  /* 窄屏音乐页锁在「实测可见高度」内：不管是竖屏手机，还是被拖小的
+     方窗 / 矮横窗，都不让整页长出第二条滚动条；歌词在自己的框里滚。
+     小横屏专用布局（.app--landscape）自己已经锁高度，交给它。
+     电台 / 休眠页本来就要整页滚，排除在外。 */
+  body:not(.is-radio-page):not(.is-sleep-page) .app:not(.app--landscape) {
+    height: var(--app-height, 100vh);
+    min-height: 0;
+    max-height: var(--app-height, 100vh);
+    overflow: hidden;
+  }
+
   /* 顶部留白比左右大一点：唱片离卡片上沿太近会显得被顶住；
      随视口高度收放，矮屏不至于把歌词挤没 */
   .stage {
@@ -4785,14 +5318,17 @@ body.is-lightbox-open {
     margin-top: auto;
   }
 
-  /* 手机这一档封面本来就小（视口窄、还得给歌词留地方），唱机放大到 1.2 倍才够看。
-     桌面两个档位不放大，仍是 1 倍原尺寸。 */
+  /* 手机这一档的唱机直径：不再按「封面基准 × 倍率」算，改为随视口高度直接长
+     —— 176 起步，高屏长到 212（480×746 实测 209，比原来的 176 大 19%）。
+     经典黑胶与桑墨纸盘共用这一个值（桑墨那份写死的 176 已改为读它），换肤不跳尺寸。
+     上限 212 是给歌词窗留位置：480×746 下歌词窗 237 → 205，仍够 4 行半双语歌词。 */
   .stage__cover-wrap {
-    --disc-scale: 1.2;
+    width: min(var(--disc-size), calc(100% - 40px));
   }
 
   :root {
     --cover-size: clamp(108px, 24vh, 150px);
+    --disc-size: clamp(176px, 28vh, 212px);
     /* 顶部安全区（刘海 / 灵动岛 / 状态栏）：真机上按 env() 让开，
        没有刘海的窗口也保底 8px，歌名不至于贴着屏幕边 */
     --safe-top: max(8px, env(safe-area-inset-top, 0px));
@@ -4891,8 +5427,9 @@ body.is-lightbox-open {
     justify-content: flex-end;
   }
 
-  /* 小屏顶栏只剩「电台 / 更多」两颗图标，简约模式（封面页）和沉浸模式（歌词页）
-     共用这一条：贴视口右上角、右侧缩进 10px。
+  /* 小屏顶栏只剩「助眠 / 电台 / 更多」三颗图标（2026-12-09 起「模式切换」整颗
+     拿掉、换成只在大屏出现的「全屏」，所以这里不再有 `.app__mode` 的隐藏规则）：
+     贴视口右上角、右侧缩进 10px。
      纵向位置 = 三页同一口径：**按钮上缘落在视口 12px，图标中心 28px**
      （`.radio-head__back` / `.__sleep` / `.__menu` 与 `.sleep-head__*` 也写
      12px，另两页的睡眠定时器 26px 高、top 15px 让中心也落在 28px）。
@@ -4906,13 +5443,6 @@ body.is-lightbox-open {
     /* 卡片自己有 isolation，顶栏浮上去要明确压在卡片内容之上 */
     z-index: 6;
     padding: 0 10px;
-  }
-
-  /* 模式切换按钮在小屏上整个拿掉：简约模式点曲目区就能进歌词页，歌词页点空白
-     处就能退回来（.stage 的 app:open-lyrics-page / onBlankClick），这颗按钮
-     在小屏是重复的。小屏顶栏只剩「助眠 / 电台 / 更多」三颗图标。 */
-  .app__mode {
-    display: none;
   }
 
   /* 页头要让出右上角**整排**浮着的图标：窄屏顶栏是「助眠 / 电台 / 更多」三颗
@@ -4950,6 +5480,12 @@ body.is-lightbox-open {
     color: var(--text);
   }
 
+  /* 水滴跟三颗顶栏图标同退一档：窄屏都是「只留图标」，没理由一个深一个浅。
+     暗色仍由上方 `[data-mode="dark"]` 那组刷白（权重高过这里）。 */
+  .glass-control__trigger {
+    color: var(--text-dim);
+  }
+
   .app__actions .btn .icon {
     width: 16px;
     height: 16px;
@@ -4962,12 +5498,14 @@ body.is-lightbox-open {
   }
 }
 
-/* 桌面：传输按钮回归单行（小圆碟 + 四个按钮），音量靠右。
-   899px 以下音量和右栏列表都换成弹层入口，所以这里从 900px 起生效。 */
+/* 桌面：传输按钮回归单行（四个按钮 + 音量靠右）。
+   899px 以下音量和右栏列表都换成弹层入口，所以这里从 900px 起生效。
+   900~1099 这一档按钮仍贴左排；再宽（≥1100）会把中间三键居中，
+   见本段之后那条同名媒体查询。 */
 @media (min-width: 900px) {
   .controls {
     display: grid;
-    /* 模式 / 上一首 / 播放 / 下一首 + 右侧音量 */
+    /* 模式 / 上一首 / 播放 / 下一首 + 右侧音量（左侧还没有留白列） */
     grid-template-columns: auto auto auto auto minmax(120px, 1fr);
     /* 桌面是网格排布，间距要单独给（移动端靠 space-between 均分） */
     gap: 12px;
@@ -4992,6 +5530,47 @@ body.is-lightbox-open {
 
   .volume__input {
     flex: 0 1 130px;
+  }
+}
+
+/* 宽屏（≥1100）：控制行改成「左右等宽留白 + 中间三键」。
+   上面 900 档那套 grid 是「4 个 auto 列 + 1 个 1fr 音量列」，四颗按钮全挤在左边；
+   宽屏把左侧留白也换成 1fr —— 两侧等宽，上一首 / 播放 / 下一首 这一组就落在
+   播放卡的中线上（上一首与下一首同宽，播放键圆心正好压在中线那一列），
+   模式键贴左、音量贴右，按钮尺寸与 12px 间距都不动。
+   2026-12-08 起这条对所有皮肤生效：此前只有中国风皮肤在 skin-sangmo.css 第 18 节
+   单独实现（宽屏一档两套排法：中国风居中、经典/插画靠左）。 */
+@media (min-width: 1100px) {
+  .controls {
+    grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+  }
+
+  /* 模式键仍然贴最左：第一列现在是留白，900 档那条 `justify-items: center`
+     会把它拉回列的中间，这里显式按行首对齐。 */
+  .controls > .btn:first-child {
+    justify-self: start;
+  }
+
+  /* 歌词页桌面档（900~1279）右栏让位，音量右侧要补一颗列表入口（见 900 档）。
+     它不单独占一列 —— 单独占列等于右侧凭空多出「40 钮 + 12 间距」，
+     三键这一组会被整组挤到中线左边 26px。这里改成与音量**同一格**、各自贴右：
+     音量整体往左挪 52px 让出入口，左右两栏仍然等宽，三键照旧压在卡中线上。 */
+  body.is-lyrics-page .controls {
+    grid-template-columns: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+  }
+
+  body.is-lyrics-page .controls__queue {
+    grid-row: 1;
+    grid-column: 5;
+    justify-self: end;
+  }
+
+  body.is-lyrics-page .volume {
+    grid-row: 1;
+    grid-column: 5;
+    /* 音量上限本来就是 200，宽屏的留白都在 400 以上，这个 calc 只是格子真不够时的兜底 */
+    width: min(200px, calc(100% - 52px));
+    margin-right: 52px;
   }
 }
 
@@ -5039,6 +5618,10 @@ body.is-lightbox-open {
     gap: 0;
     /* 允许被压缩到视口高度内，列表改为内部滚动，避免整页滚动 */
     min-height: 0;
+    /* 全屏（≥1280）时左侧播放列表要整块滑出卡外：裁切挂在整卡上。
+       桌面这张卡铺满窗口，裁的就是窗口边缘；平时没有任何内容越过卡的边界，
+       对现状没有影响（最靠边的只有播放卡那层封面雾，它本来就只铺到卡的左缘） */
+    overflow: hidden;
     border: 1px solid var(--border);
     border-radius: var(--radius-xl);
     background: linear-gradient(165deg, var(--card-a), var(--card-b));
@@ -5267,6 +5850,12 @@ body.is-lightbox-open {
     display: none;
   }
 
+  /* 那颗入口收起之后，音量不必再给它在同一格里让出的 52px（见 1100 档） */
+  body.is-lyrics-page .volume {
+    width: min(200px, 100%);
+    margin-right: 0;
+  }
+
   .lyrics-page__body {
     /* 左歌词列放宽到 640，右封面栏跟着涨；两栏作为一个整体在剩余宽度里居中 */
     grid-template-columns: minmax(0, 640px) clamp(280px, 24vw, 400px);
@@ -5280,6 +5869,217 @@ body.is-lightbox-open {
 
   .stage__lyrics {
     max-width: 520px;
+  }
+
+  /* ---- 全屏（2026-12-09）：左侧播放列表整块滑出 ----
+     顶栏那颗「全屏 / 退出全屏」只在大屏出现，`body.is-fullscreen` 也只会由它
+     挂上：左列宽度 400（歌词页是 clamp(300, 26vw, 400)）→ 0，同时面板
+     translateX(-100%)。两者同速、同一缓动，面板右缘始终贴住正在收缩的列边，
+     看上去就是整块列表**从右往左**滑出整卡；退出时反过来滑回原位。
+     越出卡外的那一半由 `.app__main` 的 overflow: hidden 裁掉。 */
+
+  /* 两颗文案不一样长（「全屏」73 /「退出全屏」98，差 25 恰好是一个「退出」）：
+     自由宽度会让整排按钮在进出全屏时左右跳一下 —— 这一档把宽度钉死成四字宽
+     （100 给文字的字体度量留 2px 余量），两种状态占同一格，旁边的助眠 / 电台 /
+     更多一颗都不动。 */
+  .app__fullscreen {
+    width: 100px;
+  }
+
+  .panel:not(.panel--sheet) {
+    /* 面板按列宽钉死：全屏时列宽收到 0，网格子项会缩到 min-content（几十像素），
+       `translateX(-100%)` 就只挪那几十像素 —— 必须让它保持 400 宽再整块平移。
+       正常两列时这个值本来就等于列宽，没有副作用 */
+    width: var(--panel-width);
+  }
+
+  /* 过渡只在「点全屏」那一小段挂上（`body.is-panel-sliding` 由 App 加 420ms）：
+     常驻着它的话，切「简约 ↔ 歌词」时左列 400 → clamp(...) 也会跟着动画，
+     那是另一件事（而且封面雾是瞬变的，中间帧会错位） */
+  body.is-panel-sliding .app__main {
+    transition: grid-template-columns 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  body.is-panel-sliding .panel:not(.panel--sheet) {
+    transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* 进场（全屏）时把 visibility 的切换延时到滑完；退场走上面那条，立刻可见 */
+  body.is-panel-sliding.is-fullscreen .panel:not(.panel--sheet) {
+    transition:
+      transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 0.38s;
+  }
+
+  body.is-fullscreen .app__main {
+    /* 列宽收到 0；grid-template-areas 不动，面板仍然落在左列，靠自己平移出去 */
+    grid-template-columns: 0px minmax(0, 1fr);
+  }
+
+  body.is-fullscreen .panel:not(.panel--sheet) {
+    transform: translateX(-100%);
+    /* 滑完之后移出无障碍树 / Tab 顺序：面板已经被裁到卡外，不该还能被焦点拽回来 */
+    visibility: hidden;
+  }
+
+  /* 播放卡的玻璃底原本按「整卡 - 左列」的负偏移铺开；左列收起后要跟着收到 0，
+     否则那层封面雾会多铺出 400px，左缘露出一块没有面板的色雾 */
+  body.is-panel-sliding .player > .glass-frost {
+    transition: left 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  body.is-fullscreen .player > .glass-frost {
+    left: 0;
+  }
+
+  /* 全屏不显示控制条右下角的「播放列表」入口（2026-12-10 起，所有皮肤同一套
+     逻辑）：全屏就是要「只看播放页」，列表的回程交给卡左缘那枚竖排拉手 ——
+     鼠标停在左侧时就近点它，不必再回顶栏找「退出全屏」（见下面 .queue-handle）。
+     音量也不再给入口让出 52px，回到歌词页 ≥1280 档的宽度。 */
+  body.is-fullscreen .controls__queue {
+    display: none;
+  }
+
+  body.is-fullscreen .volume {
+    grid-row: 1;
+    grid-column: 5;
+    width: min(200px, 100%);
+    margin-right: 0;
+  }
+
+  /* ---- 全屏时左缘的「播放列表」拉手（2026-12-10）----
+     列表收起后，回程原本只剩顶栏那颗「退出全屏」：鼠标停在画面左侧时得横跨
+     整屏去点。这里在卡左缘补一枚竖排书签 —— 它属于「左栏的边缘」，不是浮在
+     卡中央的按钮，所以贴边、竖排、只在全屏时出现；点它与顶栏是同一个开关，
+     列表按原路 380ms 滑回。
+     其余时候它缩在卡外并 `visibility: hidden`：面板滑回时不会压在列表上，
+     也不占 Tab 顺序。 */
+  .queue-handle {
+    /* 纸面默认走深色霓虹（经典皮肤）；三套皮肤的覆盖在同名变量上，
+       见 skin-sangmo.css / skin-kids.css。 */
+    --qh-bg: rgba(31, 39, 51, 0.78);
+    --qh-bg-hover: rgba(43, 54, 70, 0.92);
+    --qh-border: rgba(255, 255, 255, 0.16);
+    --qh-text: rgba(233, 241, 247, 0.6);
+    --qh-text-hover: #eef6fb;
+    --qh-accent: var(--accent);
+    --qh-shadow: 6px 10px 24px -12px rgba(0, 0, 0, 0.55);
+    --qh-shadow-hover: 10px 14px 30px -12px rgba(0, 0, 0, 0.6);
+    position: absolute;
+    z-index: 6;
+    left: 0;
+    top: 50%;
+    display: block;
+    width: 30px;
+    padding: 0;
+    color: var(--qh-text);
+    border: 0;
+    background: none;
+    cursor: pointer;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translate(-100%, -50%);
+    transition:
+      opacity 0.18s var(--ease),
+      transform 0.22s var(--ease),
+      visibility 0s linear 0.22s;
+  }
+
+  /* 与 380ms 的滑动同步露头：列宽收到 0 的过程中，书签从卡左缘后面长出来 */
+  body.is-fullscreen .queue-handle {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate(0, -50%);
+    transition:
+      opacity 0.24s var(--ease),
+      transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 0s;
+  }
+
+  .queue-handle__body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 30px;
+    padding: 14px 0 18px;
+    border: 1px solid var(--qh-border);
+    border-left: 0;
+    border-radius: 0 16px 16px 0;
+    background: var(--qh-bg);
+    box-shadow: var(--qh-shadow);
+    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+    backdrop-filter: blur(14px) saturate(1.1);
+    transition:
+      transform 0.2s var(--ease),
+      background-color 0.2s var(--ease),
+      border-color 0.2s var(--ease),
+      box-shadow 0.2s var(--ease);
+  }
+
+  /* hover / 键盘聚焦：整枚书签往卡里探 4px，像被手指勾出来 */
+  .queue-handle:hover .queue-handle__body,
+  .queue-handle:focus-visible .queue-handle__body {
+    transform: translateX(4px);
+    background: var(--qh-bg-hover);
+    box-shadow: var(--qh-shadow-hover);
+  }
+
+  .queue-handle__icon {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    transition: color 0.18s var(--ease);
+  }
+
+  .queue-handle__icon .icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .queue-handle:hover .queue-handle__icon,
+  .queue-handle:focus-visible .queue-handle__icon {
+    color: var(--qh-accent);
+  }
+
+  /* 竖排中文：逐字正立，读起来就是书脊上的一行字 */
+  .queue-handle__label {
+    writing-mode: vertical-rl;
+    text-orientation: upright;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: 3px;
+    margin-bottom: 2px;
+    transition: color 0.18s var(--ease);
+  }
+
+  .queue-handle:hover .queue-handle__label,
+  .queue-handle:focus-visible .queue-handle__label {
+    color: var(--qh-text-hover);
+  }
+
+  .queue-handle:focus-visible {
+    outline: none;
+  }
+
+  .queue-handle:focus-visible .queue-handle__body {
+    outline: 2px solid var(--accent-line);
+    outline-offset: 3px;
+  }
+
+  /* 经典浅色：白纸 + 深墨字（插画 / 中国风各自覆盖，见皮肤文件） */
+  :root[data-mode="light"] .queue-handle {
+    --qh-bg: rgba(250, 251, 253, 0.86);
+    --qh-bg-hover: rgba(255, 255, 255, 0.96);
+    --qh-border: rgba(18, 38, 58, 0.14);
+    --qh-text: rgba(18, 38, 58, 0.55);
+    --qh-text-hover: #12263a;
+    --qh-shadow: 6px 10px 26px -14px rgba(18, 38, 58, 0.38);
+    --qh-shadow-hover: 10px 14px 32px -14px rgba(18, 38, 58, 0.45);
   }
 
   :root {
@@ -5345,7 +6145,7 @@ body.is-lightbox-open {
    --------------------------------------------------------------------------
    桌面档（≥900）不再让顶栏单独占一行、卡片四周也不再留白：
    · 左侧品牌（logo + 名称）整块隐藏，顶栏不再有「左半边」；
-   · 右侧那排（模式切换 / 助眠 / 电台 / 更多）浮到卡片自己的右上角，
+   · 右侧那排（全屏 / 助眠 / 电台 / 更多）浮到卡片自己的右上角，
      位置与小屏同一口径 —— 上缘 12px、右侧缩进 10px；
    · 播放卡去边框去圆角、贴满窗口四边，不再有 16/24/28 那圈外边距，
      与小屏一样是「一张卡铺满窗口」，只是桌面上仍保留左列播放列表；
@@ -5397,8 +6197,9 @@ body.is-lightbox-open {
     border-radius: 0;
   }
 
-  /* 沉浸页：页头右端让出浮着的那一排 —— 模式切换 96 + 助眠 71 + 电台 71 +
-     更多 43 + 三处 8px 间距（≈305）+ 10px 缩进 ≈ 315，再留 8px 余量。
+  /* 沉浸页：页头右端让出浮着的那一排 —— 全屏 100（两态钉死同宽，见上面那条）+
+     助眠 71 + 电台 71 + 更多 43 + 三处 8px 间距（≈309）+ 10px 缩进 ≈ 319，
+     再留 4px 余量。
      歌名本身 `min-width: 0` + 省略号，扣掉这段就自动在图标左侧收起。 */
   body.is-lyrics-page .lyrics-page__head {
     padding-right: 323px;
@@ -6610,7 +7411,7 @@ body.is-radio-page .app {
 
 /* ---- 顶栏入口：排在「电台」左侧 ----
    与顶栏那一排同一套素壳（`--surface` + `--border`）：从前它是 accent 10% 的
-   淡渐变底，和旁边不带色的模式切换 / 更多差一档，跟右边 accent 描边的电台又差
+   淡渐变底，和旁边不带色的全屏 / 更多差一档，跟右边 accent 描边的电台又差
    一档，一排里出现三种底。现在整排统一，悬停也只走 `.btn:hover`。 */
 .app__sleep {
   color: var(--text);
@@ -8019,7 +8820,7 @@ body.is-sleep-page .app {
 }
 
 /* --------------------------------------------------------------------------
-   12. 小尺寸横屏（手机横过来 / 矮窗口）：唯一视图「左歌词、右封面」
+   12. 小尺寸横屏（手机横过来 / 矮窗口）：唯一视图「左歌词、右唱片」
    --------------------------------------------------------------------------
    判定与 `src/lib/compact-layout.ts` 的 HANDSET_LANDSCAPE_QUERY、
    Flutter `core/breakpoints.dart` 的 `isHandsetLandscape()` 完全同口径：
@@ -8030,7 +8831,8 @@ body.is-sleep-page .app {
    播放卡只剩一半；高度只有 390~640，桌面那套「封面 46vh + 歌名 + 歌词 +
    控制条」纵向叠不下，最后就是歌名与进度条被顶到视口外、歌词被压在
    进度条下面。这一档只排一张卡：左列歌名→歌词→工具行→进度→控制，
-   一列到底；右列封面吃满剩余高度，顶栏那排图标浮在封面右上角。
+   一列到底；右列是与 Stage 同款的唱片（皮肤决定盘面 / 唱臂 / 标签比例），
+   盘径按视口高度收一档（0.66）并在列内上下居中。顶栏那排图标浮在右上角。
    ---- */
 
 /* 整页锁一屏：不再产生文档滚动 */
@@ -8081,7 +8883,14 @@ body.is-sleep-page .app {
   overflow: hidden;
   border: none;
   border-radius: 0;
+  /* 横屏这张整屏卡原来把两张色卡写死了，透明度滑到 100 也不动；
+     跟 `.player` 一样按 --glass-level 缩放 alpha，滑杆才有可见效果 */
   background: linear-gradient(165deg, var(--card-a), var(--card-b));
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--card-a) calc(var(--glass-level) * 100%), transparent),
+    color-mix(in srgb, var(--card-b) calc(var(--glass-level) * 100%), transparent)
+  );
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -8111,10 +8920,8 @@ body.is-sleep-page .app {
   padding: 0 calc(10px + env(safe-area-inset-right));
 }
 
-.app--landscape .app__mode {
-  display: none;
-}
-
+/* 小横屏只有一个视图，也没有左列可让位：全屏按钮整个不渲染（Shell 传
+   showFullscreen = false），这里不再需要单独隐藏某一颗。 */
 .app--landscape .app__actions {
   gap: 6px;
 }
@@ -8152,10 +8959,11 @@ body.is-sleep-page .app {
   gap: clamp(14px, 2.4vw, 36px);
   min-width: 0;
   min-height: 0;
+  /* 上下同档：右列唱片的上下留白要一样（差 2px 肉眼也能看出来） */
   padding:
     calc(10px + env(safe-area-inset-top))
     calc(18px + env(safe-area-inset-right))
-    calc(8px + env(safe-area-inset-bottom))
+    calc(10px + env(safe-area-inset-bottom))
     calc(18px + env(safe-area-inset-left));
   /* 歌词区纵向滚、左右滑切歌，两个方向不打架 */
   touch-action: pan-y pinch-zoom;
@@ -8300,34 +9108,32 @@ body.is-sleep-page .app {
   height: 42px;
 }
 
-/* 右列封面：高度决定边长，宽了也不会溢出；顶部给顶栏那排图标留 44px */
+/* 右列：不再是方图，而是和 Stage 同一套唱片（盘面 + 唱臂 + 标签封面）。
+   容器直接复用 `.stage__cover-wrap`：皮肤（经典黑胶 / 桑墨纸本）的盘面纹理、
+   唱臂、标签比例与播放光晕都自动跟随；这里只把横屏的尺寸 / 留白口径改掉。
+   盘径仍按视口高 0.66 收一档，上下由 flex 居中 → 留白相等。 */
 .landscape-player__art {
   display: flex;
   align-items: center;
   justify-content: center;
   min-width: 0;
   min-height: 0;
-  padding: 44px 4px 6px;
+  padding: 0 4px;
 }
 
 .landscape-player__art-btn {
-  position: relative;
-  width: min(100%, calc(100svh - 96px), 520px);
+  /* 唱臂是盘面外扩的装饰，不能像方图那样裁掉 */
+  overflow: visible;
+  margin-top: 0;
+  width: min(100%, calc((var(--app-height, 100vh) - 20px) * 0.66), 520px);
   max-height: 100%;
   aspect-ratio: 1;
   padding: 0;
-  overflow: hidden;
   cursor: zoom-in;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xl);
-  background: var(--tint-1);
-  box-shadow: var(--shadow-card);
-}
-
-.landscape-player__cover {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
 }
 
 .landscape-player__art-btn:focus-visible {

@@ -176,20 +176,25 @@ void main() {
     expect(local.tracks.last.duration, 180.0);
   });
 
-  test('搜索只匹配歌名，关键词大小写不敏感且去空白', () async {
+  test('搜索匹配歌名、歌手与专辑，关键词大小写不敏感且去空白', () async {
     await state.importPaths(['/m/a.flac', '/m/b.flac']);
     state.tracks.first.title = 'Hello 十年';
     state.tracks.first.artist = '陈奕迅';
+    state.tracks.first.album = '约定';
     state.tracks.last.title = '白玫瑰';
 
     state.keyword = 'HELLO';
     await afterDebounce();
     expect(state.filteredTracks.map((t) => t.title), ['Hello 十年']);
 
-    // 歌手不参与搜索：关键词命中歌手名也不该有结果
+    // 3.1d 起搜索范围包含歌手 / 专辑（与 React 同口径）
     state.keyword = '陈奕迅';
     await afterDebounce();
-    expect(state.filteredTracks, isEmpty);
+    expect(state.filteredTracks.map((t) => t.title), ['Hello 十年']);
+
+    state.keyword = '约定';
+    await afterDebounce();
+    expect(state.filteredTracks.map((t) => t.title), ['Hello 十年']);
 
     state.keyword = '  十年  ';
     await afterDebounce();

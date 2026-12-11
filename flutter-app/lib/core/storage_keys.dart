@@ -24,6 +24,10 @@ abstract final class StorageKeys {
   static const String themeMode = 'themeMode';
   static const String themeColor = 'themeColor';
 
+  /// 皮肤（React 版 theme.tsx 的 `themeSkin`）：'classic' | 'sangmo'。
+  /// 缺省 = 经典；中国风是整幅山水 + 纸雾的独立皮肤，与主题色分开存。
+  static const String themeSkin = 'themeSkin';
+
   /// 老版本的单值主题键，只用于迁移读取（spec §6.3）
   static const String theme = 'theme';
   static const String recent = 'recent';

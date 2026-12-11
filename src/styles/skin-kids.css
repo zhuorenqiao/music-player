@@ -1,0 +1,2736 @@
+/* ==========================================================================
+   插画 · kids skin（原「儿童」；id 保留 kids，老用户的存档设置不能丢）
+   --------------------------------------------------------------------------
+   只换皮，不动骨架：所有规则都以 data-skin="kids" 收口，布局尺寸、断点、
+   控件位置与功能元素全部沿用 app.css。日间 / 夜间仍由 data-mode 决定：
+   日间是蓝天白云，夜间换月亮星星，所以「插画 + 系统」也能跟着系统深浅走。
+
+   色板（实测对比度都按卡面 / 夜卡算过）：
+     日间 天 #CFE9FF / 云白 / 深蓝字 #16324F（卡上 10~13:1）/ 明快蓝 #2F9BFF（文字档 #0A64BE，4.7:1 起）
+     夜间 夜空 #0B1834 / 夜卡 #16284E 系 / 星光字 #EDF4FF（14:1）/ 月光黄 #FFD166（11.3:1 对深字）
+
+   组织顺序：令牌（日 / 夜）→ 整页画 → 左栏晨雾 → 透明卡白字 → 电台/休眠页顶玻璃 → 唱片
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. 令牌 · 日间（蓝天白云下一棵大树，草坡上站着小女孩和小动物）
+   -------------------------------------------------------------------------- */
+:root[data-skin="kids"] {
+  /* 与桑墨同一处守卫：皮肤层后加载、权重相同，不写 only 会被手机浏览器的
+     自动深色再压暗一遍，浅蓝的天会变成灰墨色 */
+  color-scheme: only light;
+
+  /* 整页画：白天是这幅手绘插画（大树占掉大半张画，天只剩右上角一小块），
+     夜里换月亮星星（见第 3 节）。手机和桌面**同一张画**：手机只是取景不同 ——
+     竖屏时按高度撑满、横向裁到左边这棵树上（位置在下面 --kids-art-position-sm） */
+  --kids-art: url('../assets/kids/scene-day.jpg');
+  /* 半透明水彩纸胶片：外圈纸环带 alpha，盘心与环外都是透明的，
+     后面的天空 / 树影能直接透过来。夜间换深靛蓝夜色纸 */
+  --kids-vinyl-ring: url('../assets/kids/vinyl-ring-day.webp');
+  /* 贴底取景：草坡和小动物都在画的最下面，窗口再扁也不能把它们裁掉 */
+  --kids-art-position: 50% 100%;
+  /* 手机竖屏：cover 之后可见的是一条竖带，横坐标要落在「树干 + 小女孩 + 小动物」
+     这一段上，两头才都不裁空 */
+  --kids-art-position-sm: 24% 100%;
+  /* 只在走带那一带垫一点白：控制条上的时间字不跟草坡抢 */
+  --kids-wash: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.05) 58%,
+    rgba(255, 255, 255, 0.22) 100%
+  );
+  /* 中国风同算法：透明度只走卡面 alpha（--glass-level），
+     不在整页画上再铺纸色 —— 那层白纸会让透明度越小、画面越亮。 */
+
+  --bg: #cfe9ff;
+  --glow-a: rgba(255, 255, 255, 0.4);
+  --glow-b: rgba(47, 155, 255, 0.16);
+
+  /* 面：卡片是一层层半透明白，天空从卡后透上来 */
+  --surface: rgba(255, 255, 255, 0.86);
+  --surface-2: rgba(255, 255, 255, 0.96);
+  --surface-3: #ffffff;
+
+  --border: rgba(21, 58, 94, 0.12);
+  --border-strong: rgba(21, 58, 94, 0.22);
+  --line: rgba(21, 58, 94, 0.1);
+  --line-soft: rgba(21, 58, 94, 0.06);
+
+  --text: #16324f;
+  /* 玻璃薄了之后，底下的画（深绿的树冠、棕色的树干、亮绿的草坡）会透上来，
+     次要字统一压深一档才稳过 4.5:1 */
+  --text-dim: #274056;
+  /* 11px 小字也要过 4.5：压到最深的树干上也够 */
+  --text-faint: #334d66;
+  --text-mute: #566f88;
+
+  --accent: #2f9bff;
+  --accent-rgb: 47 155 255;
+  /* 文字档的蓝再压深一档（白卡上 6.4:1）：它要压在树干和树冠上读 */
+  --accent-light: #075a9e;
+  /* 歌词高亮的默认色跟着同一档走：它也要压在画上读（「T」按钮就是它） */
+  --lyric-hl-default: #075a9e;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(47, 155, 255, 0.12);
+  --accent-line: rgba(47, 155, 255, 0.34);
+  /* 「更多」抽屉 / 小屏播放列表卡的玻璃罩：日间是插画里的暖白纸 */
+  --drawer-glass-tint-a: #ffffff;
+  --drawer-glass-tint-b: #fcfcfc;
+
+  --tint-1: rgba(21, 58, 94, 0.04);
+  --tint-2: rgba(21, 58, 94, 0.07);
+  --tint-3: rgba(21, 58, 94, 0.1);
+  --line-strong: rgba(21, 58, 94, 0.2);
+  --scroll-thumb: rgba(21, 58, 94, 0.24);
+  --ring-soft: rgba(21, 58, 94, 0.3);
+  --ring-strong: rgba(21, 58, 94, 0.55);
+  --knob: #ffffff;
+  --inset-hi: rgba(255, 255, 255, 0.9);
+  --swatch-ring: rgba(255, 255, 255, 0.95);
+
+  --app-a: #e9f5ff;
+  --app-b: #d9eeff;
+  /* 页面翻页那层跟 body::before 同角度同色，这里跟着天空走 */
+  --bg-grad-a: #a9d8ff;
+  --bg-grad-b: #eef9ff;
+  /* 卡面要透：整页那幅画得从卡后透上来才叫「贯穿」，所以玻璃比别的皮肤薄得多 ——
+     上沿 0.8 压住标题和列表字，下沿 0.52 把草坡和树下的小动物放出来。
+     玻璃变薄后字的对比度跟着掉，次要字和文字档的蓝统一压深一档
+     （实测：最深的树干上仍是 4.5:1 以上，见回复里的对比度表） */
+  /* 卡面不是纯白：留 30% 的深蓝墨色。
+     透明度越小，外层 alpha 越高，卡面就越沉、越暗；
+     透明度 100 时整层 alpha 归零，插画完整露出来 —— 和其它皮肤同一条
+     「越小越实、越实越暗」的方向，不再往整页画叠白纱。 */
+  --card-a: color-mix(in srgb, #16324f 30%, rgba(248, 252, 255, 0.8));
+  --card-b: color-mix(in srgb, #0b1834 30%, rgba(236, 248, 255, 0.52));
+  --panel-a: #ffffff;
+  --panel-b: #f3faff;
+  --sheet-a: #ffffff;
+  --sheet-b: #f2f9ff;
+  --bar-a: rgba(255, 255, 255, 0.92);
+  --bar-b: rgba(247, 252, 255, 0.98);
+  --scrim: rgba(16, 42, 66, 0.3);
+  --scrim-strong: rgba(16, 42, 66, 0.4);
+
+  /* 阴影带一点蓝，落在天空上不发灰 */
+  --shadow-1: 0 1px 2px rgba(20, 60, 100, 0.06);
+  --shadow-2: 0 18px 40px -26px rgba(20, 60, 100, 0.32);
+  --shadow-pop: 0 22px 48px -26px rgba(20, 60, 100, 0.36);
+  --shadow-sheet: 0 -22px 56px -32px rgba(20, 60, 100, 0.34);
+  --shadow-card: 0 22px 46px -26px rgba(20, 60, 100, 0.34);
+  --shadow-bar: 0 -14px 42px -28px rgba(20, 60, 100, 0.3);
+
+  /* 危险态沿用浅色那一套「深红字 + 浅红底」，只把色相挪到正红 */
+  --danger: #e5484d;
+  --danger-ink: #b0242b;
+  --danger-ink-strong: #9c1a21;
+  --danger-badge-ink: #b0242b;
+  --danger-soft: rgba(229, 72, 77, 0.09);
+  --danger-line: rgba(229, 72, 77, 0.3);
+  --danger-action-ink: #8d1520;
+  --danger-action-bg: rgba(229, 72, 77, 0.12);
+  --danger-action-line: rgba(229, 72, 77, 0.34);
+  --danger-action-bg-hover: rgba(229, 72, 77, 0.2);
+  --danger-action-line-hover: rgba(229, 72, 77, 0.5);
+
+  --toast-bg: rgba(255, 255, 255, 0.97);
+  --toast-error-bg: #fff1f2;
+
+  /* 插画皮肤圆角放大一档：纸页变小圆糖，控件也跟着圆一点 */
+  --radius-xl: 26px;
+  --radius-lg: 18px;
+  --radius-md: 12px;
+}
+
+/* --------------------------------------------------------------------------
+   1.1 磨砂 / 透明度：与中国风（sangmo）同一套算法（2026-12-09 用户口径）
+   --------------------------------------------------------------------------
+   不再给插画单独压曲线：--frost-level 直接等于滑杆的 --frost-raw（0~1 线性），
+   整页画 blur(frost × 10px) + brightness(1 + frost × 0.06)，和中国风
+   `body::before` 逐字同参；卡片本身不挂 backdrop-filter，磨砂只糊画。
+   透明度不再往整页画叠纸色：只走卡面 alpha（--glass-level），
+   与其它皮肤一致；不再有「越小越亮」的白纱层。
+   Flutter 端 ThemeState.frostLevel / KidsBackdrop 用同一口径。 */
+
+/* --------------------------------------------------------------------------
+   2. 令牌 · 夜间（月亮星星）
+   -------------------------------------------------------------------------- */
+:root[data-skin="kids"][data-mode="dark"] {
+  color-scheme: dark;
+
+  --kids-art: url('../assets/kids/sky-night.jpg');
+  --kids-vinyl-ring: url('../assets/kids/vinyl-ring-night.webp');
+  --kids-art-position: 50% 40%;
+  --kids-art-position-sm: 26% 40%;
+  /* 夜里把底部压深一档：星星留在天上，文字落在安静的地面上 */
+  --kids-wash: linear-gradient(
+    180deg,
+    rgba(4, 9, 20, 0) 0%,
+    rgba(4, 9, 20, 0.22) 58%,
+    rgba(4, 9, 20, 0.5) 100%
+  );
+  /* 夜间同样只走卡面 alpha：整页画不额外压纸色，避免小值泛白 */
+
+  --bg: #0b1834;
+  --glow-a: rgba(255, 209, 102, 0.1);
+  --glow-b: rgba(90, 150, 255, 0.14);
+
+  --surface: rgba(255, 255, 255, 0.07);
+  --surface-2: rgba(255, 255, 255, 0.11);
+  --surface-3: rgba(255, 255, 255, 0.14);
+
+  --border: rgba(214, 230, 255, 0.14);
+  --border-strong: rgba(214, 230, 255, 0.22);
+  --line: rgba(214, 230, 255, 0.12);
+  --line-soft: rgba(214, 230, 255, 0.07);
+
+  --text: #edf4ff;
+  --text-dim: #b7c6de;
+  --text-faint: #8fa2bf;
+  --text-mute: #6b7f9e;
+
+  /* 月光黄是夜里的强调色：实底用 #FFD166，文字档提亮到 #FFE3A3 */
+  --accent: #ffd166;
+  --accent-rgb: 255 209 102;
+  --accent-light: #ffe3a3;
+  --lyric-hl-default: #ffe3a3;
+  --accent-ink: #2a1e05;
+  --accent-soft: rgba(255, 209, 102, 0.13);
+  --accent-line: rgba(255, 209, 102, 0.34);
+  /* 夜间玻璃罩：插画稿的夜空蓝，别被经典 / 中国风的底色带走 */
+  --drawer-glass-tint-a: #265cb4;
+  --drawer-glass-tint-b: #143778;
+
+  --tint-1: rgba(255, 255, 255, 0.045);
+  --tint-2: rgba(255, 255, 255, 0.075);
+  --tint-3: rgba(255, 255, 255, 0.11);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --scroll-thumb: rgba(255, 255, 255, 0.26);
+  --ring-soft: rgba(255, 255, 255, 0.3);
+  --ring-strong: rgba(255, 255, 255, 0.6);
+  --knob: rgba(255, 255, 255, 0.75);
+  --inset-hi: rgba(255, 255, 255, 0.35);
+  --swatch-ring: rgba(9, 16, 32, 0.9);
+
+  --app-a: #10234a;
+  --app-b: #091329;
+  --bg-grad-a: #132c57;
+  --bg-grad-b: #071020;
+  /* 夜卡是深蓝玻璃：月亮和星星从卡后透上来，仍然读得清白字 */
+  --card-a: rgba(22, 40, 78, 0.8);
+  --card-b: rgba(12, 24, 50, 0.64);
+  --panel-a: #122347;
+  --panel-b: #0b1734;
+  --sheet-a: #122347;
+  --sheet-b: #0a1530;
+  --bar-a: rgba(13, 25, 50, 0.92);
+  --bar-b: rgba(8, 15, 32, 0.98);
+  --scrim: rgba(3, 7, 16, 0.6);
+  --scrim-strong: rgba(3, 7, 16, 0.7);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+  --shadow-pop: 0 24px 52px -24px rgba(0, 0, 0, 0.9);
+  --shadow-sheet: 0 -24px 60px -30px rgba(0, 0, 0, 0.9);
+  --shadow-card: 0 20px 44px -30px rgba(0, 0, 0, 0.75);
+  --shadow-bar: 0 -14px 44px -26px rgba(0, 0, 0, 0.75);
+
+  --danger: #ff8f8f;
+  --danger-ink: #ffc3c3;
+  --danger-ink-strong: #ffd6d6;
+  --danger-badge-ink: #ffbcbc;
+  --danger-soft: rgba(255, 143, 143, 0.12);
+  --danger-line: rgba(255, 143, 143, 0.36);
+  --danger-action-ink: #fff5f5;
+  --danger-action-bg: rgba(255, 143, 143, 0.2);
+  --danger-action-line: rgba(255, 143, 143, 0.46);
+  --danger-action-bg-hover: rgba(255, 143, 143, 0.32);
+  --danger-action-line-hover: rgba(255, 143, 143, 0.62);
+
+  --toast-bg: rgba(17, 31, 60, 0.96);
+  --toast-error-bg: rgba(60, 22, 28, 0.96);
+}
+
+/* --------------------------------------------------------------------------
+   3. 整页画：一张画铺满，页面滚动它也定在那儿
+   --------------------------------------------------------------------------
+   和桑墨同一做法：画交给 body::before（fixed，-1 层），卡片是半透明的玻璃，
+   画从卡后透上来 —— 左列播放列表和右列播放卡是同一张融合卡，所以整幅画
+   从列表一路贯穿到播放卡。外扩 48px 是为了磨砂（模糊）时边缘不采样到透明。
+   取景：桌面用宽幅那张，手机（<900）换竖幅那张；夜里两档都换成月亮星星。 */
+:root[data-skin="kids"] body::before {
+  inset: -48px;
+  /* 两层：底部走带的白 wash + 插画本身。
+     透明度不再往这里加纸色：整页压白会让滑杆越小越亮，像蒙了一层白纱；
+     透明度和其它皮肤一样，只由卡面 alpha（--glass-level）表达。 */
+  background-image: var(--kids-wash), var(--kids-art);
+  background-size: 100% 100%, cover;
+  background-position: 0 0, var(--kids-art-position);
+  background-repeat: no-repeat, no-repeat;
+  /* 与中国风 body::before 同参：0~100 线性，100% 时 blur(10px) */
+  filter:
+    blur(calc(var(--frost-level) * 10px))
+    brightness(calc(1 + var(--frost-level) * 0.06));
+}
+
+@media (max-width: 899px) {
+  :root[data-skin="kids"] body::before {
+    background-position: 0 0, var(--kids-art-position-sm);
+  }
+}
+
+/* 进度条上方那两颗 26px 小按钮（「T」歌词色、水滴玻璃）**只留图标本身**：
+   不给描边、不给底色、不给圆形托底，也不加柔光 / 投影 —— 它们不是按钮块，
+   26×26 只是命中热区。白天压在树干和草坡上也照样能看清字母与线条；
+   夜里同样不需要额外托底。 */
+
+/* 中国风同算法：磨砂只糊 body::before 那张整页画，卡片自己不挂
+   backdrop-filter（桑墨也把 .player / .panel 的玻璃关掉）。卡片的玻璃感
+   只由卡面 alpha（--glass-level）负责；磨砂不再在卡后再糊一层，3% 起步
+   不会因为卡片大面积模糊而“一滑就糊”。 */
+:root[data-skin="kids"] .player,
+:root[data-skin="kids"] .panel,
+:root[data-skin="kids"] .app__main {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 磨砂滑杆：kid 皮肤不要「封面糊成的色雾」。
+   通用玻璃底在磨砂拉高时会把当前封面糊成一张大色雾铺在卡后；竖屏时它只是
+   卡面的一块底色，横屏整屏卡就会把整幅插画换成专辑封面的颜色——滑到 100%
+   像换了一张背景。这幅画本来就在卡后，磨砂直接糊画就够了，封面雾整层关掉。 */
+:root[data-skin="kids"] .player > .glass-frost,
+:root[data-skin="kids"] .panel > .glass-frost {
+  display: none;
+}
+
+/* 与中国风一样，卡片上的白膜也不参与磨砂：磨砂只糊整页画，卡面保持清晰。 */
+:root[data-skin="kids"] .player::before,
+:root[data-skin="kids"] .panel::before {
+  opacity: 0;
+}
+
+/* --------------------------------------------------------------------------
+   3.1 桌面融合卡：只留按透明度缩放的卡面
+   --------------------------------------------------------------------------
+   这里原来还有一层「左栏晨雾」：贴着列表加一道 0.74→0 的白色渐变，想让左栏
+   在树冠下也能看出一块面。但卡面一拉透，那层雾就是铺在画上的一大块灰白蒙层，
+   树冠、天空都被洗掉；列表行本身各有白底，已经够读。现在只保留和 app.css
+   同配方的卡面渐变（卡面色里掺 30% 深蓝墨，透明度越低越沉；
+   透明度 100 时整层为 0），不再额外加白。 */
+@media (min-width: 900px) {
+  /* 卡面渐变里引用了 --glass-level，定义在 .app__main 上即可 */
+  :root[data-skin="kids"][data-mode="light"] .app__main {
+    --kids-card-glass: linear-gradient(
+      165deg,
+      color-mix(in srgb, var(--card-a) calc(var(--glass-level) * 100%), transparent),
+      color-mix(in srgb, var(--card-b) calc(var(--glass-level) * 100%), transparent)
+    );
+  }
+
+  /* 电台 / 休眠页没有这张卡；歌词页在 900~1279 是单栏，都不铺 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page):not(.is-lyrics-page) .app__main {
+    background-image: var(--kids-card-glass);
+  }
+
+  /* 小横屏没有左栏，`.app__main` 不参与卡面，只留 player 自己那张 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page):not(.is-lyrics-page)
+    .app--landscape .app__main {
+    background-image: none;
+  }
+}
+
+/* 歌词页 ≥1280 把列表放回左列，卡面也跟着回来 */
+@media (min-width: 1280px) {
+  :root[data-skin="kids"][data-mode="light"] body.is-lyrics-page .app__main {
+    background-image: var(--kids-card-glass);
+  }
+}
+
+/* 画交给 body::before，html 不能再铺一层不透明底色，否则会把它整个盖住 */
+:root[data-skin="kids"] {
+  background-color: transparent;
+}
+
+/* --------------------------------------------------------------------------
+   3.1b 桌面纸感侧栏：一层很轻的磨砂纸，压在整幅插画上
+   --------------------------------------------------------------------------
+   参考稿不是「白板」，而是隔着一层薄纸看树：纸白只有四成左右，背后插画
+   保留明显轮廓；右缘是硬边，不再做渐隐。纸只铺在列表面板内，歌词区和
+   播放卡不碰。
+
+   桌面融合卡的 backdrop-filter 会形成 backdrop root，子级的磨砂看不到
+   页面插画；这里把外层磨砂让给播放卡，左栏自己单独磨砂。 */
+@media (min-width: 900px) {
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .app__main {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet) {
+    border: none;
+    border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+    background: transparent;
+    box-shadow: none;
+    overflow: hidden;
+  }
+
+  /* 纸面：与中国风同算法，透明度 0 时纸最浓（--glass-level=1），
+     100% 时归零，左栏才真正透出插画；不再用 1-glass 的反相纸，
+     否则滑到 100% 反而留下一层白纸。 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet)::before {
+    content: "";
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    opacity: calc(var(--glass-level, 0));
+    border-radius: inherit;
+    background: linear-gradient(
+      180deg,
+      rgba(255, 253, 247, 0.42),
+      rgba(250, 249, 242, 0.36)
+    );
+    box-shadow:
+      inset 1px 0 0 rgba(255, 255, 255, 0.42),
+      inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    pointer-events: none;
+  }
+
+  /* 右缘不再压一条硬线：纸面自己结束，边界由「模糊 / 清晰」自然分出来 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet)::after {
+    display: none;
+  }
+
+  /* 标签：选中项是纸面上的一枚白胶囊，不是高饱和色块 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tabs {
+    gap: 2px;
+    padding: 0;
+    border: none;
+    background: transparent;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tab {
+    color: rgba(22, 50, 79, 0.62);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tab:hover {
+    color: #16324f;
+    background: rgba(255, 255, 255, 0.24);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__tab[aria-selected="true"] {
+    color: #16324f;
+    background: rgba(255, 255, 255, 0.56);
+    box-shadow:
+      0 2px 10px rgba(22, 50, 79, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__tab[aria-selected="true"] .panel__tab-count {
+    color: #4d8fca;
+    opacity: 0.9;
+  }
+
+  /* 表头的刷新只留图标，不要一圈白描边 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__refresh {
+    width: 36px;
+    height: 36px;
+    color: rgba(22, 50, 79, 0.58);
+    border-color: transparent;
+    background: transparent;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__refresh:hover:not(:disabled) {
+    color: #16324f;
+    border-color: transparent;
+    background: rgba(255, 255, 255, 0.2);
+  }
+
+  /* 搜索条：纸面上再垫一层薄白，输入文字保持深墨 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search {
+    border-color: rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.32);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search:focus-within {
+    border-color: rgba(47, 127, 224, 0.45);
+    background: rgba(255, 255, 255, 0.56);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-input {
+    color: #16324f;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__search-input::placeholder {
+    color: rgba(22, 50, 79, 0.46);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-icon,
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-clear {
+    color: rgba(22, 50, 79, 0.46);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__count {
+    color: rgba(22, 50, 79, 0.54);
+  }
+
+  /* 曲目行：平铺列表，细线分隔；选中时是一条整行浅色带 + 左缘 3px 蓝条 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track {
+    position: relative;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track::after {
+    content: "";
+    position: absolute;
+    right: 8px;
+    bottom: 0;
+    left: 8px;
+    height: 1px;
+    background: rgba(22, 50, 79, 0.1);
+    pointer-events: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active {
+    border: none;
+    background: linear-gradient(
+      90deg,
+      rgba(47, 127, 224, 0.1),
+      rgba(255, 255, 255, 0.14) 46%,
+      rgba(255, 255, 255, 0.08)
+    );
+  }
+
+  /* 选中行左缘的蓝条顶到纸面最左边，和参考稿一致 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -16px;
+    width: 3px;
+    background: #2f7fe0;
+    pointer-events: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__main {
+    min-height: 56px;
+    padding: 7px 4px 7px 10px;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__cover {
+    border-color: rgba(255, 255, 255, 0.58);
+    box-shadow: 0 1px 4px rgba(22, 50, 79, 0.1);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__title {
+    color: #16324f;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__title {
+    color: #0f3f66;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__sub {
+    color: rgba(22, 50, 79, 0.56);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__duration {
+    color: rgba(22, 50, 79, 0.52);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__remove {
+    color: rgba(22, 50, 79, 0.36);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__list::-webkit-scrollbar-thumb {
+    background: rgba(22, 50, 79, 0.18);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3.1b 左栏：撤掉白色纸面，线条与字全部转白（2026-12-09）
+   --------------------------------------------------------------------------
+   用户口径：「移除播放列表里面的白色遮罩层；左侧所有线条、字体颜色都改
+   成白色」。那层白就是 3.1 节的 `.panel::before` 纸面（42% 白渐变，外加
+   16px 的 backdrop 模糊），这里整层撤掉：左列完全透明，插画原样透上来。
+   字沿用第 6 节画上白墨（#fff + 暗边柔影），二级 / 三级只压透明度；
+   线条（标签、搜索框、行分隔、选中带、滚动条、中间竖线）统一转白。
+   只作用于 ≥900 的常驻左栏；`.panel--sheet` 弹层仍保持纸白 + 深墨。
+   -------------------------------------------------------------------------- */
+@media (min-width: 900px) {
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet) {
+    /* 纸面与磨砂整层撤掉，不留底色 / 落影 / 模糊 */
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+
+    /* 作用域内的墨色、线条、强调色一次转白：最近播放、空态这些走
+       var(--text-*) / var(--border*) 的地方不用再逐件补 */
+    --text: #ffffff;
+    --text-dim: rgba(255, 255, 255, 0.88);
+    --text-faint: rgba(255, 255, 255, 0.78);
+    --border: rgba(255, 255, 255, 0.22);
+    --border-strong: rgba(255, 255, 255, 0.3);
+    --tint-1: rgba(255, 255, 255, 0.08);
+    --tint-2: rgba(255, 255, 255, 0.14);
+    --surface: rgba(255, 255, 255, 0.1);
+    --surface-2: rgba(255, 255, 255, 0.18);
+    --surface-3: rgba(255, 255, 255, 0.24);
+    --accent: #ffffff;
+    --accent-rgb: 255 255 255;
+    --accent-light: #ffffff;
+    --accent-line: rgba(255, 255, 255, 0.45);
+    --accent-soft: rgba(255, 255, 255, 0.16);
+    --scroll-thumb: rgba(255, 255, 255, 0.3);
+
+    /* text-shadow 会向下继承：一段就够了，小字都带 1px 暗边 */
+    text-shadow: var(--kids-ink-shadow-soft);
+  }
+
+  /* 白色遮罩本体：纸面层 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet)::before {
+    display: none;
+  }
+
+  /* 中间那条竖线：位置与上下 18px 余量沿用 app.css，只换成白色 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet)::after {
+    display: block;
+    background: rgba(255, 255, 255, 0.26);
+  }
+
+  /* 标签：选中项是白玻璃胶囊，不再是纸面上的白纸片 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tab {
+    color: rgba(255, 255, 255, 0.72);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tab:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__tab[aria-selected="true"] {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 2px 10px rgba(9, 26, 43, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__tab[aria-selected="true"] .panel__tab-count {
+    color: #ffffff;
+    opacity: 0.8;
+  }
+
+  /* 刷新只留一颗白图标 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__refresh {
+    color: rgba(255, 255, 255, 0.74);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__refresh:hover:not(:disabled) {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  /* 搜索条：一层薄白玻璃，描边与占位都转白 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search {
+    border-color: rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__search:focus-within {
+    border-color: rgba(255, 255, 255, 0.5);
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-input {
+    color: #ffffff;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__search-input::placeholder {
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-icon,
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-clear {
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__count {
+    color: rgba(255, 255, 255, 0.72);
+  }
+
+  /* 曲目行：分隔线 / 选中带 / 左条 / 封面描边，一律白 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track::after {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active {
+    background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.16),
+      rgba(255, 255, 255, 0.1) 46%,
+      rgba(255, 255, 255, 0.05)
+    );
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active::before {
+    background: rgba(255, 255, 255, 0.9);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__cover {
+    border-color: rgba(255, 255, 255, 0.58);
+    box-shadow: 0 1px 4px rgba(9, 26, 43, 0.16);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__title {
+    color: #ffffff;
+    text-shadow: var(--kids-ink-shadow);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__title {
+    color: #ffffff;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__sub {
+    color: rgba(255, 255, 255, 0.84);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__duration {
+    color: rgba(255, 255, 255, 0.7);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__remove {
+    color: rgba(255, 255, 255, 0.5);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__remove:hover {
+    color: #ffffff;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__list::-webkit-scrollbar-thumb,
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .recent::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.3);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3.1c 小屏播放列表弹层：同一张纸，换成从底部抬起
+   --------------------------------------------------------------------------
+   小屏右栏不常驻，列表装在 .sheet__card 里。面板自己已经被 .panel--sheet
+   脱皮，弹层卡才是那张面；纸白放在 .sheet__card 上。与中国风一样，
+   弹层卡本身不挂 backdrop-filter（桑墨只留遮罩 2px），磨砂滑杆糊的是
+   后面那张整页画，不把弹层里的字一起糊掉。 */
+:root[data-skin="kids"][data-mode="light"] .sheet__scrim {
+  background: linear-gradient(180deg, rgba(10, 35, 55, 0.1), rgba(10, 35, 55, 0.22));
+  -webkit-backdrop-filter: blur(2px) saturate(102%);
+  backdrop-filter: blur(2px) saturate(102%);
+}
+
+:root[data-skin="kids"][data-mode="light"] .sheet__card {
+  border: 0;
+  /* 2026-12-10 反馈：贴底抽屉只磨圆上两角 */
+  border-radius: 28px 28px 0 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 253, 247, 0.48),
+    rgba(250, 249, 242, 0.4)
+  );
+  box-shadow: 0 26px 72px -34px rgba(12, 40, 64, 0.42);
+}
+
+/* 纸面只要页面插画，不要把封面糊色再铺一层 */
+:root[data-skin="kids"][data-mode="light"] .panel--sheet > .glass-frost {
+  display: none;
+}
+
+/* 标签：纸面上的一枚白胶囊，跟桌面同一套 */
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__tabs {
+  gap: 2px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__tab {
+  color: rgba(22, 50, 79, 0.62);
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__tab:hover {
+  color: #16324f;
+  background: rgba(255, 255, 255, 0.24);
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .panel__tab[aria-selected="true"] {
+  color: #16324f;
+  background: rgba(255, 255, 255, 0.86);
+  box-shadow:
+    0 3px 14px rgba(22, 50, 79, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.68);
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .panel__tab[aria-selected="true"] .panel__tab-count {
+  color: #4d8fca;
+  opacity: 0.9;
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__refresh {
+  width: 36px;
+  height: 36px;
+  color: rgba(22, 50, 79, 0.68);
+  border-color: transparent;
+  background: transparent;
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .panel__refresh:hover:not(:disabled) {
+  color: #16324f;
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* 收起按钮：小屏必须留，但不要一圈白描边 */
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__close {
+  width: 36px;
+  height: 36px;
+  color: rgba(22, 50, 79, 0.68);
+  border-color: transparent;
+  background: transparent;
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__close:hover {
+  color: #16324f;
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__search {
+  border-color: rgba(22, 50, 79, 0.1);
+  background: rgba(255, 255, 255, 0.6);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 2px 8px rgba(22, 50, 79, 0.03);
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .panel__search:focus-within {
+  border-color: rgba(47, 127, 224, 0.45);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__search-input {
+  color: #16324f;
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .panel__search-input::placeholder {
+  color: rgba(22, 50, 79, 0.58);
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__search-icon,
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__search-clear {
+  color: rgba(22, 50, 79, 0.58);
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__count {
+  color: rgba(22, 50, 79, 0.66);
+}
+
+/* 行：跟桌面一样平铺、细线分隔；选中时整行浅色带 + 左缘 3px 蓝条。
+   弹层列表是独立滚动容器，蓝条不能伸到列表外，否则会被横向裁掉；
+   这里把它放在列表自身的左缘。 */
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .panel__list {
+  gap: 0;
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .track {
+  position: relative;
+  border: none;
+  /* 行已从卡沿让进 8，hover / 当前行都用同一颗 12 圆角 */
+  border-radius: 12px;
+  background: transparent;
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .track::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 1px;
+  background: rgba(22, 50, 79, 0.1);
+  pointer-events: none;
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .track:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* 新稿的当前行是玫粉：卡片里沿用桌面左栏那套强调色，不再单独用蓝色。
+   页面其它部分仍是蓝色，玫粉只在这张播放列表卡里做「正在播放」。 */
+:root[data-skin="kids"][data-mode="light"] .panel--sheet {
+  --accent: #ef5a7c;
+  --accent-rgb: 239 90 124;
+  --accent-light: #e8466d;
+  --accent-line: rgba(239, 90, 124, 0.48);
+  --accent-soft: rgba(239, 90, 124, 0.14);
+  --accent-soft-hover: rgba(239, 90, 124, 0.22);
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .panel__tab[aria-selected="true"]
+  .panel__tab-count {
+  color: var(--accent);
+  opacity: 0.9;
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .track.is-active {
+  border: none;
+  /* 新稿当前行是一块圆角卡片，不是通栏色带 */
+  border-radius: 12px;
+  background: linear-gradient(
+    90deg,
+    var(--accent-soft),
+    rgba(255, 255, 255, 0.16) 46%,
+    rgba(255, 255, 255, 0.08)
+  );
+  /* 设计图那圈很淡的玫粉描边：inset 影画，行高不变 */
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .track.is-active::after {
+  display: none;
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .track.is-active::before {
+  content: "";
+  position: absolute;
+  /* 设计图：竖条只有行高的五成（上下各让 18，条高 36） */
+  top: 18px;
+  bottom: 18px;
+  left: -7px;
+  width: 4px;
+  border-radius: 3px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .track__main {
+  min-height: 70px;
+  padding: 11px 10px 11px 4px;
+  border-radius: 0;
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .track__cover {
+  border-color: rgba(255, 255, 255, 0.58);
+  box-shadow: 0 1px 4px rgba(22, 50, 79, 0.1);
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .track__title {
+  color: #16324f;
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .track.is-active .track__title {
+  color: var(--accent-light);
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .track__sub {
+  color: rgba(22, 50, 79, 0.62);
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .track__duration {
+  color: rgba(22, 50, 79, 0.58);
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .track.is-active .track__duration {
+  color: var(--accent);
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .panel--sheet .track.is-active .track__bars i {
+  background: var(--accent);
+}
+
+:root[data-skin="kids"][data-mode="light"] .panel--sheet .track__remove {
+  color: rgba(22, 50, 79, 0.4);
+}
+
+/* --------------------------------------------------------------------------
+   3.2 歌词与曲目信息：画上一律白字（所有宽度）
+   --------------------------------------------------------------------------
+   歌词和歌名直接坐在整页画上：唱过的行压在树冠、树干上，没唱的行落在亮蓝
+   天空、黄裙子和草坡上。统一转白，不加描边，只叠一层很软的暗影——白字走
+   到浅色天空那一截时不至于完全没边。唱过 / 没唱过都白，当前行吃高亮色。
+   手机 / 平板 / 桌面同一套做法，**不再按卡面透明度开关**（原来滑过 80 才
+   转白，滑到 79 就退回深墨，颜色忽白忽黑；现在任何透明度都是同一套，详见
+   第 6 节）。 */
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__line:not(.is-active),
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__line:not(.is-active) {
+  color: #ffffff;
+  font-weight: 600;
+  text-shadow:
+    0 1px 3px rgba(7, 24, 40, 0.26),
+    0 2px 12px rgba(7, 24, 40, 0.26);
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__line.is-past,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__line.is-past {
+  opacity: 0.9;
+}
+
+/* 悬停时 app.css 会把非当前行压回 --text-dim；白字不能被这一下压回深色 */
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__line:not(.is-active) .lyrics__text:hover,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__line:not(.is-active) .lyrics__text:hover {
+  color: #ffffff;
+}
+
+/* 歌名 / 歌手 / 专辑：同一档白，软影同上，标题大、影子可以更轻 */
+:root[data-skin="kids"][data-mode="light"]
+  .stage__meta .stage__title,
+:root[data-skin="kids"][data-mode="light"]
+  .stage__meta .stage__artist,
+:root[data-skin="kids"][data-mode="light"]
+  .stage__meta .stage__album,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__title,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__artist {
+  color: #ffffff;
+  text-shadow:
+    0 1px 3px rgba(7, 24, 40, 0.22),
+    0 2px 10px rgba(7, 24, 40, 0.24);
+}
+
+/* 沉浸页（完整歌词页）是同一张画、同一张透卡：标题 / 歌手 / 整页歌词也转白。
+   这边唱过的行默认压到 0.5（app.css 的 --past-opacity-page），白字再压那么低
+   会发灰，抬回 0.9；当前行同样保留高亮。 */
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__line:not(.is-active) {
+  color: #ffffff;
+  font-weight: 600;
+  text-shadow:
+    0 1px 3px rgba(7, 24, 40, 0.26),
+    0 2px 12px rgba(7, 24, 40, 0.26);
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__line.is-past {
+  opacity: 0.9;
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__line:not(.is-active) .lyrics__text:hover {
+  color: #ffffff;
+}
+
+:root[data-skin="kids"][data-mode="light"] .lyrics-page__title,
+:root[data-skin="kids"][data-mode="light"] .lyrics-page__artist {
+  color: #ffffff;
+  text-shadow:
+    0 1px 3px rgba(7, 24, 40, 0.22),
+    0 2px 10px rgba(7, 24, 40, 0.24);
+}
+
+/* 插画皮肤（日 / 夜）：当前行下面那行中文译文跟原文同一档高亮色、同样 650
+   字重、不透明度收到 1，只保留小一号字号来分主次。浅色透卡再叠下面那圈
+   白边；夜里背景本来就深，不加白边。 */
+:root[data-skin="kids"]
+  .lyrics__line.is-active .lyrics__text.lyrics__trans {
+  font-weight: 650;
+  opacity: 1;
+}
+
+/* 当前行：颜色不动，只在字外面垫一圈 1px 白边，把它从树冠、树干和亮蓝天空
+   里拎出来。**原文和下面那行中文译文用同一套高亮**：同一档高亮色、同样 650
+   字重、同样这圈白边、不透明度收到 1 —— 译文只保留更小一号的字号来分主次，
+   颜色与描边不再另起一套。这里不用 -webkit-text-stroke：
+   描边 + 字号过渡在切行时会被浏览器拆成独立图层，偶尔闪出一帧黑字；改用
+   八向 1px 的白色 text-shadow 拼出一圈实边，白边垫在蓝字下面，字芯不掉色，
+   切行时也不会再撕。 */
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__line.is-active .lyrics__text,
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__line.is-active .lyrics__text,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__line.is-active .lyrics__text {
+  font-weight: 650;
+  opacity: 1;
+  text-shadow:
+    -1px -1px 0 #ffffff,
+    0 -1px 0 #ffffff,
+    1px -1px 0 #ffffff,
+    -1px 0 0 #ffffff,
+    1px 0 0 #ffffff,
+    -1px 1px 0 #ffffff,
+    0 1px 0 #ffffff,
+    1px 1px 0 #ffffff;
+}
+
+/* 切行完全瞬时：字号和颜色都不做过渡。字号缩放会让 1px 白边逐帧重栅格化，
+   颜色淡入也会让高亮行的白边在过渡中间态多停留几帧，两样都去掉，切行一步到位。 */
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__line,
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__text,
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__line,
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__text,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__line,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__text {
+  transition: none;
+}
+
+/* 来源脚注：「歌词自动匹配自 酷狗音乐」这行和歌词一起转白、同一层软影；
+   加载 / 失败状态的紫色、红色提示不动，免得把「没找到」也洗成白字。 */
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics-status[data-state="ready"],
+:root[data-skin="kids"][data-mode="light"] .lyrics-page__status--art {
+  color: #ffffff;
+  text-shadow:
+    0 1px 3px rgba(7, 24, 40, 0.3),
+    0 2px 10px rgba(7, 24, 40, 0.28);
+}
+
+/* 桌面（≥900）歌词落在右上角那一片亮蓝天空上，字又比手机小一档：
+   同样是白字、同样没有描边，只把软影加重一点，别让整行化进天里。 */
+@media (min-width: 900px) {
+  :root[data-skin="kids"][data-mode="light"]
+    .stage__lyrics .lyrics--compact .lyrics__line:not(.is-active) {
+    text-shadow:
+      0 1px 4px rgba(7, 24, 40, 0.45),
+      0 3px 18px rgba(7, 24, 40, 0.5);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    .landscape-player__lyrics .lyrics--full .lyrics__line:not(.is-active) {
+    text-shadow:
+      0 1px 4px rgba(7, 24, 40, 0.45),
+      0 3px 18px rgba(7, 24, 40, 0.5);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    .stage__meta .stage__title,
+  :root[data-skin="kids"][data-mode="light"]
+    .stage__meta .stage__artist,
+  :root[data-skin="kids"][data-mode="light"]
+    .stage__meta .stage__album,
+  :root[data-skin="kids"][data-mode="light"]
+    .landscape-player__title,
+  :root[data-skin="kids"][data-mode="light"]
+    .landscape-player__artist {
+    text-shadow:
+      0 1px 4px rgba(7, 24, 40, 0.3),
+      0 3px 14px rgba(7, 24, 40, 0.35);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    .lyrics-page .lyrics--full .lyrics__line:not(.is-active) {
+    text-shadow:
+      0 1px 4px rgba(7, 24, 40, 0.45),
+      0 3px 18px rgba(7, 24, 40, 0.5);
+  }
+
+  :root[data-skin="kids"][data-mode="light"] .lyrics-page__title,
+  :root[data-skin="kids"][data-mode="light"] .lyrics-page__artist {
+    text-shadow:
+      0 1px 4px rgba(7, 24, 40, 0.3),
+      0 3px 14px rgba(7, 24, 40, 0.35);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    .stage__lyrics-status[data-state="ready"],
+  :root[data-skin="kids"][data-mode="light"] .lyrics-page__status--art {
+    text-shadow:
+      0 1px 3px rgba(7, 24, 40, 0.42),
+      0 2px 12px rgba(7, 24, 40, 0.4);
+  }
+}
+
+/* 减少动态效果：这套皮肤本来就静止，没有要收的动画。 */
+
+/* --------------------------------------------------------------------------
+   4. 电台 / 休眠页：页顶那层「窗玻璃」
+   --------------------------------------------------------------------------
+   这两页没有播放卡兜底，正文直接坐在画上；画的最上沿是树冠最密的一段，
+   「早上好」这类 accent 小字压上去会看不见。给页顶拉一层上白下透的玻璃：
+   只压头部，画在中段以下照样透出来。晚上换成同族的深蓝。 */
+:root[data-skin="kids"] body.is-radio-page::after,
+:root[data-skin="kids"] body.is-sleep-page::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(255, 255, 255, 0.66) 18%,
+    rgba(255, 255, 255, 0.22) 40%,
+    rgba(255, 255, 255, 0) 62%
+  );
+}
+
+:root[data-skin="kids"][data-mode="dark"] body.is-radio-page::after,
+:root[data-skin="kids"][data-mode="dark"] body.is-sleep-page::after {
+  background: linear-gradient(
+    180deg,
+    rgba(7, 15, 32, 0.72) 0%,
+    rgba(7, 15, 32, 0.5) 18%,
+    rgba(7, 15, 32, 0.14) 40%,
+    rgba(7, 15, 32, 0) 62%
+  );
+}
+
+/* 两页的问候语在 app.css 里走 --accent；压在玻璃上要换成能读的文字档 */
+:root[data-skin="kids"] .radio-greet__hi,
+:root[data-skin="kids"] .sleep-greet__hi {
+  color: var(--accent-light);
+}
+
+/* --------------------------------------------------------------------------
+   5. 唱片：半透明水彩纸胶片
+   --------------------------------------------------------------------------
+   不再是浅蓝塑料：外圈换成一张带 alpha 的水彩纸环（日 / 夜两张素材），
+   盘心与环外透明，天空、树冠会从纸纹里透出来；盘面不再有塑料高光与斜向反光，
+   只保留纸环自己的墨线沟槽与很细的纸边。封面保留不透明的圆窗，压一圈纸白边。 */
+:root[data-skin="kids"] .stage__vinyl {
+  /* 扁平插画不要黑胶那种压住画面的重投影，只留一圈很淡的蓝灰托底 */
+  box-shadow: 0 24px 42px -32px rgba(20, 60, 100, 0.35);
+}
+
+:root[data-skin="kids"] .stage__vinyl-disc {
+  /* 素材本身包含纸纹、湿画边和墨线沟槽；100% 铺满盘位，外缘留的 8px 透明余量
+     是给那道外缘线让位，避免它在画布边上被裁成直边 */
+  background: var(--kids-vinyl-ring) center / 100% 100% no-repeat;
+  box-shadow: none;
+}
+
+/* 塑料弧形高光与固定斜向反光都撤掉：半透明纸面不适合再压一层玻璃光 */
+:root[data-skin="kids"] .stage__vinyl::after {
+  display: none;
+}
+
+/* 封面是「嵌在纸环里的圆窗」：1px 纸白 + 一道极淡墨边；扁平画法不压内投影 */
+:root[data-skin="kids"] .stage__cover {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.92),
+    0 0 0 2px rgba(43, 58, 47, 0.18);
+}
+
+:root[data-skin="kids"][data-mode="dark"] .stage__vinyl {
+  box-shadow: 0 26px 50px -30px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-skin="kids"][data-mode="dark"] .stage__cover {
+  box-shadow:
+    0 0 0 1px rgba(226, 238, 255, 0.6),
+    0 0 0 2px rgba(170, 200, 235, 0.16);
+}
+
+/* 唱臂：金属臂换成一支扁平毛笔，笔尖落针；只在 kids 这一档换 */
+:root[data-skin="kids"] .stage__tonearm {
+  filter: drop-shadow(0 2px 2px rgba(20, 60, 100, 0.2));
+}
+
+:root[data-skin="kids"] .stage__tonearm-metal {
+  display: none;
+}
+
+:root[data-skin="kids"] .stage__tonearm-brush {
+  display: block;
+}
+
+:root[data-skin="kids"] .stage__cover-wrap.is-playing .stage__tonearm {
+  /* 落针时不再有薄荷色 / 金属微光，保持扁平墨线 */
+  filter: drop-shadow(0 2px 2px rgba(20, 60, 100, 0.2));
+}
+
+/* 夜里给墨色笔杆加的月光轮廓已经撤掉（2026-12-11 用户口径：「唱臂不需要
+   外发光效果」）—— 笔杆只留墨本身，不再垫 1.2px 白边 + 4px 蓝色晕圈。 */
+
+/* --------------------------------------------------------------------------
+   6. 画上文字：一套墨白
+   --------------------------------------------------------------------------
+   歌名、歌手、专辑、歌词、译文、来源脚注、时间码全部直接坐在插画上：
+   亮蓝天空、深绿树冠、深褐树干、浅绿草坡轮流从字后走过。第 3.2 节当初
+   是按元素一件件补白的，补到今天就成了三套白：歌名纯白、歌词柔白外带
+   一层大软影、当前行深蓝芯子套一圈 1px 白边、时间码还是原来的深墨 ——
+   同一屏里三种白、一处蓝、一处几乎看不见的灰，正是「文字颜色没对齐」
+   的观感来源。
+
+   这里统一成一套「墨白」，把所有画上文字收进同一档：
+     · 一个色相 —— #FFFFFF，不再出现第二种颜色；
+     · 主次只靠字重（700 / 600 / 400）与字号分，换元素不换色；只有来源脚注
+       和时间码这两个「系统提示」退到 .88，免得跟歌名抢视线；
+     · 一套阴影 —— 1px 暗边打底 + 一圈柔影。暗边负责在亮天空、草坡上给
+       白字勾出边界，柔影负责在深树冠、树干上把字托离底图；
+     · 当前行：700 字重、字号 1.2 倍（字号在 app.css 里），靠「更重更大」
+       跳出来；用户在「T」里选过色时 `--lyric-hl` 会盖掉默认白，按所选色
+       显示，并套一圈白边；没选过色（字是白的）就改套黑边 —— 描边颜色跟着
+       字色走，白字配黑边、彩字配白边，两种都立得住。底下只留一层很薄的
+       落影托起。
+     · 这一套**不再按透明度开关**：滑杆停在 0 还是 100，画上文字始终是这
+       一个白、这一套影，不会滑过 80 就突然变回深墨。卡面还厚的时候白字
+       靠的就是那圈暗边和柔影，不靠卡面底色的深浅。
+   （`is-card-clear` 这个状态位已经从 `glass.tsx` 撤掉，这里不再按透明度分档。） */
+:root[data-skin="kids"][data-mode="light"] {
+  --kids-ink: #ffffff;
+  --kids-ink-soft: rgba(255, 255, 255, 0.88);
+  --kids-ink-faint: rgba(255, 255, 255, 0.78);
+  /* 当前行描边：默认白字 → **黑边**（白边压在白字下面等于没边）；用户在
+     「T」里选过色时，wave-style.tsx 会把这条覆盖成白色（彩色字要白边）。
+     见下方 .is-active 的 text-shadow。 */
+  --lyric-hl-edge: rgba(9, 26, 43, 0.58);
+  --kids-ink-shadow:
+    0 1px 2px rgba(9, 26, 43, 0.62),
+    0 0 1px rgba(9, 26, 43, 0.52),
+    0 3px 8px rgba(9, 26, 43, 0.34);
+  --kids-ink-shadow-soft:
+    0 1px 2px rgba(9, 26, 43, 0.58),
+    0 0 1px rgba(9, 26, 43, 0.46),
+    0 2px 6px rgba(9, 26, 43, 0.26);
+  /* 当前行的默认色跟着这套墨白走；「T」色板第一颗读的也是它，默认那颗
+     就是白 —— 与歌词实际颜色一致，不会出现「色点蓝、字却白」 */
+  --lyric-hl-default: #ffffff;
+}
+
+/* 一级：歌名（唯一一档 700） */
+:root[data-skin="kids"][data-mode="light"] .stage__meta .stage__title,
+:root[data-skin="kids"][data-mode="light"] .landscape-player__title,
+:root[data-skin="kids"][data-mode="light"] .lyrics-page__title {
+  color: var(--kids-ink);
+  text-shadow: var(--kids-ink-shadow);
+}
+
+/* 二级：歌手 / 专辑 / 沉浸页副标题 —— 同一个白，只靠字号分主次 */
+:root[data-skin="kids"][data-mode="light"] .stage__meta .stage__artist,
+:root[data-skin="kids"][data-mode="light"] .landscape-player__artist,
+:root[data-skin="kids"][data-mode="light"] .lyrics-page__artist,
+:root[data-skin="kids"][data-mode="light"] .stage__meta .stage__album {
+  color: var(--kids-ink);
+  text-shadow: var(--kids-ink-shadow-soft);
+}
+
+/* 三级：来源脚注（「歌词自动匹配自 酷狗音乐」）—— 系统提示，退一档。
+   loading 也收进来（转圈旁边那行字同样坐在画上）；missing / error 仍是
+   原来的危险色，语义不能丢。 */
+:root[data-skin="kids"][data-mode="light"] .stage__lyrics-status[data-state="ready"],
+:root[data-skin="kids"][data-mode="light"] .stage__lyrics-status[data-state="loading"] {
+  color: var(--kids-ink-soft);
+  text-shadow: var(--kids-ink-shadow-soft);
+}
+
+/* 三级底下再一档：沉浸页空态那句提示（不是歌词正文，可以更淡） */
+:root[data-skin="kids"][data-mode="light"] .lyrics-page__status--art {
+  color: var(--kids-ink-faint);
+  text-shadow: var(--kids-ink-shadow-soft);
+}
+
+/* 歌词：所有行同一个白 —— 唱过 / 没唱过不再分色，只有当前行靠字重与
+   字号（app.css 的 1.2em）跳出来。
+   `:not(.is-active)` 是特意带着的：第 3.2 节那条 ≥900 的软影规则和
+   `.lyrics__line.is-past` 的压暗都比单写 `.lyrics__line` 多一级权重，
+   不这样写的话桌面档仍会退回旧影，唱过的行也还会压回深墨。 */
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__line:not(.is-active),
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__line:not(.is-active),
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__line:not(.is-active) {
+  color: var(--kids-ink);
+  opacity: 1;
+  font-weight: 600;
+  text-shadow: var(--kids-ink-shadow);
+}
+
+/* 悬停不再把非当前行压回深墨 */
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__line:not(.is-active) .lyrics__text:hover,
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__line:not(.is-active) .lyrics__text:hover,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__line:not(.is-active) .lyrics__text:hover {
+  color: var(--kids-ink);
+}
+
+/* 当前行描边按「字色」分两种，靠 --lyric-hl-edge 一条变量切换：
+     · 字是白的（没在「T」里选过色，默认那颗就是白）→ 黑描边，不然白边
+       压在白字下面等于没有边；
+     · 字是彩色的（选了色）→ 白描边，把彩色字从树冠、天空里剥出来。
+   两种都是 8 向 1px 实边 + 一层薄落影，落影负责在亮天空上垫一点厚度。 */
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__line.is-active,
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__line.is-active,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__line.is-active {
+  color: var(--lyric-hl);
+  opacity: 1;
+}
+
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__line.is-active .lyrics__text,
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__line.is-active .lyrics__text,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__line.is-active .lyrics__text {
+  font-weight: 700;
+  opacity: 1;
+  text-shadow:
+    -1px -1px 0 var(--lyric-hl-edge),
+    0 -1px 0 var(--lyric-hl-edge),
+    1px -1px 0 var(--lyric-hl-edge),
+    -1px 0 0 var(--lyric-hl-edge),
+    1px 0 0 var(--lyric-hl-edge),
+    -1px 1px 0 var(--lyric-hl-edge),
+    0 1px 0 var(--lyric-hl-edge),
+    1px 1px 0 var(--lyric-hl-edge),
+    0 3px 8px rgba(9, 26, 43, 0.3);
+}
+
+/* 译文：与原文同一色，字重收回 600（当前行的原文是 700），只小一号 */
+:root[data-skin="kids"][data-mode="light"]
+  .stage__lyrics .lyrics--compact .lyrics__trans,
+:root[data-skin="kids"][data-mode="light"]
+  .lyrics-page .lyrics--full .lyrics__trans,
+:root[data-skin="kids"][data-mode="light"]
+  .landscape-player__lyrics .lyrics--full .lyrics__trans {
+  color: inherit;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+/* 走带两端的时间码：以前是深墨，压草坡上几乎看不见 */
+:root[data-skin="kids"][data-mode="light"] .progress__time {
+  color: var(--kids-ink-soft);
+  text-shadow: var(--kids-ink-shadow-soft);
+}
+
+/* --------------------------------------------------------------------------
+   3.1d 新版左栏（2026-12-10）
+   --------------------------------------------------------------------------
+   参考稿要求：
+   · 左栏是一张**浮在插画上的圆角纸卡**，四角都圆、四周留 20px 海；
+   · 纸色不是纯白，是偏青绿的薄纸，背后树冠仍然透得上来；
+   · 表头两枚文字页签，选中项是一颗白色胶囊，计数转玫粉；
+   · 搜索条更薄、更矮，占位写「搜索歌名、歌手...」；
+   · 统计行右侧加「定位当前」，当前行是淡粉底 + 1px 玫粉描边，
+     左缘一根独立玫粉竖条；行尾删除叉只在 hover 时露；
+   · 行与行之间靠留白分开，不再画细线。
+
+   这一节压在 3.1b（白墨）与 3.1c（弹层）之后，只作用于 ≥900 的常驻
+   左栏；小屏弹层继续走 3.1c 的底部纸卡，不跟着改成浮动卡。
+   -------------------------------------------------------------------------- */
+@media (min-width: 900px) {
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet) {
+    /* 400 的列宽里让出 20 左 / 18 右，卡面 362，与参考稿同宽 */
+    width: calc(var(--panel-width) - 38px);
+    margin: 20px 18px 20px 20px;
+    padding: 16px;
+    gap: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.48);
+    border-radius: 24px;
+    background: linear-gradient(
+      180deg,
+      rgba(250, 250, 250, 0.62),
+      rgba(252, 252, 252, 0.54)
+    );
+    box-shadow:
+      0 28px 64px -38px rgba(12, 44, 66, 0.44),
+      0 2px 10px rgba(12, 44, 66, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.62);
+    -webkit-backdrop-filter: blur(calc(22px + var(--frost-level) * 16px)) saturate(104%);
+    backdrop-filter: blur(calc(22px + var(--frost-level) * 16px)) saturate(104%);
+    overflow: hidden;
+
+    /* 面板内恢复深墨；玫粉只在这张左栏里做强调，不牵动右侧歌词/进度 */
+    --text: #16324f;
+    --text-dim: rgba(22, 50, 79, 0.78);
+    --text-faint: rgba(22, 50, 79, 0.55);
+    --border: rgba(22, 50, 79, 0.13);
+    --border-strong: rgba(22, 50, 79, 0.2);
+    --tint-1: rgba(255, 255, 255, 0.3);
+    --tint-2: rgba(255, 255, 255, 0.42);
+    --tint-3: rgba(255, 255, 255, 0.55);
+    --surface: rgba(255, 255, 255, 0.24);
+    --surface-2: rgba(255, 255, 255, 0.42);
+    --surface-3: rgba(255, 255, 255, 0.58);
+    --accent: #ef5a7c;
+    --accent-rgb: 239 90 124;
+    --accent-light: #e8466d;
+    --accent-line: rgba(239, 90, 124, 0.48);
+    --accent-soft: rgba(239, 90, 124, 0.14);
+    --accent-soft-hover: rgba(239, 90, 124, 0.22);
+    --scroll-thumb: rgba(22, 50, 79, 0.22);
+    text-shadow: none;
+  }
+
+  /* 纸面直接画在卡上；旧的 ::before 纸层、右缘竖线、封面色雾全部收掉 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet)::before,
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet)::after,
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet) > .glass-frost {
+    display: none;
+  }
+
+  /* 表头：页签只留文字，选中项是一颗 36 高的白胶囊 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__head {
+    gap: 8px;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tabs {
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tab {
+    min-height: 34px;
+    padding: 0 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(22, 50, 79, 0.62);
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tab:hover {
+    color: #16324f;
+    background: rgba(255, 255, 255, 0.28);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__tab[aria-selected="true"] {
+    color: #16324f;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow:
+      0 4px 14px rgba(22, 50, 79, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    text-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tab-count {
+    color: rgba(22, 50, 79, 0.46);
+    opacity: 1;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__tab[aria-selected="true"] .panel__tab-count {
+    color: #ef5a7c;
+  }
+
+  /* 表头右侧：刷新 / 收起都只留图标，不再套一圈描边 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__head-actions {
+    gap: 2px;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__refresh,
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__collapse {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    color: rgba(22, 50, 79, 0.58);
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__refresh:hover:not(:disabled),
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__collapse:hover {
+    color: #16324f;
+    border: 0;
+    background: rgba(255, 255, 255, 0.34);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__refresh .icon,
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__collapse .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* 搜索：薄白条 + 深墨占位，聚焦时只把边线转成一点玫粉 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search {
+    min-height: 38px;
+    padding: 0 10px 0 12px;
+    border: 1px solid rgba(22, 50, 79, 0.11);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.6);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__search:focus-within {
+    border-color: rgba(239, 90, 124, 0.42);
+    background: rgba(255, 255, 255, 0.72);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-input {
+    color: #16324f;
+    caret-color: #ef5a7c;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__search-input::placeholder {
+    color: rgba(22, 50, 79, 0.54);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-icon,
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-clear {
+    color: rgba(22, 50, 79, 0.46);
+  }
+
+  /* 统计行：一条发丝线收口，右侧「定位当前」是这次新加的入口 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__count-row {
+    margin-top: -4px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid rgba(22, 50, 79, 0.12);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__count {
+    color: rgba(22, 50, 79, 0.62);
+    line-height: 1.25;
+    text-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__locate {
+    display: inline-flex;
+    color: #ef5a7c;
+    text-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__locate:hover:not(:disabled) {
+    color: #d93e62;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__locate .icon {
+    color: currentColor;
+  }
+
+  /* 行：不再画分隔线，行高 58、行距 8；选中是粉纸胶囊，不是整行通栏 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__list {
+    gap: 8px;
+    /* 列表条比内容区多 4px：行右缘落在 369，与参考稿的 367 只差 2px；
+       滚动条已隐藏，不再让出那 8px。 */
+    margin-right: -4px;
+    padding-right: 0;
+    padding-left: 5px;
+    overflow-x: hidden;
+    /* 参考稿列表里没有滚动条轨道；滚轮 / 触摸照常，视觉上不画。 */
+    scrollbar-width: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__list::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track {
+    position: relative;
+    gap: 0;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    background: transparent;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track::after {
+    display: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:hover {
+    border-color: rgba(255, 255, 255, 0.38);
+    background: rgba(255, 255, 255, 0.28);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active {
+    border-color: rgba(239, 90, 124, 0.56);
+    background: linear-gradient(
+      90deg,
+      rgba(255, 231, 238, 0.7),
+      rgba(255, 246, 248, 0.34)
+    );
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  }
+
+  /* 玫粉竖条落在列表左内缘，与圆角行之间留出小缝 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active::before {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    top: 6px;
+    bottom: 6px;
+    left: -5px;
+    width: 3px;
+    border-radius: 2px;
+    background: #ef5a7c;
+    pointer-events: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__main {
+    min-height: 58px;
+    padding: 7px 4px 7px 7px;
+    gap: 10px;
+    border-radius: 11px;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__cover {
+    width: 38px;
+    height: 38px;
+    border-color: rgba(255, 255, 255, 0.52);
+    border-radius: 9px;
+    box-shadow: 0 1px 4px rgba(22, 50, 79, 0.1);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__info {
+    gap: 2px;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__title {
+    color: #16324f;
+    font-size: 13px;
+    text-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__sub {
+    color: rgba(22, 50, 79, 0.6);
+    font-size: 11.5px;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__duration {
+    color: rgba(22, 50, 79, 0.64);
+    font-size: 11.5px;
+    transition: opacity 0.16s var(--ease);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__title {
+    color: #e8466d;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__sub {
+    color: rgba(22, 50, 79, 0.58);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__duration {
+    color: #e84f72;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__cover {
+    border-color: rgba(239, 90, 124, 0.46);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__bars i {
+    background: #ef5a7c;
+  }
+
+  /* 删除叉：默认不占位，只在行 hover / 键盘聚焦时盖在时长上 */
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__remove {
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    right: 4px;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    font-size: 12px;
+    color: rgba(22, 50, 79, 0.5);
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-50%);
+    transition:
+      opacity 0.16s var(--ease),
+      color 0.16s var(--ease),
+      background-color 0.16s var(--ease);
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:hover .track__remove,
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:focus-within .track__remove {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:hover .track__duration,
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:focus-within .track__duration {
+    opacity: 0;
+  }
+
+  :root[data-skin="kids"][data-mode="light"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__remove:hover {
+    color: #d93e62;
+    background: rgba(255, 255, 255, 0.62);
+  }
+
+  /* 全屏时左栏向右滑出：多出的 20px 左海一并带走，滑动终点仍贴住卡沿 */
+  :root[data-skin="kids"][data-mode="light"]
+    body.is-fullscreen .panel:not(.panel--sheet) {
+    transform: translateX(calc(-100% - 20px));
+  }
+}
+
+
+/* --------------------------------------------------------------------------
+   3.1e 「更多」右侧抽屉（2026-12-10）
+   --------------------------------------------------------------------------
+   用户要求：右侧「更多」侧栏也套用左栏这张浮动纸卡的视觉。
+   · 从贴右边缘的整高玻璃板，改成 20px 海里的浮动圆角纸卡：
+     宽 360（narrow）/ 392（换肤等二级抽屉），圆角 24，上/右/下各留 20；
+   · 纸色、磨砂强度、柔影与左栏同一份（.62→.54、blur 22）；
+   · 抬头深墨，关闭钮白底；菜单组改成薄白纸片，行 hover 用白纱；
+   · 开关、焦点环读玫粉，和左栏当前行同一颗 accent。
+   · 只有插画浅色皮肤、≥900 桌面档启用；小屏改 12px 海，圆角 20。
+   -------------------------------------------------------------------------- */
+:root[data-skin="kids"][data-mode="light"] .drawer__panel {
+  --text: #16324f;
+  --text-dim: rgba(22, 50, 79, 0.78);
+  --text-faint: rgba(22, 50, 79, 0.55);
+  --border: rgba(22, 50, 79, 0.13);
+  --border-strong: rgba(22, 50, 79, 0.2);
+  --tint-1: rgba(255, 255, 255, 0.3);
+  --tint-2: rgba(255, 255, 255, 0.42);
+  --tint-3: rgba(255, 255, 255, 0.55);
+  --surface: rgba(255, 255, 255, 0.24);
+  --surface-2: rgba(255, 255, 255, 0.42);
+  --surface-3: rgba(255, 255, 255, 0.58);
+  --accent: #ef5a7c;
+  --accent-rgb: 239 90 124;
+  --accent-light: #e8466d;
+  --accent-line: rgba(239, 90, 124, 0.48);
+  --accent-soft: rgba(239, 90, 124, 0.14);
+  --accent-soft-hover: rgba(239, 90, 124, 0.22);
+  --danger: #e8466d;
+  --danger-soft: rgba(239, 90, 124, 0.12);
+  --scroll-thumb: rgba(22, 50, 79, 0.22);
+
+  width: min(360px, calc(100vw - 24px));
+  height: calc(100% - 40px);
+  margin: 20px 20px 20px 0;
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  border-left: 1px solid rgba(255, 255, 255, 0.48);
+  border-radius: 24px;
+  outline: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(250, 250, 250, 0.62),
+    rgba(252, 252, 252, 0.54)
+  );
+  box-shadow:
+    0 28px 64px -38px rgba(12, 44, 66, 0.44),
+    0 2px 10px rgba(12, 44, 66, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.62);
+  -webkit-backdrop-filter: blur(22px) saturate(104%);
+  backdrop-filter: blur(22px) saturate(104%);
+  overflow: hidden;
+  animation: drawer-card-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 换肤 / 定时器二级抽屉的基准宽度仍是 392，只是同样浮起来 */
+:root[data-skin="kids"][data-mode="light"] .drawer__panel:not(.drawer__panel--narrow) {
+  width: min(392px, calc(100vw - 24px));
+}
+
+/* 磨砂颗粒在纸卡上会像屏幕落灰，和左栏一样撤掉 */
+:root[data-skin="kids"][data-mode="light"] .drawer__panel::before {
+  display: none;
+}
+
+/* 纸卡右缘已经离屏幕 20px，滑出要连这段海一起带走 */
+@keyframes drawer-card-in {
+  from { translate: calc(100% + 20px) 0; }
+  to { translate: 0 0; }
+}
+
+@keyframes drawer-card-out {
+  from { translate: 0 0; }
+  to { translate: calc(100% + 20px) 0; }
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer--out .drawer__panel {
+  animation: drawer-card-out 0.24s var(--ease) both;
+}
+
+/* 纸卡抬头：和左栏同一档呼吸位，标题 17px、说明 11.5px */
+:root[data-skin="kids"][data-mode="light"] .drawer__head {
+  align-items: flex-start;
+  padding: 16px 16px 10px;
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer__title {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: #16324f;
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer__hint {
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: rgba(22, 50, 79, 0.55);
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer__close {
+  width: 30px;
+  height: 30px;
+  color: rgba(22, 50, 79, 0.72);
+  border-color: rgba(22, 50, 79, 0.13);
+  background: rgba(255, 255, 255, 0.88);
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer__close:hover {
+  color: #e8466d;
+  border-color: rgba(239, 90, 124, 0.4);
+  background: rgba(255, 255, 255, 0.98);
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer__close:focus-visible {
+  outline-color: #ef5a7c;
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer__close .icon {
+  width: 15px;
+  height: 15px;
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer__body {
+  gap: 12px;
+  padding: 0 16px 16px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(22, 50, 79, 0.2) transparent;
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer__body::-webkit-scrollbar {
+  width: 6px;
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer__body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(22, 50, 79, 0.16);
+}
+
+/* 菜单组：薄白纸片，仍保留分组结构，但不做又一层不透明板 */
+:root[data-skin="kids"][data-mode="light"] .menu-group {
+  border: 1px solid rgba(22, 50, 79, 0.09);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 8px 18px -18px rgba(8, 18, 28, 0.38);
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row {
+  min-height: 58px;
+  padding: 9px 14px;
+  gap: 12px;
+  color: #16324f;
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row:hover {
+  background: rgba(255, 255, 255, 0.38);
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row:active {
+  background: rgba(255, 255, 255, 0.55);
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row:focus-visible {
+  outline-color: #ef5a7c;
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row__icon {
+  color: #16324f;
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row__title {
+  font-size: 14.5px;
+  color: #16324f;
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row__value {
+  font-size: 11.5px;
+  color: rgba(22, 50, 79, 0.6);
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row__chevron {
+  color: rgba(22, 50, 79, 0.46);
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row--danger,
+:root[data-skin="kids"][data-mode="light"] .menu-row--danger .menu-row__icon {
+  color: #e8466d;
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row--danger:hover {
+  background: rgba(239, 90, 124, 0.1);
+}
+
+/* 开关：轨道、描边与圆钮全部换左栏那颗玫粉 */
+:root[data-skin="kids"][data-mode="light"] .menu-row__switch {
+  border-color: rgba(22, 50, 79, 0.12);
+  background: rgba(255, 255, 255, 0.34);
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row--switch[aria-checked="true"] .menu-row__switch {
+  border-color: rgba(239, 90, 124, 0.48);
+  background: rgba(239, 90, 124, 0.14);
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row__knob {
+  background: rgba(22, 50, 79, 0.42);
+}
+
+:root[data-skin="kids"][data-mode="light"] .menu-row--switch[aria-checked="true"] .menu-row__knob {
+  background: #ef5a7c;
+}
+
+/* 换肤 / 定时器二级抽屉里的表单：纸面上沿用浅白薄片，不再压实白卡 */
+:root[data-skin="kids"][data-mode="light"] .theme-group,
+:root[data-skin="kids"][data-mode="light"] .sleep-form {
+  color: #16324f;
+}
+
+@media (max-width: 899px) {
+  :root[data-skin="kids"][data-mode="light"] .drawer__panel {
+    width: min(360px, calc(100vw - 24px));
+    height: calc(100% - 24px);
+    margin: 12px 12px 12px 0;
+    border-radius: 20px;
+    animation: drawer-card-in-mobile 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  :root[data-skin="kids"][data-mode="light"] .drawer__panel:not(.drawer__panel--narrow) {
+    width: min(392px, calc(100vw - 24px));
+  }
+
+  :root[data-skin="kids"][data-mode="light"] .drawer--out .drawer__panel {
+    animation: drawer-card-out-mobile 0.24s var(--ease) both;
+  }
+
+  :root[data-skin="kids"][data-mode="light"] .drawer__head {
+    padding: 14px 14px 9px;
+  }
+
+  :root[data-skin="kids"][data-mode="light"] .drawer__body {
+    padding: 0 14px 14px;
+  }
+}
+
+@keyframes drawer-card-in-mobile {
+  from { translate: calc(100% + 12px) 0; }
+  to { translate: 0 0; }
+}
+
+@keyframes drawer-card-out-mobile {
+  from { translate: 0 0; }
+  to { translate: calc(100% + 12px) 0; }
+}
+
+/* --------------------------------------------------------------------------
+   3.1f 暗色右侧抽屉：外壳不动，只把玻璃罩向夜色播放列表靠拢
+   --------------------------------------------------------------------------
+   用户 2026-12-10 的原话是「样式还是要保持现在暗色主题的抽屉样式，
+   只是里面的磨砂效果参考现在的播放列表的UI」。所以这里**不**做浮动纸卡：
+   宽度、贴右/贴上下、直角、左边线、抬头 26/18/12、19px 标题、菜单组 layout
+   全部沿用上面的通用深色抽屉，只替换玻璃本身。
+
+   现有深色播放列表是「夜空里的一条透明蓝玻璃」：星空的蓝透出来，只靠
+   一层很薄的夜色托底；原来的抽屉 68%→62% 实色罩太厚，44px 模糊被压在
+   色板下，看上去像一块纯色深板。这里按播放列表的实际观感重配：
+     · 罩色改成夜空蓝 36%→24%，不再拿面板色直接压到底；
+     · 模糊 44 → 18，星星和月亮糊成柔光而不是完全抹平；
+     · 饱和度 102 → 104、亮度 +6%，把夜色提亮到播放列表那一档；
+     · 磨砂颗粒从 25% 收到 18%，深底上只留一点纸面颗粒，不成白灰。
+   左侧 1px 反光、顶缘高光与整高投影继续保留，边界仍是原来的抽屉。 */
+:root[data-skin="kids"][data-mode="dark"] .drawer__panel {
+  --drawer-grain-alpha: 0.18;
+  /* 不支持 backdrop-filter 时退回原来的深色面板，别让正文直接压在页面上。 */
+  background: linear-gradient(180deg, var(--panel-a), var(--panel-b));
+  background:
+    linear-gradient(
+      155deg,
+      rgba(255, 255, 255, 0.05),
+      rgba(255, 255, 255, 0.012) 58%,
+      transparent 78%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(38, 92, 180, 0.36),
+      rgba(20, 55, 120, 0.24)
+    );
+  -webkit-backdrop-filter: blur(18px) saturate(104%) brightness(106%);
+  backdrop-filter: blur(18px) saturate(104%) brightness(106%);
+}
+
+/* --------------------------------------------------------------------------
+   3.1g 亮色右侧抽屉：同样回到贴边整高的玻璃外壳
+   --------------------------------------------------------------------------
+   用户接着要求「亮色主题也要这么修改」。亮色不再把抽屉做成 20px 海里的
+   浮动纸卡：宽高/贴边回到和暗色同一个抽屉骨相，内部仍保留插画浅色的深墨
+   字、白胶囊、玫粉开关与薄白菜单组。材质取播放列表那张纸的浅色版：
+     · 白纸罩 .56→.44（比暗色的 .36→.24 稍厚，深墨字压在树冠上也要能读）；
+     · 模糊和暗色同为 18px，让树冠、天空以柔光透出来；
+     · 左缘改成深墨细线，不再走整圈白描边 / 圆角 / 浮卡柔影；
+     · 颗粒仍关掉，和左栏那张干净纸面一致。
+   小屏也贴边整高，只保留原来的 14px 抬头/正文内边距。 */
+:root[data-skin="kids"][data-mode="light"] .drawer__panel {
+  width: min(392px, 92vw);
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.56),
+    rgba(252, 252, 252, 0.44)
+  );
+  box-shadow: -32px 0 64px -40px rgba(12, 44, 66, 0.44);
+  -webkit-backdrop-filter: blur(18px) saturate(104%);
+  backdrop-filter: blur(18px) saturate(104%);
+  animation: drawer-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer__panel--narrow {
+  width: min(360px, 86vw);
+}
+
+:root[data-skin="kids"][data-mode="light"] .drawer--out .drawer__panel {
+  animation: drawer-out 0.24s var(--ease) both;
+}
+
+/* 小屏同样贴边、整高，不再留 12px 海和 20px 圆角。 */
+@media (max-width: 899px) {
+  :root[data-skin="kids"][data-mode="light"] .drawer__panel {
+    height: 100%;
+    margin: 0;
+    border-radius: 0;
+    animation: drawer-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  :root[data-skin="kids"][data-mode="light"] .drawer--out .drawer__panel {
+    animation: drawer-out 0.24s var(--ease) both;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3.1h 暗色左侧播放列表：与亮色同一张浮动卡，换成夜色玻璃（2026-12-10）
+   --------------------------------------------------------------------------
+   用户要求「暗色主题左侧的播放列表样式也需要同步改造」。暗色不再做
+   「完全透明 + 右侧一条竖线」的老左栏，而是和亮色一样浮起：
+     · 400 列宽里让出 20 左 / 18 右，卡面 362、圆角 24、四周 20 的呼吸；
+     · 卡内仍保留播放列表的两枚文字页签、搜索、统计 / 定位、58 高行；
+     · 材质是深蓝夜色玻璃：.58→.46、20px 磨砂、微提亮，星星和月亮只留光斑；
+     · 强调色继续用夜里的月光黄（#ffd166 / #ffe3a3），不引入玫粉；
+     · 当前行是月光黄细描边 + 极淡金色底 + 左缘 3px 金条；
+     · 删除叉只在 hover / 键盘聚焦时出现，滚动条不画。
+   -------------------------------------------------------------------------- */
+@media (min-width: 900px) {
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet) {
+    width: calc(var(--panel-width) - 38px);
+    margin: 20px 18px 20px 20px;
+    padding: 16px;
+    gap: 10px;
+    overflow: hidden;
+    border: 1px solid rgba(196, 220, 255, 0.17);
+    border-radius: 24px;
+    background:
+      linear-gradient(
+        155deg,
+        rgba(255, 255, 255, 0.055),
+        rgba(255, 255, 255, 0.012) 58%,
+        transparent 78%
+      ),
+      linear-gradient(
+        180deg,
+        rgba(20, 46, 92, 0.58),
+        rgba(9, 22, 48, 0.46)
+      );
+    box-shadow:
+      0 28px 64px -38px rgba(0, 0, 0, 0.72),
+      0 2px 10px rgba(0, 0, 0, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    -webkit-backdrop-filter: blur(20px) saturate(112%) brightness(104%);
+    backdrop-filter: blur(20px) saturate(112%) brightness(104%);
+
+    --text: #f3f8ff;
+    --text-dim: rgba(243, 248, 255, 0.8);
+    --text-faint: rgba(243, 248, 255, 0.6);
+    --border: rgba(214, 230, 255, 0.16);
+    --border-strong: rgba(214, 230, 255, 0.26);
+    --tint-1: rgba(255, 255, 255, 0.055);
+    --tint-2: rgba(255, 255, 255, 0.09);
+    --tint-3: rgba(255, 255, 255, 0.13);
+    --surface: rgba(255, 255, 255, 0.055);
+    --surface-2: rgba(255, 255, 255, 0.09);
+    --surface-3: rgba(255, 255, 255, 0.13);
+    --accent: #ffd166;
+    --accent-rgb: 255 209 102;
+    --accent-light: #ffe3a3;
+    --accent-line: rgba(255, 209, 102, 0.42);
+    --accent-soft: rgba(255, 209, 102, 0.13);
+    --accent-soft-hover: rgba(255, 209, 102, 0.2);
+    --scroll-thumb: rgba(255, 255, 255, 0.3);
+    text-shadow: none;
+  }
+
+  /* 卡面自带边界：旧的纸层、右缘竖线、封面色雾全部收掉 */
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet)::before,
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet)::after,
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel:not(.panel--sheet) > .glass-frost {
+    display: none;
+  }
+
+  /* 表头：两枚文字页签，选中项是一颗月光胶囊 */
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__head {
+    gap: 8px;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tabs {
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tab {
+    min-height: 34px;
+    padding: 0 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgba(243, 248, 255, 0.56);
+    background: transparent;
+    box-shadow: none;
+    text-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tab:hover {
+    color: #f3f8ff;
+    background: rgba(255, 255, 255, 0.075);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__tab[aria-selected="true"] {
+    color: #ffe3a3;
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.13),
+      rgba(255, 255, 255, 0.075)
+    );
+    border: 1px solid rgba(255, 215, 128, 0.2);
+    box-shadow:
+      0 4px 14px rgba(0, 0, 0, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    text-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__tab-count {
+    color: rgba(243, 248, 255, 0.44);
+    opacity: 1;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__tab[aria-selected="true"] .panel__tab-count {
+    color: #ffd166;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__head-actions {
+    gap: 2px;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__refresh,
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__collapse {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    color: rgba(243, 248, 255, 0.56);
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__refresh:hover:not(:disabled),
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__collapse:hover {
+    color: #ffe3a3;
+    border: 0;
+    background: rgba(255, 255, 255, 0.085);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__refresh .icon,
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__collapse .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* 搜索：薄夜玻璃条，聚焦只把描边与光标转成月光黄 */
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search {
+    min-height: 38px;
+    padding: 0 10px 0 12px;
+    border: 1px solid rgba(214, 230, 255, 0.15);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.055);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__search:focus-within {
+    border-color: rgba(255, 209, 102, 0.44);
+    background: rgba(255, 255, 255, 0.085);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-input {
+    color: #f3f8ff;
+    caret-color: #ffd166;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__search-input::placeholder {
+    color: rgba(243, 248, 255, 0.46);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-icon,
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__search-clear {
+    color: rgba(243, 248, 255, 0.46);
+  }
+
+  /* 统计行：发丝线 + 月光黄「定位当前」 */
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__count-row {
+    margin-top: -4px;
+    padding-bottom: 5px;
+    border-bottom: 1px solid rgba(214, 230, 255, 0.12);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__count {
+    color: rgba(243, 248, 255, 0.6);
+    line-height: 1.25;
+    text-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__locate {
+    display: inline-flex;
+    color: #ffd166;
+    text-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__locate:hover:not(:disabled) {
+    color: #ffe3a3;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__locate .icon {
+    color: currentColor;
+  }
+
+  /* 行：58 高、行距 8、留白代替分隔线 */
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .panel__list {
+    gap: 8px;
+    margin-right: -4px;
+    padding-right: 0;
+    padding-left: 5px;
+    overflow-x: hidden;
+    scrollbar-width: none;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page)
+    .panel__list::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track {
+    position: relative;
+    height: 58px;
+    min-height: 58px;
+    gap: 0;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    background: transparent;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track::after {
+    display: none;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:hover {
+    border-color: rgba(214, 230, 255, 0.17);
+    background: rgba(255, 255, 255, 0.065);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active {
+    border-color: rgba(255, 209, 102, 0.44);
+    background: linear-gradient(
+      90deg,
+      rgba(255, 209, 102, 0.15),
+      rgba(255, 209, 102, 0.055) 52%,
+      rgba(255, 255, 255, 0.025)
+    );
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active::before {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    top: 6px;
+    bottom: 6px;
+    left: -5px;
+    width: 3px;
+    border-radius: 2px;
+    background: #ffd166;
+    pointer-events: none;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__main {
+    height: 56px;
+    min-height: 56px;
+    padding: 7px 4px 7px 7px;
+    gap: 10px;
+    border-radius: 11px;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__cover {
+    width: 38px;
+    height: 38px;
+    border-color: rgba(214, 230, 255, 0.34);
+    border-radius: 9px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__info {
+    gap: 2px;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__title {
+    color: #f3f8ff;
+    font-size: 13px;
+    text-shadow: none;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__sub {
+    color: rgba(243, 248, 255, 0.58);
+    font-size: 11.5px;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__duration {
+    color: rgba(243, 248, 255, 0.62);
+    font-size: 11.5px;
+    transition: opacity 0.16s var(--ease);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__title {
+    color: #ffe3a3;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__sub {
+    color: rgba(243, 248, 255, 0.58);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__duration {
+    color: #ffd166;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__cover {
+    border-color: rgba(255, 209, 102, 0.44);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track.is-active .track__bars i {
+    background: #ffd166;
+  }
+
+  /* 删除叉：默认不占位，只在 hover / 键盘聚焦时盖在时长上 */
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__remove {
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    right: 4px;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    font-size: 12px;
+    color: rgba(243, 248, 255, 0.5);
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-50%);
+    transition:
+      opacity 0.16s var(--ease),
+      color 0.16s var(--ease),
+      background-color 0.16s var(--ease);
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:hover .track__remove,
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:focus-within .track__remove {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:hover .track__duration,
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track:focus-within .track__duration {
+    opacity: 0;
+  }
+
+  :root[data-skin="kids"][data-mode="dark"]
+    body:not(.is-radio-page):not(.is-sleep-page) .track__remove:hover {
+    color: #ffd166;
+    background: rgba(255, 255, 255, 0.09);
+  }
+
+  /* 全屏滑出：20px 左海跟着一起走 */
+  :root[data-skin="kids"][data-mode="dark"]
+    body.is-fullscreen .panel:not(.panel--sheet) {
+    transform: translateX(calc(-100% - 20px));
+  }
+}
+
+
+/* --------------------------------------------------------------------------
+   3.4 全屏时左缘的「播放列表」拉手（2026-12-10）
+   --------------------------------------------------------------------------
+   app.css 里那枚竖排书签的插画配色：白天是一张压在卡左缘的白纸
+   （与左栏同一张纸、同一颗玫粉），夜里换成深蓝玻璃 + 月光黄。
+   几何 / 动效共用 app.css，这里只换纸面与强调色。
+   -------------------------------------------------------------------------- */
+:root[data-skin="kids"][data-mode="light"] .queue-handle {
+  --qh-bg: rgba(255, 253, 247, 0.82);
+  --qh-bg-hover: rgba(255, 255, 255, 0.95);
+  --qh-border: rgba(22, 50, 79, 0.12);
+  --qh-text: rgba(22, 50, 79, 0.55);
+  --qh-text-hover: #16324f;
+  --qh-accent: #ef5a7c;
+  --qh-shadow: 6px 10px 26px -14px rgba(24, 62, 96, 0.4);
+  --qh-shadow-hover: 10px 14px 32px -14px rgba(24, 62, 96, 0.48);
+}
+
+:root[data-skin="kids"][data-mode="dark"] .queue-handle {
+  --qh-bg: rgba(14, 28, 52, 0.72);
+  --qh-bg-hover: rgba(20, 36, 64, 0.88);
+  --qh-border: rgba(214, 230, 255, 0.14);
+  --qh-text: rgba(232, 241, 255, 0.6);
+  --qh-text-hover: #f4f8ff;
+  --qh-accent: #ffd166;
+  --qh-shadow: 6px 10px 26px -12px rgba(0, 0, 0, 0.62);
+  --qh-shadow-hover: 10px 14px 32px -12px rgba(0, 0, 0, 0.7);
+}

@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import '../core/breakpoints.dart';
 import '../theme/app_tokens.dart';
 import 'drawer_menu.dart';
+import 'drawer_shell.dart' show showDrawerRoute;
 
 /// 顶栏 / 页头的「更多」入口。
 ///
@@ -72,39 +73,23 @@ class MoreMenu extends StatelessWidget {
   }
 
   /// 右侧抽屉：遮罩可点、Esc 可关（`barrierDismissible`），滑入 240ms。
+  ///
+  /// 走 [showDrawerRoute]：遮罩只铺到抽屉左缘，玻璃采样不到遮罩（见
+  /// `drawer_shell.dart` 的说明）。
   void _open(BuildContext context) {
-    final tokens = context.tokens;
-    showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
+    showDrawerRoute<void>(
+      context,
       barrierLabel: '关闭菜单',
-      barrierColor: scrimColor(tokens),
-      transitionDuration: const Duration(milliseconds: 240),
-      pageBuilder: (context, animation, secondaryAnimation) => Align(
-        alignment: Alignment.centerRight,
-        child: DrawerMenu(
-          onAddFiles: onAddFiles ?? () async {},
-          onAddFolder: onAddFolder ?? () async {},
-          onClear: onClearPlaylist ?? () async {},
-          showLibraryActions: showLibraryActions,
-          showSleepTimer: showSleepTimer,
-          showFolderImport: showFolderImport,
-        ),
+      baseWidth: DrawerMenu.width,
+      viewportFraction: 0.86,
+      drawer: DrawerMenu(
+        onAddFiles: onAddFiles ?? () async {},
+        onAddFolder: onAddFolder ?? () async {},
+        onClear: onClearPlaylist ?? () async {},
+        showLibraryActions: showLibraryActions,
+        showSleepTimer: showSleepTimer,
+        showFolderImport: showFolderImport,
       ),
-      transitionBuilder: (context, animation, secondaryAnimation, child) {
-        final curved = CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOutCubic,
-          reverseCurve: Curves.easeInCubic,
-        );
-        return SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(1, 0),
-            end: Offset.zero,
-          ).animate(curved),
-          child: child,
-        );
-      },
     );
   }
 }

@@ -21,9 +21,24 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- 电视适配（2026-12-09）：
+         - leanback 声明为**非必需**：电视能装、手机 / 平板照常装，不产生
+           Play 商店的 TV 必备项；
+         - touchscreen 也声明为非必需：电视遥控器没有触屏，缺这条时部分
+           电视的安装器会把「需要触摸屏」当成不兼容（Play 侧同样会被过滤）。
+         真正的电视入口在下面 MainActivity 的 LEANBACK_LAUNCHER category，
+         banner 是那排 TV 应用图标用的 320×180 横幅。 -->
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
     <application
         android:label="流光音乐"
         android:name="${applicationName}"
+        android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
@@ -45,6 +60,14 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- 电视桌面入口：Android TV / 小米电视的 Leanback 桌面只列带这条
+                 category 的应用。没有它时 APK 也能装、能从「我的应用」或 adb 启动，
+                 但不会出现在电视首页那排图标里（Android 官方文档：缺这个 filter
+                 的应用不会显示在 TV 界面）。手机桌面按 LAUNCHER 那条走，不受影响。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

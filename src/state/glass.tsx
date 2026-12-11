@@ -4,8 +4,9 @@
  * 两个维度分开存、分开调：
  *   · 透明度：0 = 各主题原本的卡面，100 = 卡面彻底透出页面底色
  *   · 毛玻璃：0 = 普通卡面，100 = 模糊封面色雾 + 雾面 / 颗粒 / 高光 + 背景模糊
- * 值写进 localStorage，同时把 0~1 的 --glass-level / --frost-level 落到 <html>，
- * 由 .player 按它们各自缩放卡面 alpha 和磨砂层。
+ * 值写进 localStorage，同时把 0~1 的 --glass-level / --frost-raw 落到 <html>，
+ * 由 .player 按它们各自缩放卡面 alpha 和磨砂层。--frost-level 原样透出
+ * （0~100 线性，插画 / 中国风都是 100% → blur(10px)）。
  */
 
 import {
@@ -57,9 +58,12 @@ export function GlassProvider({ children }: { children: ReactNode }) {
 
   // layout effect：首帧就带上上次的设置，刷新时不会先闪一帧实心卡面
   useLayoutEffect(() => {
-    const root = document.documentElement.style;
-    root.setProperty('--glass-level', String(1 - transparency / 100));
-    root.setProperty('--frost-level', String(frost / 100));
+    const root = document.documentElement;
+    root.style.setProperty('--glass-level', String(1 - transparency / 100));
+    root.style.setProperty('--frost-raw', String(frost / 100));
+    // 这里原本按 transparency >= 80 给根节点挂 `is-card-clear`，插画浅色的
+    // 画上文字靠它由深墨切成白；滑杆停在 79 就退回深墨，颜色忽白忽黑。
+    // 现在画上文字不再按透明度分档（见 skin-kids.css 第 6 节），开关撤掉。
   }, [transparency, frost]);
 
   const value = useMemo<GlassContextValue>(

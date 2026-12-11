@@ -58,6 +58,7 @@ class PlayerCard extends StatelessWidget {
     required this.coverPath,
     required this.frostLevel,
     this.glassLevel = 1,
+    this.kids = false,
     this.radius = kRadiusXl,
     this.contentInsets = EdgeInsets.zero,
     required this.children,
@@ -69,6 +70,10 @@ class PlayerCard extends StatelessWidget {
 
   /// 卡面不透明度（ThemeState.glassLevel）：`.player` 的 `color-mix` 那一档。
   final double glassLevel;
+
+  /// 插画皮肤：与中国风同算法，磨砂只糊 KidsBackdrop 的整页画；
+  /// 这张卡不挂 GlassFrostLayer 的 blur / 膜 / 高光，只保留 glassLevel 卡面。
+  final bool kids;
 
   /// 卡面圆角；`0` = 铺满档（窄屏）。
   ///
@@ -133,7 +138,7 @@ class PlayerCard extends StatelessWidget {
           ? card
           : GlassFrostLayer(
               coverPath: coverPath,
-              frostLevel: frostLevel,
+              frostLevel: kids ? 0 : frostLevel,
               glassLevel: glassLevel,
               radius: radius,
               colorA: tokens.cardA,

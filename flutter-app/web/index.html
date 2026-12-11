@@ -17,6 +17,9 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="流光音乐 —— 把此刻，交给声音">
+  <!-- 浏览器 / 内嵌 WebView 的系统栏底色：不给就按浏览器默认（浅色）算，
+       顶部会露出那条 1px 的浅色断面。 -->
+  <meta name="theme-color" content="#0B0E0D">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -44,7 +47,29 @@
          淡出的这段时间正好盖住开屏「几乎全黑的第一段」，不会再一闪而过。
   -->
   <style>
-    html, body { margin: 0; height: 100%; background: #0B0E0D; }
+    /* 整页钉住：iOS Safari / 内嵌 WebView 里页面被橡皮筋带偏 1px 时，
+       「100% / 100vh」会露出上面那条白底，`fixed + inset:0` 不会。
+       `overscroll-behavior: none` 顺手关掉滚动链，连那 1px 位移也不产生。 */
+    html {
+      height: 100%;
+      background: #0B0E0D;
+    }
+
+    body {
+      margin: 0;
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #0B0E0D;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 引擎根同样贴满视口，不留 1px 的内缩缝。 */
+    flutter-view {
+      position: fixed;
+      inset: 0;
+    }
 
     #boot {
       position: fixed;

@@ -28,7 +28,10 @@
 import 'package:flutter/material.dart';
 
 import '../core/breakpoints.dart';
+import '../theme/app_tokens.dart';
+import '../theme/theme_state.dart';
 import 'fused_card.dart';
+import 'kids_panel_frame.dart';
 import 'player_card.dart';
 
 /// 窄屏的内容最大宽度：`.app { max-width: 1180px }`（配合 `margin: 0 auto` 居中）。
@@ -59,6 +62,12 @@ const EdgeInsets kNarrowPadding = EdgeInsets.zero;
 /// 桌面左列（列表面板）的固定宽度：`grid-template-columns: 400px minmax(0, 1fr)`。
 const double kDesktopPanelWidth = 400;
 
+/// 全屏（左列滑出）的时长与缓动：与 React `body.is-fullscreen` 那一组
+/// `0.38s cubic-bezier(0.22, 1, 0.36, 1)` 同一口径 —— 两端「列表滑出 / 滑回」
+/// 与「播放卡铺满」同时开始、同时结束。
+const Duration kPanelSlideDuration = Duration(milliseconds: 380);
+const Cubic kPanelSlideCurve = Cubic(0.22, 1, 0.36, 1);
+
 /// 桌面：左列（面板）、右列（曲目区 + 控制区），两列同高。
 class HomeLayout extends StatelessWidget {
   const HomeLayout({
@@ -71,6 +80,11 @@ class HomeLayout extends StatelessWidget {
     this.coverPath = '',
     this.frostLevel = 0,
     this.glassLevel = 1,
+    this.kids = false,
+    this.kidsPanelTone,
+    this.fullscreen = false,
+    this.onShowPanel,
+    this.skin = AppSkin.classic,
     this.overlay,
     super.key,
   });
@@ -104,6 +118,39 @@ class HomeLayout extends StatelessWidget {
 
   /// 卡面不透明度（ThemeState.glassLevel）；融合卡整张底色的 alpha 缩放。
   final double glassLevel;
+
+  /// 插画皮肤：桌面卡面圆角 26（React `skin-kids.css:131`），其余皮肤 24。
+  final bool kids;
+
+  /// 插画桌面左栏的浮动卡材质（`skin-kids.css` 3.1d 浅色 / 3.1h 暗色）。
+  ///
+  /// 非 null 时左列不再与播放卡共用融合卡：列宽仍按 400（= React 的
+  /// `--panel-width`），里面是一张距左 / 上 / 下 20、右 18 的圆角卡（362×920），
+  /// 中间那条竖线也撤掉。播放卡从 x=400 起，与 React 同一条分界。
+  /// [KidsPanelTone.paper] 是浅色纸感，[KidsPanelTone.darkGlass] 是夜色玻璃，
+  /// 两档几何完全一致。
+  final KidsPanelTone? kidsPanelTone;
+
+  /// 全屏（2026-12-09）：把左侧播放列表整块滑出去、播放卡铺满整卡。
+  ///
+  /// 只在**大屏**（≥1280）成立（React `useWideLayout` / `body.is-fullscreen`
+  /// 那一族的同一条媒体查询）；低于这一档时即使传 true 也按普通两列渲染
+  /// （`_fusedColumns` 里再判一次宽），避免 900~1279 把列表藏进一个没有开关的形态。
+  ///
+  /// 滑出的实现见 [fusedColumns] 里那段 [TweenAnimationBuilder]：列宽收到 0 +
+  /// 面板右对齐硬裁，视觉上就是「列表从右往左滑出整卡」，退出全屏原路滑回。
+  final bool fullscreen;
+
+  /// 全屏时卡左缘那枚「播放列表」拉手的回调（React `.queue-handle`）。
+  ///
+  /// 列表整块滑出后，唯一的回程原本只有顶栏「退出全屏」；鼠标停在画面左侧
+  /// 要横跨整屏去点。拉手与顶栏是同一个开关，点它把列表原路滑回。
+  /// null（测试 / 纯展示）时不渲染。
+  final VoidCallback? onShowPanel;
+
+  /// 当前皮肤：只给左缘拉手挑纸面（`_PanelHandle` 不读 provider，
+  /// 纯布局测试传默认的 classic 也能照常铺开）。
+  final AppSkin skin;
 
   /// 盖住「曲目区 + 面板」的可选整块内容（T19 的全屏歌词页）。
   ///
@@ -139,6 +186,7 @@ class HomeLayout extends StatelessWidget {
                   coverPath: coverPath,
                   frostLevel: frostLevel,
                   glassLevel: glassLevel,
+                  kids: kids,
                   radius: 0,
                   contentInsets: EdgeInsets.zero,
                   children: [Expanded(child: landscapeContent)],
@@ -159,6 +207,9 @@ class HomeLayout extends StatelessWidget {
         // （app.css:5003-5018）。窄屏 / 中等屏维持原样：歌词页独占整宽，
         // 列表靠控制条那颗入口唤出弹层。
         final wideLyrics = isWide(MediaQuery.sizeOf(context).width);
+        // 全屏只在 ≥1280 成立（与 `wideLyrics` 同一条媒体查询，与 React
+        // `useWideLayout` 一致）；小横屏在上面已经整页返回，走不到这里。
+        final fullscreenActive = fullscreen && wideLyrics;
         // 公共字段不参与类型提升，先取到局部变量（`overlay != null` 之后才好用）。
         final overlay = this.overlay;
         // `.player`：曲目区与控制区合成一张卡（app.css:427-518）。两档都用它，
@@ -180,7 +231,8 @@ class HomeLayout extends StatelessWidget {
           coverPath: coverPath,
           frostLevel: frostLevel,
           glassLevel: glassLevel,
-          radius: desktop ? kRadiusXl : 0,
+          kids: kids,
+          radius: desktop ? (kids ? kKidsRadiusXl : kRadiusXl) : 0,
           contentInsets: contentInsets,
           children: [
             Expanded(child: content),
@@ -191,22 +243,89 @@ class HomeLayout extends StatelessWidget {
         // 面板 + 竖线 + 播放卡：两张子卡同住在一张融合卡里，中间一条 1px 竖线
         // （`.panel::after` / [FusedDivider]）。简约模式左列固定 400，沉浸模式
         // 换成随视口伸缩的 clamp（见 [lyricsDockedPanelWidth]）。
-        Widget fusedColumns({required double panelWidth, required Widget player}) =>
-            Row(
-              key: const Key('desktop-grid'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(width: panelWidth, child: panel),
-                const FusedDivider(),
-                Expanded(child: player),
-              ],
-            );
+        //
+        // 全屏（2026-12-09）：这一行左边那段「面板 + 竖线」包进一个宽度会动的
+        // 裁切盒 —— 列宽 400（歌词页是 clamp）→ 0，播放卡吃掉整卡。子树的宽度
+        // 固定，盒子右对齐 + 硬裁：列宽收窄时露出的始终是面板的右缘那一段，
+        // 内容整体往左走，看上去就是整块列表**从右往左**滑出；退出时原路滑回。
+        // 与 React `grid-template-columns: 0` + `transform: translateX(-100%)`
+        // 同一观感、同一 380ms / cubic-bezier(0.22, 1, 0.36, 1)。
+        Widget fusedColumns({
+          required double panelWidth,
+          required Widget player,
+        }) {
+          // 插画浮动卡：列宽仍是实打实的 400（与 React `--panel-width` 同值），
+          // 卡由 [KidsPanelFrame] 的 20 左 / 18 右边距在里面收出 362 —— 那 18
+          // 不是白留的：Web 的 `.panel { width: calc(100% - 38px); margin: 20px
+          // 18px 20px 20px }` 同样把它留在列内，播放卡仍从 400 起。
+          //
+          // 2026-12-10 修：这一列此前写成 `panelWidth - 18`（列宽 382、卡贴到
+          // 382），播放卡因此左移 18、整卡宽 18。宽屏控制行是「左右等宽留白 +
+          // 中间三键」，卡变宽 18 → 三键左移 9、贴左的模式键左移 18、贴右的
+          // 音量不动，正是用户截图里量到的 18 / 9 / 0 三个偏移。
+          final tone = kidsPanelTone;
+          final columnWidth = panelWidth;
+          final totalWidth = columnWidth + (tone != null ? 0 : 1);
+          final collapsedWidth = fullscreenActive ? 0.0 : totalWidth;
+          return Row(
+            key: const Key('desktop-grid'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TweenAnimationBuilder<double>(
+                key: const Key('desktop-panel-clip'),
+                // begin 直接取当前目标：跨页切换（简约 ↔ 歌词）重建这棵树时
+                // 不该再演一遍滑出；只有 end 变化（点全屏）才走动画。
+                tween: Tween<double>(
+                  begin: collapsedWidth,
+                  end: collapsedWidth,
+                ),
+                duration: kPanelSlideDuration,
+                curve: kPanelSlideCurve,
+                // 子树不随帧重建，只重建外面这层裁切盒
+                child: SizedBox(
+                  width: totalWidth,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: columnWidth,
+                        child: tone != null
+                            ? KidsPanelFrame(tone: tone, child: panel)
+                            : panel,
+                      ),
+                      if (tone == null) const FusedDivider(),
+                    ],
+                  ),
+                ),
+                builder: (context, clipWidth, child) => SizedBox(
+                  width: clipWidth,
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: Alignment.centerRight,
+                      minWidth: totalWidth,
+                      maxWidth: totalWidth,
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(child: player),
+            ],
+          );
+        }
+
         // 桌面铺满（app.css「11.5 桌面铺满」，2026-11-30）：外层不再留边距，
         // 整页只有那张融合卡、贴满窗口四边（直角、无描边，形状交给窗口），
         // 顶栏那排按钮浮在卡片右上角 —— 上缘 12、右侧内侧 10，与小屏同一口径。
         // 从前桌面是「顶栏一行 + 下面一张卡 + 24/28/28 的外边距」，
         // 品牌区也在顶栏左侧；现在品牌整块不渲染（见 `header.dart`），
         // 顶栏只是卡上的一层浮标。
+        // 从前这里还给左列铺过一层 `KidsListMist` 晨雾；用户 2026-12-09
+        // 口径是「移除播放列表里的白色遮罩」，整层已经删掉 —— 桌面左列
+        // 直接坐在插画上（文字转白的活由 [Panel] 里的 KidsClearScope 接）。
+        final dockedWidth = wideLyrics
+            ? lyricsDockedPanelWidth(MediaQuery.sizeOf(context).width)
+            : 0.0;
         final card = overlay != null
             // 沉浸模式（完整歌词页）也只剩**一张卡**：歌词页与控制条
             // 同住在这张卡里，卡面 chrome（边框 / 圆角 / 玻璃底 /
@@ -220,13 +339,12 @@ class HomeLayout extends StatelessWidget {
                 coverPath: coverPath,
                 frostLevel: frostLevel,
                 glassLevel: glassLevel,
+                kids: kids,
                 radius: 0,
                 bordered: false,
                 child: wideLyrics
                     ? fusedColumns(
-                        panelWidth: lyricsDockedPanelWidth(
-                          MediaQuery.sizeOf(context).width,
-                        ),
+                        panelWidth: dockedWidth,
                         player: playerCard(overlay),
                       )
                     : playerCard(overlay),
@@ -239,6 +357,7 @@ class HomeLayout extends StatelessWidget {
                 coverPath: coverPath,
                 frostLevel: frostLevel,
                 glassLevel: glassLevel,
+                kids: kids,
                 radius: 0,
                 bordered: false,
                 child: fusedColumns(
@@ -248,12 +367,29 @@ class HomeLayout extends StatelessWidget {
               );
 
         if (desktop) {
+          final onShowPanel = this.onShowPanel;
           // 卡片铺满整屏，顶栏浮在它右上角。版心宽度那套（`contentMaxWidth()`
           // 的 1360 / 1680）只还在电台 / 休眠两页自己的页头里用 ——
           // 音乐页铺满后不再有「版心」。
           return Stack(
             children: [
               Positioned.fill(child: card),
+              // 全屏时卡左缘的「播放列表」拉手（React `.queue-handle`）：
+              // 列表整块滑出后，鼠标停在画面左侧就近也能点回来，不必再回
+              // 顶栏找「退出全屏」。几何 / 动效与 React 同值（宽 30、竖排
+              // 四字、380ms 同一条缓动），三套皮肤的纸面在 [_PanelHandle] 里。
+              if (onShowPanel != null)
+                Positioned.fill(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _PanelHandle(
+                      key: const Key('panel-handle'),
+                      visible: fullscreenActive,
+                      skin: skin,
+                      onTap: onShowPanel,
+                    ),
+                  ),
+                ),
               // app.css: `.app__header { position: absolute; top: 12px;
               // right: 0; padding: 0 10px }` —— 卡片铺满后它与视口同边。
               Positioned(top: 12, right: 10, child: header),
@@ -289,6 +425,195 @@ class HomeLayout extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// 全屏时卡左缘的「播放列表」拉手（React `.queue-handle`）。
+///
+/// 贴着卡左缘、垂直居中：上方是 Material `queue_music` 图标，下面竖排
+/// 「播放列表」四个字（逐字正立，读起来像书脊上的一行字）。点一下与顶栏
+/// 那颗「退出全屏」是同一个开关，列表按 380ms 原路滑回。
+///
+/// 只在全屏时可见 / 可点：其余时候整枚书签往左缩出去并让出点击与读屏，
+/// 列表滑回时不会压在列表上面。纸面按三套皮肤各给一份色值 —— 与
+/// `app.css` / `skin-kids.css` / `skin-sangmo.css` 的 `--qh-*` 同源。
+class _PanelHandle extends StatefulWidget {
+  const _PanelHandle({
+    super.key,
+    required this.visible,
+    required this.skin,
+    required this.onTap,
+  });
+
+  final bool visible;
+  final AppSkin skin;
+  final VoidCallback onTap;
+
+  @override
+  State<_PanelHandle> createState() => _PanelHandleState();
+}
+
+class _PanelHandleState extends State<_PanelHandle> {
+  bool _hover = false;
+  bool _focused = false;
+
+  /// hover 或键盘聚焦都算「勾出来了」：整枚书签往卡里探 4px、图标换成强调色。
+  bool get _active => _hover || _focused;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final dark = tokens.brightness == Brightness.dark;
+
+    final Color bg;
+    final Color bgHover;
+    final Color line;
+    final Color ink;
+    final Color inkHover;
+    final Color accent;
+    if (widget.skin == AppSkin.kids) {
+      if (dark) {
+        // 插画夜色：深蓝玻璃 + 月光黄
+        bg = const Color(0xB8141C34);
+        bgHover = const Color(0xE0142440);
+        line = const Color(0x24D6E6FF);
+        ink = const Color(0x99E8F1FF);
+        inkHover = const Color(0xFFF4F8FF);
+        accent = const Color(0xFFFFD166);
+      } else {
+        // 插画日间：与左栏同一张白纸、同一颗玫粉
+        bg = const Color(0xD1FFFDF7);
+        bgHover = const Color(0xF2FFFFFF);
+        line = const Color(0x1F16324F);
+        ink = const Color(0x8C16324F);
+        inkHover = const Color(0xFF16324F);
+        accent = const Color(0xFFEF5A7C);
+      }
+    } else if (widget.skin == AppSkin.sangmo) {
+      if (dark) {
+        // 中国风夜色：墨签 + 朱砂
+        bg = const Color(0xD1181614);
+        bgHover = const Color(0xF0221F1C);
+        line = const Color(0x24F3EFE8);
+        ink = const Color(0x99F3EFE8);
+        inkHover = const Color(0xFFF3EFE8);
+        accent = const Color(0xFFD07C58);
+      } else {
+        // 中国风日间：宣纸签 + 朱砂
+        bg = const Color(0xE6FBF8F3);
+        bgHover = const Color(0xFFFFFDF8);
+        line = const Color(0x29564A3A);
+        ink = const Color(0x993D372E);
+        inkHover = const Color(0xFF3D372E);
+        accent = const Color(0xFFB0563A);
+      }
+    } else if (dark) {
+      // 经典（深色霓虹）：比卡面亮一档的深灰，靠白描边与阴影浮起来
+      bg = const Color(0xC71F2733);
+      bgHover = const Color(0xEB2B3646);
+      line = const Color(0x29FFFFFF);
+      ink = const Color(0x99E9F1F7);
+      inkHover = const Color(0xFFEEF6FB);
+      accent = tokens.accent;
+    } else {
+      // 经典浅色：白纸 + 深墨
+      bg = const Color(0xDBFAFBFD);
+      bgHover = const Color(0xF2FFFFFF);
+      line = const Color(0x2412263A);
+      ink = const Color(0x8C12263A);
+      inkHover = const Color(0xFF12263A);
+      accent = tokens.accent;
+    }
+
+    final shadow = BoxShadow(
+      color: dark ? const Color(0x66000000) : const Color(0x40173E60),
+      blurRadius: _active ? 30 : 24,
+      spreadRadius: -12,
+      offset: const Offset(6, 10),
+    );
+
+    final body = Semantics(
+      button: true,
+      label: '显示播放列表',
+      child: Tooltip(
+        message: '显示播放列表',
+        waitDuration: const Duration(milliseconds: 480),
+        child: InkWell(
+          onTap: widget.onTap,
+          onHover: (value) => setState(() => _hover = value),
+          onFocusChange: (value) => setState(() => _focused = value),
+          canRequestFocus: widget.visible,
+          borderRadius: const BorderRadius.horizontal(right: Radius.circular(16)),
+          // 书签自己画 hover（探出 + 换色），不要 Material 的水波与底色
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            width: 30,
+            padding: const EdgeInsets.fromLTRB(0, 14, 0, 18),
+            transform: Matrix4.translationValues(_active ? 4 : 0, 0, 0),
+            decoration: BoxDecoration(
+              color: _active ? bgHover : bg,
+              border: Border(
+                top: BorderSide(color: line),
+                right: BorderSide(color: line),
+                bottom: BorderSide(color: line),
+              ),
+              borderRadius:
+                  const BorderRadius.horizontal(right: Radius.circular(16)),
+              boxShadow: [shadow],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.queue_music,
+                  size: 18,
+                  color: _active ? accent : ink,
+                ),
+                const SizedBox(height: 8),
+                // 竖排逐字正立：与 CSS `writing-mode: vertical-rl` 同一读法
+                for (final ch in const ['播', '放', '列', '表'])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      ch,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.1,
+                        fontWeight: FontWeight.w500,
+                        color: _active ? inkHover : ink,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return IgnorePointer(
+      ignoring: !widget.visible,
+      child: ExcludeSemantics(
+        excluding: !widget.visible,
+        child: AnimatedOpacity(
+          opacity: widget.visible ? 1 : 0,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+          child: AnimatedSlide(
+            offset: widget.visible ? Offset.zero : const Offset(-1, 0),
+            duration: const Duration(milliseconds: 300),
+            curve: kPanelSlideCurve,
+            child: body,
+          ),
+        ),
+      ),
     );
   }
 }

@@ -142,6 +142,11 @@ class PanelHarness {
     bool flush = false,
     double frostLevel = 0,
     String coverPath = '',
+    // 表头那颗「隐藏播放列表」（2026-12-10 起三种皮肤都有）：只有桌面左栏传，
+    // 弹层（flush）不传。
+    VoidCallback? onCollapse,
+    // 「定位当前」的桥：统计行只在面板为播放列表 tab 时露出按钮。
+    PanelLocateController? locateController,
     // 换成别的子树（例如「先摆一个按钮、点它再弹出播放列表弹层」的探针）：
     // 状态层照旧由本壳提供，只是 Panel 不再是根。
     Widget? child,
@@ -159,7 +164,13 @@ class PanelHarness {
       height: tall ? 700 : null,
       child:
           child ??
-          Panel(flush: flush, frostLevel: frostLevel, coverPath: coverPath),
+          Panel(
+            flush: flush,
+            frostLevel: frostLevel,
+            coverPath: coverPath,
+            onCollapse: onCollapse,
+            locateController: locateController,
+          ),
     ),
   );
 

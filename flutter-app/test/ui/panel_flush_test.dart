@@ -79,24 +79,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('列表滚动条与 ListView 共用一个 controller（悬停不抛）', (tester) async {
-    // 回归：RawScrollbar 曾拿 PrimaryScrollController.maybeOf(context)，
-    // 而 Panel 里的 ListView 在桌面上并不接纳它 —— 两者不是同一个
-    // controller，鼠标悬停滚动条就抛
-    // 「The Scrollbar's ScrollController has no ScrollPosition attached」。
+  testWidgets('列表不画滚动条（滚动中也不画）', (tester) async {
+    // 2026-12-11：面板列表改由 `ScrollConfiguration(scrollbars: false)` 接管 ——
+    // 既不挂自绘的 RawScrollbar，也不让 Material 在桌面上补一根默认条。
+    // 原先那条「滚动条与 ListView 共用 controller」的回归用例随之作废：
+    // 没有滚动条，就不存在悬停时抛
+    // 「The Scrollbar's ScrollController has no ScrollPosition attached」的问题。
     final harness = PanelHarness(tall: true, titles: const ['十年', '孤勇者']);
     addTearDown(harness.dispose);
     await tester.pumpWidget(wrap(harness.build()));
     await tester.pump();
 
+    expect(find.byType(RawScrollbar), findsNothing);
+    expect(find.byType(Scrollbar), findsNothing);
+    // 列表自身的滚动与「定位当前」居中仍靠这支 controller。
     final listView = tester.widget<ListView>(
       find.byKey(const Key('playlist-list')),
     );
-    final scrollbar = tester.widget<RawScrollbar>(find.byType(RawScrollbar));
-
     expect(listView.controller, isNotNull);
-    // 同一个实例：RawScrollbar 才拿得到 ScrollPosition。
-    expect(identical(scrollbar.controller, listView.controller), isTrue);
     expect(tester.takeException(), isNull);
   });
 }

@@ -7,7 +7,8 @@
  *     首页紧凑歌词与歌词页一起生效；
  *   · 字体那一排每颗按钮用它自己的字体渲染名字，选中的字体同样作用于两处歌词。
  * 三项都写进 localStorage，下次进来还是上次的设置。
- * 第一颗「薄荷」是主题默认（不写死颜色，主题换了它也跟着换）。
+ * 第一颗是当前皮肤自己的默认高亮色（经典=薄荷，中国风=墨色/夜间纸白），
+ * 色点直接读 `--lyric-hl-default`，点了之后歌词就是那个颜色。
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -15,32 +16,58 @@ import {
   LYRIC_SCALE_DEFAULT, LYRIC_SCALE_MAX, LYRIC_SCALE_MIN, useWaveStyle,
 } from '../state/wave-style';
 import { LYRIC_FONTS, ensureAllLyricWebFonts } from '../lib/lyric-fonts';
-import { highlightOnLight, useTheme } from '../state/theme';
+import { highlightOnLight, useTheme, type Skin } from '../state/theme';
 
-/** 色板顺序按色相排，默认那颗放最前面。 */
-const PRESETS: Array<{ name: string; color: string }> = [
-  { name: '薄荷（默认）', color: '' },
+/** 色相排的公共预设（默认那颗之外）。 */
+const HUE_PRESETS: Array<{ name: string; color: string }> = [
   { name: '青', color: '#7de3ff' },
   { name: '蓝', color: '#8aa9ff' },
   { name: '紫', color: '#b98cff' },
   { name: '玫红', color: '#ff8fc7' },
   { name: '橙', color: '#ffb066' },
   { name: '金', color: '#ffe066' },
-  { name: '白', color: '#f2f7fb' },
 ];
+
+/**
+ * 色板按皮肤给色：第一颗是「当前皮肤自己的默认高亮色」，
+ * 最后一颗是中国风的朱砂 / 经典的白色。
+ *
+ *   经典：薄荷（默认）+ 青蓝紫玫橙金 + 白
+ *   中国风：墨色（夜间纸白）（默认）+ 青蓝紫玫橙金 + 朱砂
+ *
+ * 中国风浅色纸面上纯白字根本立不住（对比度 ≈1.1），所以那边不摆「白」，
+ * 换成皮肤点睛的朱砂；纸白由夜间的默认那颗负责。这样每一颗色点都是
+ * 「点了就得到的颜色」，不会再出现“点薄荷却是墨色”。
+ */
+function presetsFor(skin: Skin, dark: boolean): Array<{ name: string; color: string }> {
+  if (skin === 'sangmo') {
+    return [
+      { name: dark ? '纸白（默认）' : '墨色（默认）', color: '' },
+      ...HUE_PRESETS,
+      { name: '朱砂', color: '#b0563a' },
+    ];
+  }
+  return [
+    { name: '薄荷（默认）', color: '' },
+    ...HUE_PRESETS,
+    { name: '白', color: '#f2f7fb' },
+  ];
+}
 
 export function LyricColorButton() {
   const {
     lyricColor, setLyricColor, lyricScale, setLyricScale, lyricFont, setLyricFont,
   } = useWaveStyle();
-  const { resolvedMode } = useTheme();
+  const { resolvedMode, skin } = useTheme();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const presets = presetsFor(skin, resolvedMode === 'dark');
 
-  /** 白色主题下预览要跟实际效果一致：浅色会被自动压暗到白底读得清 */
+  /** 色点就是「点了之后歌词的真实颜色」：默认那颗读皮肤的 --lyric-hl-default，
+      其余浅色主题下先压暗到白底读得清（所见即所得）。 */
   const swatchColor = (color: string): string => {
     if (!color) {
-      return 'var(--accent-light)';
+      return 'var(--lyric-hl-default)';
     }
     return resolvedMode === 'light' ? highlightOnLight(color) : color;
   };
@@ -106,7 +133,7 @@ export function LyricColorButton() {
           onContextMenu={(event) => event.preventDefault()}
         >
           <div className="lyric-color__swatches">
-            {PRESETS.map((preset) => {
+            {presets.map((preset) => {
               const active = lyricColor === preset.color;
               return (
                 <button

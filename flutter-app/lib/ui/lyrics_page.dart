@@ -56,6 +56,8 @@ import '../state/lyrics_page_controller.dart';
 import '../state/lyrics_state.dart';
 import '../state/player_state.dart';
 import '../theme/app_tokens.dart';
+import '../theme/kids_clear_scope.dart';
+import '../theme/kids_ink.dart';
 import 'bilingual_toggle.dart';
 import 'track_artwork.dart';
 import 'lyrics_status.dart';
@@ -101,8 +103,9 @@ const double _kHeaderActionsGap = 8;
 
 /// 桌面右上角那一排**文字胶囊**的总占位（含右侧 10 的缩进与 8 的空隙）。
 ///
-/// 2026-11-30 起桌面也铺满、顶栏浮在卡片右上角：模式切换 + 助眠 + 电台 + 更多
-/// 四颗 36 高胶囊并排。React 侧写的是
+/// 2026-11-30 起桌面也铺满、顶栏浮在卡片右上角：全屏 + 助眠 + 电台 + 更多
+/// 四颗 36 高胶囊并排（2026-12-09 起最左那颗由「模式切换」换成「全屏 / 退出全屏」，
+/// 宽度钉死 100，与原来的四字胶囊同档）。React 侧写的是
 /// `body.is-lyrics-page .lyrics-page__head { padding-right: 323px }`（约
 /// 96 + 71 + 71 + 43 + 3×8 间距 + 10 缩进），这里取同一个数。
 const double _kDesktopHeaderReserve = 323;
@@ -179,6 +182,7 @@ class _LyricsPageState extends State<LyricsPage> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final kidsClear = KidsClearScope.of(context);
     final lyrics = context.watch<LyricsState>();
     final bilingual = context.watch<BilingualState>();
     // 歌名 / 歌手 / 封面跟**播放器当前曲目**走，与 React 版 `usePlayer().current`
@@ -230,10 +234,12 @@ class _LyricsPageState extends State<LyricsPage> {
               fontSize: _kTitleFontSize,
               fontWeight: _kTitleWeight,
               letterSpacing: 0.01,
-              // 暗色主题歌名纯白；浅色保持原来的主文本色。
-              color: tokens.brightness == Brightness.dark
-                  ? Colors.white
+              // 暗色主题歌名纯白；插画浅色一律转白（React skin-kids.css
+              // 第 6 节，不再看卡面透明度）。
+              color: tokens.brightness == Brightness.dark || kidsClear
+                  ? KidsInk.text
                   : tokens.text,
+              shadows: kidsClear ? KidsInk.shadow : null,
             ),
           ),
         ),
@@ -262,9 +268,10 @@ class _LyricsPageState extends State<LyricsPage> {
           // 暗色主题歌手名跟歌名一起纯白；浅色保持原来的次级灰。
           style: TextStyle(
             fontSize: _kArtistFontSize,
-            color: tokens.brightness == Brightness.dark
-                ? Colors.white
+            color: tokens.brightness == Brightness.dark || kidsClear
+                ? KidsInk.text
                 : tokens.textFaint,
+            shadows: kidsClear ? KidsInk.shadowSoft : null,
           ),
         ),
       ],
@@ -610,6 +617,7 @@ class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final kidsClear = KidsClearScope.of(context);
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: _kEmptyMaxWidth),
@@ -624,7 +632,8 @@ class _EmptyState extends StatelessWidget {
                 style: TextStyle(
                   fontSize: _kEmptyTitleFontSize,
                   height: _kEmptyTitleLineHeight,
-                  color: tokens.textDim,
+                  color: kidsClear ? KidsInk.faint : tokens.textDim,
+                  shadows: kidsClear ? KidsInk.shadowSoft : null,
                 ),
               ),
               if (showRetry) ...[

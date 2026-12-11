@@ -66,6 +66,26 @@ void main() {
       state.setFrost(999);
       expect(state.frost, 100);
     });
+
+    test('插画皮肤磨砂与中国风同算法：0~100 线性，100% 满格', () async {
+      final state = await ThemeState.load(AppPrefs.inMemory());
+      state.setSkin(AppSkin.kids);
+
+      // 与中国风一致：35% 就是 0.35，100% 是 1.0（对应 CSS blur(10px)）
+      state.setFrost(35);
+      expect(state.frostLevel, closeTo(0.35, 1e-6));
+
+      state.setFrost(3);
+      expect(state.frostLevel, closeTo(0.03, 1e-6));
+
+      state.setFrost(100);
+      expect(state.frostLevel, closeTo(1.0, 1e-6));
+
+      // 其余皮肤保持同一条线性口径
+      state.setSkin(AppSkin.classic);
+      state.setFrost(70);
+      expect(state.frostLevel, closeTo(0.7, 0.001));
+    });
   });
 
   group('resolvedMode 与 themeKey', () {

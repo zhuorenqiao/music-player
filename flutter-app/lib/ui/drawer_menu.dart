@@ -15,7 +15,7 @@
 //   │ 更多                  (×) │  ← `.drawer__head`：19px 标题 + 说明行 + 正圆关闭钮
 //   │ 曲库、播放与外观          │
 //   │ ┌──────────────────────┐ │
-//   │ │ ⊕ 添加音乐            │ │  ← `MenuGroup`：一组一块 `--tint-1` 圆角面，
+//   │ │ ⊕ 添加音乐            │ │  ← `MenuGroup`：一组一块 `--surface-2` 实卡圆角面，
 //   │ │ ⌫ 清空播放列表（红）  │ │     组内行与行**不描边、不缝隙**（旧版一行一张小卡）
 //   │ ├──────────────────────┤ │
 //   │ │ ⏱ 睡眠定时器    剩余 › │ │  ← 二级入口：行尾一支 16px 细折线
@@ -45,7 +45,7 @@ import 'theme_drawer.dart' show showThemeDrawer;
 // 遮罩色 / 菜单卡描边这两条原先住在这个文件里，现在挪进 `drawer_shell.dart`
 // （定时器二级抽屉也要用）。这里照样转出去：`library_sheet.dart` 等老调用点
 // 写的是 `import 'drawer_menu.dart' show scrimColor`，不用改。
-export 'drawer_shell.dart' show menuCardBorder, scrimColor;
+export 'drawer_shell.dart' show menuCardBorder, menuCardColor, scrimColor;
 
 /// 抽屉里的一个入口动作。
 typedef MenuAction = Future<void> Function();
@@ -348,42 +348,29 @@ void showAddDrawer(
   required MenuAction onAddFolder,
   bool showFolderImport = !kIsWeb,
 }) {
-  final tokens = context.tokens;
-  showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
+  showDrawerRoute<void>(
+    context,
     barrierLabel: '关闭添加音乐',
-    barrierColor: scrimColor(tokens),
-    transitionDuration: const Duration(milliseconds: 240),
-    pageBuilder: (context, animation, secondaryAnimation) => Align(
-      alignment: Alignment.centerRight,
-      child: AddDrawer(
-        onAddFiles: onAddFiles,
-        onAddFolder: onAddFolder,
-        showFolderImport: showFolderImport,
-      ),
+    baseWidth: AddDrawer.width,
+    viewportFraction: 0.86,
+    drawer: AddDrawer(
+      onAddFiles: onAddFiles,
+      onAddFolder: onAddFolder,
+      showFolderImport: showFolderImport,
     ),
-    transitionBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(1, 0),
-          end: Offset.zero,
-        ).animate(curved),
-        child: child,
-      );
-    },
   );
 }
 
-/// 菜单分组卡（`.menu-group`）：一组入口收在同一块 `--tint-1` 圆角面里。
+/// 菜单分组卡（`.menu-group`）：一组入口收在同一块 `--surface-2` 圆角面里。
 ///
 /// 组内行与行之间**没有描边、没有缝隙** —— 旧版是一行一张带描边的小卡，
 /// 一屏看下来像一串浮起来的按钮；参考截图的设置列表是「一张卡里排若干行」。
+///
+/// 卡面必须**实**（2026-12-09）：玻璃抽屉 + 半透明卡是两层透明叠着，背后插画
+/// 会在卡面里再糊一遍，浅色主题下就是一块发灰的脏板。旧版读 `--tint-1`
+/// （4.5% 深色薄纱）正是用户截图里那两块的来历；现在读主题自己的「卡面」
+/// `--surface-2`（浅色近白实卡 / 深色 7.5% 提亮面），再用一层向下的浅投影
+/// 把卡从玻璃上抬起来。
 ///
 /// [index] 只用于入场错峰：第 2 组比第 1 组晚 40ms 浮上来（Web 用
 /// `.menu-group:nth-child(2) { animation-delay: .05s }`）。
@@ -396,8 +383,28 @@ class MenuGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final paper = tokens.name == 'kids-light';
     final delay = Duration(milliseconds: 40 * index);
     final total = const Duration(milliseconds: 420) + delay;
+    final radius = BorderRadius.circular(paper ? 14 : 16);
+    // `.menu-group { box-shadow: 0 10px 24px -20px rgba(8,18,28,.45) }`
+    final shadows = paper
+        ? const [
+            BoxShadow(
+              color: Color(0x30143C64),
+              offset: Offset(0, 8),
+              blurRadius: 18,
+              spreadRadius: -18,
+            ),
+          ]
+        : const [
+            BoxShadow(
+              color: Color(0x7308121C),
+              offset: Offset(0, 10),
+              blurRadius: 24,
+              spreadRadius: -20,
+            ),
+          ];
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: total,
@@ -409,23 +416,99 @@ class MenuGroup extends StatelessWidget {
       ),
       builder: (context, t, child) => Opacity(
         opacity: t,
-        child: Transform.translate(offset: Offset(0, 12 * (1 - t)), child: child),
-      ),
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: tokens.tint1,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: menuCardBorder(tokens)),
+        child: Transform.translate(
+          offset: Offset(0, 12 * (1 - t)),
+          child: child,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
+      ),
+      // 2026-12-11 修（用户「这 2 个区块下面有个黑色的底色」）：投影必须先
+      // **挖掉卡自己那块圆角**再画。旧版把 `boxShadow` 挂在 `Container` 的
+      // `decoration` 上、又开了 `clipBehavior`，Container 是「先 DecoratedBox
+      // 再 ClipPath」——阴影被裁进卡的内侧，`-20` 的内缩正好在卡底压出一条
+      // 20~40px 的暗带（夜色皮肤下实测卡底比卡顶暗 15 级）。CSS 的
+      // `box-shadow` 只画在边框盒之外，所以 React 那张卡是均匀的。
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: <Widget>[
+          Positioned.fill(
+            child: _MenuCardShadowRing(radius: radius, shadow: shadows),
+          ),
+          ClipRRect(
+            borderRadius: radius,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                // 卡面半透明：插画 40% 白纸片 / 经典·中国风浅色 50% 白 /
+                // 中国风夜色 50% 墨 / 经典·插画夜色 7.5~11% 提亮面（见 `menuCardColor`）。
+                color: menuCardColor(tokens),
+                borderRadius: radius,
+                border: Border.all(
+                  color: paper
+                      ? const Color(0x1716324F)
+                      : menuCardBorder(tokens),
+                ),
+              ),
+              child: Padding(
+                // Web 的 1px 描边在 border-box 内占掉子行宽；Flutter 的
+                // `BoxDecoration` 只画线不占位（旧版靠 `Container` 自动把
+                // `decoration.padding` 补成 1px 内缩），这里显式补回 1px，
+                // 行左右缘才与 React 同一条线。
+                padding: const EdgeInsets.all(1),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 菜单卡的投影圈：只画在圆角矩形**之外**。
+///
+/// 与 `kids_panel_frame.dart` 里 `_PanelShadowRing` 同一套做法：外扩一大圈、
+/// 再用 `PathFillType.evenOdd` 挖掉卡自己那块圆角（`Path.combine` 在 CanvasKit
+/// 上会退回 winding，洞会被填回去）。
+class _MenuCardShadowRing extends StatelessWidget {
+  const _MenuCardShadowRing({required this.radius, required this.shadow});
+
+  final BorderRadius radius;
+  final List<BoxShadow> shadow;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: ClipPath(
+        clipper: _OutsideMenuCardClipper(radius),
+        child: DecoratedBox(
+          decoration: BoxDecoration(borderRadius: radius, boxShadow: shadow),
+          child: const SizedBox.expand(),
         ),
       ),
     );
   }
+}
+
+class _OutsideMenuCardClipper extends CustomClipper<Path> {
+  const _OutsideMenuCardClipper(this.radius);
+
+  final BorderRadius radius;
+
+  @override
+  Path getClip(Size size) {
+    final Rect box = Offset.zero & size;
+    return Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(box.inflate(120))
+      ..addRRect(radius.toRRect(box));
+  }
+
+  @override
+  bool shouldReclip(_OutsideMenuCardClipper oldDelegate) =>
+      oldDelegate.radius != radius;
 }
 
 /// 菜单行（`.menu-row`）：58px 一行，22px 图标位 + 15px 文案。一级和二级抽屉共用。
@@ -467,7 +550,12 @@ class MenuRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final color = danger ? tokens.danger : tokens.text;
+    final paper = tokens.name == 'kids-light';
+    // 纸卡上的「清空」仍保留警示红，但不跳成另一颗红：和左栏一样收进玫粉族，
+    // 避免右侧出现第二种强调色。
+    final color = danger
+        ? (paper ? const Color(0xFFE8466D) : tokens.danger)
+        : tokens.text;
     return Semantics(
       button: true,
       label: label,
@@ -476,12 +564,17 @@ class MenuRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         overlayColor: WidgetStatePropertyAll<Color>(
-          danger ? tokens.dangerSoft : tokens.tint1,
+          danger
+              ? (paper ? const Color(0x1AEF5A7C) : tokens.dangerSoft)
+              : (paper ? const Color(0x61FFFFFF) : tokens.tint1),
         ),
         child: Container(
           constraints: const BoxConstraints(minHeight: 58),
-          // `.menu-row { padding: 9px 16px }`
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          // `.menu-row { padding: 9px 16px }`（纸卡 14px）
+          padding: EdgeInsets.symmetric(
+            horizontal: paper ? 14 : 16,
+            vertical: 9,
+          ),
           child: Row(
             children: [
               // `.menu-row__icon`：22px 图标位、21px 线性图标，直接落在卡面上
@@ -495,24 +588,27 @@ class MenuRow extends StatelessWidget {
                   child: iconWidget == null
                       ? Icon(icon, size: 21, color: color)
                       : (danger
-                          ? ColorFiltered(
-                              colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
-                              child: iconWidget!,
-                            )
-                          : iconWidget!),
+                            ? ColorFiltered(
+                                colorFilter: ColorFilter.mode(
+                                  color,
+                                  BlendMode.srcIn,
+                                ),
+                                child: iconWidget!,
+                              )
+                            : iconWidget!),
                 ),
               ),
-              const SizedBox(width: 14),
+              SizedBox(width: paper ? 12 : 14),
               Expanded(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: paper ? 14.5 : 15,
                     // CSS `font-weight: 500`
                     fontWeight: FontWeight.w500,
-                    letterSpacing: 0.15, // 0.01em × 15px
+                    letterSpacing: paper ? 0.145 : 0.15,
                     color: color,
                   ),
                 ),
@@ -525,13 +621,16 @@ class MenuRow extends StatelessWidget {
                   // 12.5px `--text-dim`、等宽数字：mm:ss 每秒跳动时行宽不抖
                   //（Web `.menu-row__value`）。
                   style: TextStyle(
-                    fontSize: 12.5,
-                    color: tokens.textDim,
+                    fontSize: paper ? 11.5 : 12.5,
+                    color: paper ? const Color(0x9916324F) : tokens.textDim,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
-              if (sub) ...[const SizedBox(width: 10), const _MenuChevron()],
+              if (sub) ...[
+                const SizedBox(width: 10),
+                _MenuChevron(paper: paper),
+              ],
             ],
           ),
         ),
@@ -542,15 +641,18 @@ class MenuRow extends StatelessWidget {
 
 /// `.menu-row__chevron`：24 视口里的 `M9.5 5.5 L16 12 L9.5 18.5`，1.8 描边，画成 16px。
 class _MenuChevron extends StatelessWidget {
-  const _MenuChevron();
+  const _MenuChevron({this.paper = false});
+
+  final bool paper;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final color = paper ? const Color(0x7516324F) : tokens.textFaint;
     return SizedBox(
       width: 16,
       height: 16,
-      child: CustomPaint(painter: _ChevronPainter(tokens.textFaint)),
+      child: CustomPaint(painter: _ChevronPainter(color)),
     );
   }
 }
@@ -609,6 +711,7 @@ class MenuToggleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final paper = tokens.name == 'kids-light';
     return ValueListenableBuilder<bool>(
       valueListenable: value,
       builder: (context, on, _) => Semantics(
@@ -618,10 +721,15 @@ class MenuToggleRow extends StatelessWidget {
         onTap: onToggle,
         child: InkWell(
           onTap: onToggle,
-          overlayColor: WidgetStatePropertyAll<Color>(tokens.tint1),
+          overlayColor: WidgetStatePropertyAll<Color>(
+            paper ? const Color(0x61FFFFFF) : tokens.tint1,
+          ),
           child: Container(
             constraints: const BoxConstraints(minHeight: 58),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            padding: EdgeInsets.symmetric(
+              horizontal: paper ? 14 : 16,
+              vertical: 9,
+            ),
             child: Row(
               children: [
                 SizedBox(
@@ -639,22 +747,22 @@ class MenuToggleRow extends StatelessWidget {
                         ),
                   ),
                 ),
-                const SizedBox(width: 14),
+                SizedBox(width: paper ? 12 : 14),
                 Expanded(
                   child: Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: paper ? 14.5 : 15,
                       fontWeight: FontWeight.w500,
-                      letterSpacing: 0.15, // 0.01em × 15px
+                      letterSpacing: paper ? 0.145 : 0.15,
                       color: tokens.text,
                     ),
                   ),
                 ),
                 const SizedBox(width: 4),
-                _MiniSwitch(on: on),
+                _MiniSwitch(on: on, paper: paper),
               ],
             ),
           ),
@@ -669,24 +777,31 @@ class MenuToggleRow extends StatelessWidget {
 /// 逐项对译 Web `.menu-row__switch` / `.menu-row__knob`：描边占 1px，钮离外沿
 /// 3px —— 关在左（3..17），开在右（19..33），两端留白完全对称。
 class _MiniSwitch extends StatelessWidget {
-  const _MiniSwitch({required this.on});
+  const _MiniSwitch({required this.on, this.paper = false});
 
   final bool on;
+  final bool paper;
 
   static const Duration _slide = Duration(milliseconds: 180);
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final accent = paper ? const Color(0xFFEF5A7C) : tokens.accent;
+    final accentSoft = paper ? const Color(0x24EF5A7C) : tokens.accentSoft;
+    final accentLine = paper ? const Color(0x7AEF5A7C) : tokens.accentLine;
+    final border = paper ? const Color(0x1F16324F) : tokens.border;
     return AnimatedContainer(
       duration: _slide,
       curve: Curves.easeOut,
       width: 36,
       height: 20,
       decoration: BoxDecoration(
-        color: on ? tokens.accentSoft : tokens.tint1,
+        color: on
+            ? accentSoft
+            : (paper ? const Color(0x57FFFFFF) : tokens.tint1),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: on ? tokens.accentLine : tokens.border),
+        border: Border.all(color: on ? accentLine : border),
       ),
       child: AnimatedAlign(
         duration: _slide,
@@ -700,7 +815,9 @@ class _MiniSwitch extends StatelessWidget {
             width: 14,
             height: 14,
             decoration: BoxDecoration(
-              color: on ? tokens.accent : tokens.textFaint,
+              color: on
+                  ? accent
+                  : (paper ? const Color(0x6B16324F) : tokens.textFaint),
               shape: BoxShape.circle,
             ),
           ),
@@ -751,7 +868,9 @@ class AddMusicIcon extends StatelessWidget {
     return SizedBox(
       width: size,
       height: size,
-      child: CustomPaint(painter: _AddMusicPainter(color ?? context.tokens.text)),
+      child: CustomPaint(
+        painter: _AddMusicPainter(color ?? context.tokens.text),
+      ),
     );
   }
 }
@@ -775,7 +894,8 @@ class _AddMusicPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_AddMusicPainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(_AddMusicPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 /// React `TrashIcon` 的等价物：桶盖 + 提手 + 桶身三笔（`M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13`）。

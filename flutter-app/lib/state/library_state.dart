@@ -118,11 +118,16 @@ class LibraryState extends ChangeNotifier {
   int get totalSeconds =>
       playlist.totalDuration.isNaN ? 0 : playlist.totalDuration.floor();
 
-  /// 显示用的过滤结果：只匹配歌名（两个 tab 共用同一关键词，原版如此）。
+  /// 显示用的过滤结果：歌名 / 歌手 / 专辑都参与（与 React 3.1d 同口径）。
+  /// 两个 tab 共用同一关键词；最近 tab 只按标题过滤（RecentBody 自己处理）。
   List<Track> get filteredTracks {
     if (_effectiveKeyword.isEmpty) return playlist.tracks;
     return playlist.tracks
-        .where((t) => t.title.toLowerCase().contains(_effectiveKeyword))
+        .where(
+          (t) => '${t.title} ${t.artist} ${t.album}'.toLowerCase().contains(
+            _effectiveKeyword,
+          ),
+        )
         .toList();
   }
 

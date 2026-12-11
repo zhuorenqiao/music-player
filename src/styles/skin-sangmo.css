@@ -1,0 +1,2051 @@
+/* ==========================================================================
+   中国风 · sangmo skin（内部 id 仍为 sangmo，兼容已存设置）
+   --------------------------------------------------------------------------
+   只换皮，不动骨架：所有规则都以 data-skin="sangmo" 收口，布局尺寸、断点、
+   控件位置与功能元素全部沿用 app.css。日间 / 夜间仍由 data-mode 决定，
+   所以「中国风 + 系统」也能跟着系统深浅走。
+
+   色板来自预览稿：
+     日间 纸 #F5F2EC / 沉 #EDE8DF / 面 #FBF8F3 / 墨 #1C1A17 / 朱砂 #B0563A
+     夜间 纸 #141312 / 沉 #0F0E0D / 面 #1C1A18 / 墨 #F3EFE8 / 朱砂 #D07C58
+
+   组织顺序：令牌 → 纸面 → 容器 → 字 → 控件 → 歌词 → 唱片 → 遮罩与抽屉
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. 令牌 · 日间
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"] {
+  /* only light：皮肤层比 app.css 后加载、权重又相同，会把那儿写的 `only light` 覆盖成
+     普通的 `light`。少了 only 这个关键字，手机浏览器（Chrome 安卓的自动深色 / 各家
+     浏览器的夜间模式）就会把这张浅色宣纸当成「没有深色适配的页面」再压暗一遍，
+     纸变墨、中国风的浅色主题看上去还是深色。 */
+  color-scheme: only light;
+
+  --bg: #f5f2ec;
+  --glow-a: rgba(176, 86, 58, 0.06);
+  --glow-b: rgba(120, 110, 90, 0.05);
+
+  --surface: #fbf8f3;
+  --surface-2: #ffffff;
+  --surface-3: #fffdf8;
+
+  --border: rgba(28, 26, 23, 0.11);
+  --border-strong: rgba(28, 26, 23, 0.2);
+  /* 预览的两档描边：line = 纸条分隔线，line-soft = 更轻的一道（顶栏底边、列表行间）*/
+  --line: rgba(28, 26, 23, 0.11);
+  --line-soft: rgba(28, 26, 23, 0.06);
+
+  --text: #1c1a17;
+  --text-dim: #5b554c;
+  --text-faint: #726b60;
+  /* 预览里的 ink-4：比 faint 再退一档，只给删除叉、封面说明这类边角字 */
+  --text-mute: #a79f93;
+
+  --accent: #b0563a;
+  --accent-rgb: 176 86 58;
+  --accent-light: #a64f32;
+  /* 当前歌词行走墨色：朱砂留给进度、选中与印章。
+     中国风不跟 --accent-light（那边是朱砂），默认高亮色由皮肤自己定；
+     --lyric-hl 会从它继承（app.css 里 --lyric-hl: var(--lyric-hl-default)），
+     「T」色板第一颗也读这个值，色点与点选结果一致。 */
+  --lyric-hl-default: #1c1a17;
+  --accent-ink: #fff8f4;
+  --accent-soft: rgba(176, 86, 58, 0.09);
+  --accent-line: rgba(176, 86, 58, 0.32);
+
+  --tint-1: rgba(28, 26, 23, 0.035);
+  --tint-2: rgba(28, 26, 23, 0.06);
+  --tint-3: rgba(28, 26, 23, 0.09);
+  --line-strong: rgba(28, 26, 23, 0.18);
+  --scroll-thumb: rgba(28, 26, 23, 0.26);
+  --ring-soft: rgba(28, 26, 23, 0.4);
+  --ring-strong: rgba(28, 26, 23, 0.7);
+  --knob: #faf6ef;
+  --inset-hi: rgba(255, 255, 255, 0.6);
+  --swatch-ring: rgba(28, 26, 23, 0.6);
+
+  /* 桑墨的两层纸：主区用纸、侧栏用沉纸（预览稿里层级是反过来的）*/
+  --sangmo-paper: #f5f2ec;
+  --sangmo-sunk: #ede8df;
+  /* 「更多」抽屉与小屏播放列表卡的玻璃罩：宣纸本色，不借插画的冷白纸
+     （2026-12-10 用户要求每个皮肤用自己匹配的色调）。 */
+  --drawer-glass-tint-a: #fbf8f3;
+  --drawer-glass-tint-b: #ece5d8;
+  /* 整页的山水长卷：日间青绿、夜间月雾，同一构图同一机位 */
+  --sangmo-art: url('../assets/sangmo/mountain-day.jpg');
+  /* 整页背景铺的是「无树底图」：树被抠成独立图层（见第 20 节），原画留给抽屉底部那条 */
+  --sangmo-art-plate: url('../assets/sangmo/mountain-day-plate.jpg');
+  --sangmo-art-opacity: 0.94;
+  /* 雾与水：雾是一层淡墨 + 絮状纹理遮罩（见第 20.3 节），纹理再乘上这个浓度。
+     纹理 p50≈0.6，所以这一层平均只有一成八的墨 —— 看得见的是几团云气，
+     团与团之间是留白。
+
+     **是淡墨，不是白；但也不是墨污。** 这张画稿整体是浅青绿和纸白（山脊、天空、水面都在
+     200 以上），白雾压上去等于白压白，怎么调浓度都看不出来（2026-12-07 试过三版白雾）。
+     可一旦把浓度加到 0.5、颜色又偏青灰，它在浅纸上就成了「一块脏灰」——
+     用户圈出来的两处就是。0.3 档才是「薄薄一层水汽」：中心暗 20 级上下、最浓 35 级，
+     看得见形状在流，但不会读成一团污渍。
+
+     （上面这一整套只用在 2026-12-07 撤掉的「雾在飘」那一层；`--sangmo-mist-tone`
+     与 `--sangmo-glint*` 三个变量随之删除。留着这段话是因为以后若再想加水汽，
+     别再走「白雾压白纸」那条路。） */
+  --sangmo-veil: rgba(245, 242, 236, 0.95);
+  --sangmo-veil-90: rgba(245, 242, 236, 0.9);
+  --sangmo-veil-55: rgba(245, 242, 236, 0.55);
+  /* 整张画上压多少纸，跟着设置里的「透明度」滑杆走（--glass-level 1 = 默认这档） */
+  --sangmo-tint-pct: 30%;
+  /* 侧栏与主区之间那根墨线 */
+  --sangmo-rule: rgba(46, 56, 49, 0.34);
+  /* 弹层下缘那一笔淡墨晕，以及「纸的透明端」（渐隐用，必须跟纸同色） */
+  --sangmo-wash: rgba(96, 118, 104, 0.2);
+  --sangmo-paper-0: rgba(245, 242, 236, 0);
+
+  /* 纸本水墨唱片：从整页山水里裁下的一轮，单独一张纹理会跟着主题切换 */
+  --sangmo-vinyl: url('../assets/sangmo/vinyl-ring-day-1024.webp');
+  --sangmo-vinyl-rim: url('../assets/sangmo/vinyl-ink-border-thin-768.webp');
+  --sangmo-disc-edge: rgba(245, 242, 236, 0.5);
+  --sangmo-needle: #242b25;
+
+  --app-a: #f5f2ec;
+  --app-b: #efeae0;
+  --bg-grad-a: #f8f5ef;
+  --bg-grad-b: #ece6db;
+  --card-a: rgba(251, 248, 243, 0.97);
+  --card-b: rgba(247, 243, 236, 0.95);
+  --panel-a: #fbf8f3;
+  --panel-b: #f5f1e9;
+  --sheet-a: #fbf8f3;
+  --sheet-b: #f4f0e7;
+  --bar-a: rgba(250, 247, 241, 0.98);
+  --bar-b: rgba(246, 242, 235, 0.99);
+  --scrim: rgba(28, 26, 23, 0.34);
+  --scrim-strong: rgba(28, 26, 23, 0.44);
+
+  --shadow-1: 0 1px 2px rgba(28, 26, 23, 0.05);
+  --shadow-2: 0 18px 40px -26px rgba(28, 26, 23, 0.36);
+  --shadow-pop: 0 24px 52px -28px rgba(28, 26, 23, 0.45);
+  --shadow-sheet: 0 -24px 60px -34px rgba(28, 26, 23, 0.4);
+  --shadow-card: 0 20px 44px -34px rgba(28, 26, 23, 0.3);
+  --shadow-bar: 0 -14px 44px -30px rgba(28, 26, 23, 0.26);
+
+  /* 黑胶：暖黑，不是纯黑 */
+  --vinyl-hi: #2a2724;
+  --vinyl: #191712;
+  --vinyl-lo: #0d0c0a;
+  --vinyl-mid: rgba(255, 255, 255, 0.09);
+  --vinyl-line: rgba(255, 255, 255, 0.16);
+
+  /* 唱臂：墨色（金属渐变在桑墨里换成墨与漆） */
+  --tonearm-metal-1: #4a4237;
+  --tonearm-metal-2: #2c261f;
+  --tonearm-metal-3: #191510;
+  --tonearm-base-1: #2a241d;
+  --tonearm-base-2: #171310;
+  --tonearm-base-3: #0d0b09;
+  --tonearm-ring: rgba(243, 239, 232, 0.26);
+  --tonearm-shadow: rgba(0, 0, 0, 0.45);
+  --tonearm-body: #171310;
+  --tonearm-hi: rgba(243, 239, 232, 0.3);
+  --tonearm-head: #211c16;
+  --tonearm-head-ring: rgba(243, 239, 232, 0.2);
+
+  --danger: #b23a33;
+  --danger-ink: #8e2b25;
+  --danger-ink-strong: #7d241f;
+  --danger-badge-ink: #8e2b25;
+  --danger-soft: rgba(178, 58, 51, 0.08);
+  --danger-line: rgba(178, 58, 51, 0.3);
+  --danger-action-ink: #fff8f4;
+  --danger-action-bg: rgba(178, 58, 51, 0.16);
+  --danger-action-line: rgba(178, 58, 51, 0.4);
+  --danger-action-bg-hover: rgba(178, 58, 51, 0.26);
+  --danger-action-line-hover: rgba(178, 58, 51, 0.6);
+  /* 提示条：日间是压在宣纸上的一张纸片（原来给的是深色底，配上 --text 的墨色文字直接看不见） */
+  --toast-bg: rgba(251, 248, 243, 0.97);
+  --toast-error-bg: rgba(255, 242, 240, 0.97);
+
+  /* 桑墨的圆角比原版收一号：纸页的转角不必像玻璃那么圆 */
+  --radius-xl: 18px;
+  --radius-lg: 14px;
+  --radius-md: 10px;
+
+  --font: "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Source Han Serif SC Heavy", "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+
+  /* 纸面颗粒：一层极淡的噪点，深色底换成 screen */
+  --sangmo-grain: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='140'%20height='140'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='.9'%20numOctaves='3'%20stitchTiles='stitch'/%3E%3C/filter%3E%3Crect%20width='140'%20height='140'%20filter='url(%23n)'%20opacity='.5'/%3E%3C/svg%3E");
+  --sangmo-hills: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='420'%20height='260'%20viewBox='0%200%20420%20260'%20preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient%20id='m'%20x1='0%25'%20y1='0'%20x2='100%25'%20y2='0'%3E%3Cstop%20offset='0'%20stop-color='%23fff'%20stop-opacity='1'/%3E%3Cstop%20offset='.5'%20stop-color='%23fff'%20stop-opacity='1'/%3E%3Cstop%20offset='1'%20stop-color='%23fff'%20stop-opacity='0'/%3E%3C/linearGradient%3E%3Cmask%20id='k'%3E%3Crect%20width='420'%20height='260'%20fill='url(%23m)'/%3E%3C/mask%3E%3C/defs%3E%3Cg%20mask='url(%23k)'%3E%3Cpath%20d='M0,260%20L0,196%20C26,196%2036,152%2058,142%20C70,136%2078,148%2090,154%20C106,126%20122,88%20150,86%20C178,84%20192,126%20204,142%20C216,158%20228,166%20246,170%20C268,122%20290,76%20318,74%20C346,72%20358,118%20368,142%20C386,180%20404,198%20420,206%20L420,260%20Z'%20fill='%231C1A17'%20fill-opacity='.045'/%3E%3Cpath%20d='M0,260%20L0,214%20C34,214%2054,184%2092,182%20C130,180%20148,206%20186,212%20C224,218%20248,234%20280,242%20C312,250%20340,256%20360,260%20Z'%20fill='%231C1A17'%20fill-opacity='.075'/%3E%3Cpath%20d='M34,242%20H206'%20fill='none'%20stroke='%231C1A17'%20stroke-opacity='.22'%20stroke-width='1'/%3E%3Cpath%20d='M96,252%20H246'%20fill='none'%20stroke='%231C1A17'%20stroke-opacity='0.16'%20stroke-width='1'/%3E%3C/g%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='420'%20height='260'%20viewBox='0%200%20420%20260'%20preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient%20id='m'%20x1='100%25'%20y1='0'%20x2='0%25'%20y2='0'%3E%3Cstop%20offset='0'%20stop-color='%23fff'%20stop-opacity='1'/%3E%3Cstop%20offset='.5'%20stop-color='%23fff'%20stop-opacity='1'/%3E%3Cstop%20offset='1'%20stop-color='%23fff'%20stop-opacity='0'/%3E%3C/linearGradient%3E%3Cmask%20id='k'%3E%3Crect%20width='420'%20height='260'%20fill='url(%23m)'/%3E%3C/mask%3E%3C/defs%3E%3Cg%20mask='url(%23k)'%3E%3Cpath%20d='M0,260%20L0,214%20C34,214%2054,184%2092,182%20C130,180%20148,206%20186,212%20C224,218%20248,234%20280,242%20C312,250%20340,256%20360,260%20Z'%20fill='%231C1A17'%20fill-opacity='.045'/%3E%3Cpath%20d='M0,260%20L0,224%20C40,224%2062,206%20100,204%20C138,202%20158,222%20196,230%20C234,238%20262,248%20292,254%20C322,258%20344,259%20360,260%20Z'%20fill='%231C1A17'%20fill-opacity='.075'/%3E%3Cpath%20d='M34,242%20H190'%20fill='none'%20stroke='%231C1A17'%20stroke-opacity='.22'%20stroke-width='1'/%3E%3Cpath%20d='M80,252%20H236'%20fill='none'%20stroke='%231C1A17'%20stroke-opacity='0.16'%20stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
+
+}
+
+/* --------------------------------------------------------------------------
+   2. 令牌 · 夜间（同一套语义，换成墨底宣纸）
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"][data-mode="dark"] {
+  color-scheme: dark;
+  --sangmo-hills: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='420'%20height='260'%20viewBox='0%200%20420%20260'%20preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient%20id='m'%20x1='0%25'%20y1='0'%20x2='100%25'%20y2='0'%3E%3Cstop%20offset='0'%20stop-color='%23fff'%20stop-opacity='1'/%3E%3Cstop%20offset='.5'%20stop-color='%23fff'%20stop-opacity='1'/%3E%3Cstop%20offset='1'%20stop-color='%23fff'%20stop-opacity='0'/%3E%3C/linearGradient%3E%3Cmask%20id='k'%3E%3Crect%20width='420'%20height='260'%20fill='url(%23m)'/%3E%3C/mask%3E%3C/defs%3E%3Cg%20mask='url(%23k)'%3E%3Cpath%20d='M0,260%20L0,196%20C26,196%2036,152%2058,142%20C70,136%2078,148%2090,154%20C106,126%20122,88%20150,86%20C178,84%20192,126%20204,142%20C216,158%20228,166%20246,170%20C268,122%20290,76%20318,74%20C346,72%20358,118%20368,142%20C386,180%20404,198%20420,206%20L420,260%20Z'%20fill='%23F3EFE8'%20fill-opacity='.04'/%3E%3Cpath%20d='M0,260%20L0,214%20C34,214%2054,184%2092,182%20C130,180%20148,206%20186,212%20C224,218%20248,234%20280,242%20C312,250%20340,256%20360,260%20Z'%20fill='%23F3EFE8'%20fill-opacity='.065'/%3E%3Cpath%20d='M34,242%20H206'%20fill='none'%20stroke='%23F3EFE8'%20stroke-opacity='.16'%20stroke-width='1'/%3E%3Cpath%20d='M96,252%20H246'%20fill='none'%20stroke='%23F3EFE8'%20stroke-opacity='0.12'%20stroke-width='1'/%3E%3C/g%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='420'%20height='260'%20viewBox='0%200%20420%20260'%20preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient%20id='m'%20x1='100%25'%20y1='0'%20x2='0%25'%20y2='0'%3E%3Cstop%20offset='0'%20stop-color='%23fff'%20stop-opacity='1'/%3E%3Cstop%20offset='.5'%20stop-color='%23fff'%20stop-opacity='1'/%3E%3Cstop%20offset='1'%20stop-color='%23fff'%20stop-opacity='0'/%3E%3C/linearGradient%3E%3Cmask%20id='k'%3E%3Crect%20width='420'%20height='260'%20fill='url(%23m)'/%3E%3C/mask%3E%3C/defs%3E%3Cg%20mask='url(%23k)'%3E%3Cpath%20d='M0,260%20L0,214%20C34,214%2054,184%2092,182%20C130,180%20148,206%20186,212%20C224,218%20248,234%20280,242%20C312,250%20340,256%20360,260%20Z'%20fill='%23F3EFE8'%20fill-opacity='.04'/%3E%3Cpath%20d='M0,260%20L0,224%20C40,224%2062,206%20100,204%20C138,202%20158,222%20196,230%20C234,238%20262,248%20292,254%20C322,258%20344,259%20360,260%20Z'%20fill='%23F3EFE8'%20fill-opacity='.065'/%3E%3Cpath%20d='M34,242%20H190'%20fill='none'%20stroke='%23F3EFE8'%20stroke-opacity='.16'%20stroke-width='1'/%3E%3Cpath%20d='M80,252%20H236'%20fill='none'%20stroke='%23F3EFE8'%20stroke-opacity='0.12'%20stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
+
+  --bg: #141312;
+  --glow-a: rgba(208, 124, 88, 0.08);
+  --glow-b: rgba(120, 110, 90, 0.05);
+
+  --surface: #1c1a18;
+  --surface-2: #232120;
+  --surface-3: #2a2725;
+
+  --border: rgba(243, 239, 232, 0.11);
+  --border-strong: rgba(243, 239, 232, 0.2);
+  --line: rgba(243, 239, 232, 0.11);
+  --line-soft: rgba(243, 239, 232, 0.06);
+
+  --text: #f3efe8;
+  --text-dim: #b6aea3;
+  --text-faint: #8f8779;
+  --text-mute: #6a6358;
+
+  --accent: #d07c58;
+  --accent-rgb: 208 124 88;
+  --accent-light: #de9068;
+  /* 夜间当前行走纸白；同样只覆写 defaults，--lyric-hl 跟着继承 */
+  --lyric-hl-default: #f3efe8;
+  --accent-ink: #1a1412;
+  --accent-soft: rgba(208, 124, 88, 0.13);
+  --accent-line: rgba(208, 124, 88, 0.32);
+
+  --tint-1: rgba(243, 239, 232, 0.04);
+  --tint-2: rgba(243, 239, 232, 0.065);
+  --tint-3: rgba(243, 239, 232, 0.1);
+  --line-strong: rgba(243, 239, 232, 0.2);
+  --scroll-thumb: rgba(243, 239, 232, 0.28);
+  --ring-soft: rgba(243, 239, 232, 0.4);
+  --ring-strong: rgba(243, 239, 232, 0.7);
+  --knob: rgba(243, 239, 232, 0.72);
+  --inset-hi: rgba(255, 255, 255, 0.4);
+  --swatch-ring: rgba(10, 9, 8, 0.9);
+  --sangmo-paper: #141312;
+  --sangmo-sunk: #0f0e0d;
+  /* 夜间玻璃罩：暖墨 + 一点旧纸棕，和夜山宣纸同一族，不再用夜空蓝 */
+  --drawer-glass-tint-a: #3a3124;
+  --drawer-glass-tint-b: #1d1812;
+  --sangmo-art: url('../assets/sangmo/mountain-night.jpg');
+  /* 夜间是另一幅构图：没有湖，树也不在同一个位置，所以不做图层拆分，底图就是原画 */
+  --sangmo-art-plate: url('../assets/sangmo/mountain-night.jpg');
+  --sangmo-art-opacity: 0.42;
+  /* 夜里的底色是墨：那层飘动的雾已撤掉（2026-12-07），夜里只剩画与纸雾 */
+  --sangmo-veil: rgba(20, 18, 17, 0.96);
+  --sangmo-veil-90: rgba(20, 18, 17, 0.9);
+  --sangmo-veil-55: rgba(20, 18, 17, 0.5);
+  --sangmo-tint-pct: 47%;
+  --sangmo-rule: rgba(226, 216, 200, 0.22);
+  --sangmo-wash: rgba(126, 146, 132, 0.16);
+  --sangmo-paper-0: rgba(20, 18, 17, 0);
+
+  /* 夜里的唱片：同一轮月，纸色翻成深墨，盘沿与沟槽换成极淡的米白 */
+  --sangmo-vinyl: url('../assets/sangmo/vinyl-ring-night-1024.webp');
+  --sangmo-disc-edge: rgba(230, 222, 208, 0.16);
+  --sangmo-needle: #c9c1b1;
+
+  --app-a: #1a1817;
+  --app-b: #121110;
+  --bg-grad-a: #1a1817;
+  --bg-grad-b: #0f0e0d;
+  --card-a: rgba(28, 26, 24, 0.94);
+  --card-b: rgba(20, 18, 17, 0.94);
+  --panel-a: #1c1a18;
+  --panel-b: #151312;
+  --sheet-a: #1c1a18;
+  --sheet-b: #141211;
+  --bar-a: rgba(24, 22, 20, 0.94);
+  --bar-b: rgba(18, 16, 15, 0.97);
+  --scrim: rgba(8, 7, 6, 0.62);
+  --scrim-strong: rgba(8, 7, 6, 0.72);
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+  --shadow-pop: 0 24px 52px -24px rgba(0, 0, 0, 0.9);
+  --shadow-sheet: 0 -24px 60px -30px rgba(0, 0, 0, 0.9);
+  --shadow-card: 0 20px 44px -30px rgba(0, 0, 0, 0.75);
+  --shadow-bar: 0 -14px 44px -26px rgba(0, 0, 0, 0.75);
+
+  --vinyl-hi: #3c362d;
+  --vinyl: #221e19;
+  --vinyl-lo: #100e0b;
+  --vinyl-mid: rgba(255, 255, 255, 0.1);
+  --vinyl-line: rgba(255, 255, 255, 0.18);
+
+  /* 夜里的唱臂翻成米白（墨在夜里就是浅的），盘面仍是暖黑 */
+  --tonearm-metal-1: #f5ecdc;
+  --tonearm-metal-2: #cfc2ac;
+  --tonearm-metal-3: #a3957f;
+  --tonearm-base-1: #3c362d;
+  --tonearm-base-2: #221e19;
+  --tonearm-base-3: #100e0b;
+  --tonearm-ring: rgba(243, 239, 232, 0.3);
+  --tonearm-shadow: rgba(0, 0, 0, 0.55);
+  --tonearm-body: #0b0a08;
+  --tonearm-hi: rgba(255, 255, 255, 0.55);
+  --tonearm-head: #171310;
+  --tonearm-head-ring: rgba(243, 239, 232, 0.3);
+
+  --danger: #d9635a;
+  --danger-ink: #f0c2bd;
+  --danger-ink-strong: #f6d4d0;
+  --danger-badge-ink: #f0bdb7;
+  --danger-soft: rgba(217, 99, 90, 0.12);
+  --danger-line: rgba(217, 99, 90, 0.36);
+  --danger-action-ink: #fff5f3;
+  --danger-action-bg: rgba(217, 99, 90, 0.22);
+  --danger-action-line: rgba(217, 99, 90, 0.48);
+  --danger-action-bg-hover: rgba(217, 99, 90, 0.34);
+  --danger-action-line-hover: rgba(217, 99, 90, 0.66);
+  --toast-bg: rgba(30, 28, 26, 0.95);
+  --toast-error-bg: rgba(58, 22, 19, 0.96);
+}
+
+/* --------------------------------------------------------------------------
+   3. 纸面：底色、颗粒、山影
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"] body {
+  background-color: var(--bg);
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+:root[data-skin="sangmo"] body::before {
+  background-image:
+    radial-gradient(120% 70% at 50% -14%, var(--glow-a), transparent 62%),
+    linear-gradient(135deg, var(--bg-grad-a) 0%, var(--bg-grad-b) 100%);
+}
+
+/* 纸的颗粒：极淡，只在底色上看得见，不压文字 */
+:root[data-skin="sangmo"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: var(--sangmo-grain);
+  opacity: 0.05;
+  mix-blend-mode: multiply;
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] body::after {
+  opacity: 0.035;
+  mix-blend-mode: screen;
+}
+
+/* 山影铺在整张播放卡上（含控制条底下的那段），曲目区自己不再单独铺一层 ——
+   只铺 stage 会在控制条上缘断出一条硬边。 */
+
+/* --------------------------------------------------------------------------
+   4. 容器：纸卡、发丝线、柔和阴影（把毛玻璃与霓虹光全关掉）
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"] .player,
+:root[data-skin="sangmo"] .panel {
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-skin="sangmo"] .player {
+  /* 一张纸：一层从左上透下来的朱砂光，远山由 .scene 两个 SVG 画在卡片底部 */
+  background:
+    radial-gradient(120% 80% at 62% 10%, var(--accent-soft), transparent 62%),
+    var(--sangmo-paper);
+}
+
+:root[data-skin="sangmo"] .panel {
+  /* 侧栏是沉纸：比主区低一档，层级关系与预览稿一致 */
+  background: var(--sangmo-sunk);
+}
+
+/* 玻璃膜与封面糊图：桑墨不要这两层 */
+:root[data-skin="sangmo"] .player::before,
+:root[data-skin="sangmo"] .panel::before {
+  opacity: 0;
+}
+
+:root[data-skin="sangmo"] .player > .glass-frost {
+  display: none;
+}
+
+/* 手动调高的透明度 / 磨砂：桑墨仍是纸，不跟着变玻璃 */
+:root[data-skin="sangmo"] .player,
+:root[data-skin="sangmo"] .panel {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 侧栏与主区只留一根发丝线：经典皮肤在侧栏里已经有一道 .panel::after 竖线，
+   这里把侧栏的右边框和主区的左边框都收掉，避免三线叠在一起 */
+:root[data-skin="sangmo"] .panel {
+  border-right: 0;
+}
+
+:root[data-skin="sangmo"] .player {
+  border-left: 0;
+}
+
+/* 控制条与曲目区之间不再画线（经典皮肤本来就是素面过渡） */
+:root[data-skin="sangmo"] .player > .transport {
+  border-top: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 抽屉 / 弹层的面：手机上的播放列表弹层也要是「一张纸」，
+   不能是一块跟山水无关的平板。上半截实纸保证列表可读，
+   下缘透出一点山水 + 一笔淡墨晕，收口处用墨线代替边框 */
+:root[data-skin="sangmo"] .sheet__card {
+  /* 2026-12-10 反馈：贴底抽屉只磨圆上两角，纸面保留，撤掉上缘墨线 */
+  border: 0;
+  border-radius: 28px 28px 0 0;
+  background-color: var(--sangmo-paper);
+  background-image:
+    radial-gradient(120% 64% at 50% 114%, var(--sangmo-wash) 0%, rgba(0, 0, 0, 0) 70%),
+    linear-gradient(
+      180deg,
+      var(--sangmo-paper) 0%,
+      var(--sangmo-paper) 78%,
+      var(--sangmo-veil-55) 100%
+    ),
+    var(--sangmo-art);
+  background-size: 100% 100%, 100% 100%, 100% auto;
+  background-position: 0 0, 0 0, 50% 100%;
+  background-repeat: no-repeat;
+  box-shadow: 0 26px 72px -34px rgba(28, 26, 23, 0.5);
+}
+
+/* 遮罩别再糊成灰雾：压一层暖墨、只留 2px 的柔化，山水还看得出是山水 */
+:root[data-skin="sangmo"] .sheet__scrim {
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+/* 夜间那一版要能一眼看出换了：纸比页面底色亮半档、左上补一团月晕、
+   下缘的月雾山水只压 34% —— 夜间如果也按日间的雾量压，山就彻底看不见了 */
+:root[data-skin="sangmo"][data-mode="dark"] .sheet__card {
+  background-color: #1b1917;
+  background-image:
+    radial-gradient(96% 54% at 84% -8%, rgba(228, 216, 192, 0.14) 0%, rgba(0, 0, 0, 0) 62%),
+    radial-gradient(120% 64% at 50% 114%, rgba(150, 168, 152, 0.16) 0%, rgba(0, 0, 0, 0) 70%),
+    linear-gradient(
+      180deg,
+      #1b1917 0%,
+      #1b1917 70%,
+      rgba(20, 18, 17, 0.22) 100%
+    ),
+    var(--sangmo-art);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% auto;
+  background-position: 0 0, 0 0, 0 0, 50% 100%;
+  background-repeat: no-repeat;
+  box-shadow: 0 26px 78px -32px rgba(0, 0, 0, 0.86);
+}
+
+/* --------------------------------------------------------------------------
+   5. 字：题名用宋，正文仍是无衬线
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"] .stage__title,
+:root[data-skin="sangmo"] .brand__title {
+  font-family: var(--font-serif);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+/* 简约页题名：预览 .song__title 的 26px / 1.3 */
+:root[data-skin="sangmo"] .stage__title {
+  font-size: 26px;
+  line-height: 1.3;
+}
+
+:root[data-skin="sangmo"] .stage__artist,
+:root[data-skin="sangmo"] .lyrics-page__artist {
+  color: var(--text-dim);
+  letter-spacing: 0.01em;
+}
+
+:root[data-skin="sangmo"] .stage__album {
+  color: var(--text-faint);
+  letter-spacing: 0.03em;
+}
+
+/* 夜间：把 app.css 里那组「一律纯白」的选择器收回墨色层级 */
+:root[data-skin="sangmo"][data-mode="dark"] .stage__title,
+:root[data-skin="sangmo"][data-mode="dark"] .lyrics-page__title {
+  color: var(--text);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .stage__artist,
+:root[data-skin="sangmo"][data-mode="dark"] .lyrics-page__artist {
+  color: var(--text-dim);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .stage__album {
+  color: var(--text-faint);
+}
+
+/* --------------------------------------------------------------------------
+   6. 顶栏：朱砂印章 + 素壳胶囊
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"] .brand__logo {
+  color: var(--accent-ink);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--accent);
+  /* 印面里再压一圈细白线，像朱文印的边栏；不用任何外发光 */
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 248, 244, 0.55),
+    var(--shadow-1);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .brand__logo {
+  box-shadow:
+    inset 0 0 0 2px rgba(26, 20, 18, 0.55),
+    var(--shadow-1);
+}
+
+:root[data-skin="sangmo"] .brand__sub {
+  letter-spacing: 0.28em;
+  color: var(--text-faint);
+}
+
+/* 顶栏胶囊只换肤色，高度/内边距/字号沿用经典皮肤（36 高 · 12.5 字号） */
+:root[data-skin="sangmo"] .app__actions .btn {
+  color: var(--text-dim);
+  /* 预览的胶囊是透明的，只留一根发丝边；悬停才浮出面 */
+  border-color: var(--border);
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-skin="sangmo"] .app__actions .btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .app__actions .btn,
+:root[data-skin="sangmo"][data-mode="dark"] .app__actions .btn:hover {
+  color: var(--text);
+}
+
+/* --------------------------------------------------------------------------
+   7. 按钮与控件
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"] .btn {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: none;
+}
+
+:root[data-skin="sangmo"] .btn:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+:root[data-skin="sangmo"] .btn--soft {
+  color: var(--accent-light);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+:root[data-skin="sangmo"] .btn--ghost {
+  background: transparent;
+}
+
+:root[data-skin="sangmo"] .btn--ghost:hover {
+  background: var(--tint-1);
+}
+
+/* 控制行：普通键透明底、墨色图形；播放键是一枚墨圆 */
+:root[data-skin="sangmo"] .controls > .btn,
+:root[data-skin="sangmo"] .volume > .btn {
+  color: var(--text-dim);
+  border-color: transparent;
+  background: transparent;
+}
+
+:root[data-skin="sangmo"] .controls > .btn:hover,
+:root[data-skin="sangmo"] .volume > .btn:hover {
+  color: var(--text);
+  background: var(--tint-1);
+}
+
+/* 播放键不再做墨圆实心：与同排键同为「透明底 + 墨线图形」，
+   颜色也和左右键统一到 --text-dim，只有一圈细描边保留一点主次差 */
+:root[data-skin="sangmo"] .controls > .btn--play {
+  width: 44px;
+  height: 44px;
+  color: var(--text-dim);
+  border-color: var(--border);
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-skin="sangmo"] .controls > .btn--play:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--tint-1);
+  opacity: 1;
+}
+
+:root[data-skin="sangmo"] .controls > .btn--play .btn__spinner {
+  border-color: rgb(var(--accent-rgb) / 0.3);
+  border-top-color: var(--accent);
+}
+
+/* 工具行里的 T / 水滴 / 波形下拉：白纸小钮 */
+:root[data-skin="sangmo"] .lyric-tools .btn,
+:root[data-skin="sangmo"] .wave-style__trigger {
+  color: var(--text-dim);
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+:root[data-skin="sangmo"] .lyric-tools .btn:hover,
+:root[data-skin="sangmo"] .wave-style__trigger:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .wave-style__trigger,
+:root[data-skin="sangmo"][data-mode="dark"] .wave-style__trigger:hover {
+  color: var(--text-dim);
+}
+
+/* 工具行的水滴（磨砂 / 透明度）按钮：与顶栏右上角那三颗图标同口径 ——
+   日间 `--text-dim`、夜间 `--text`（和 `.app__actions .btn` 逐档一致），
+   这里只额外换焦点圈。 */
+:root[data-skin="sangmo"] .glass-control__trigger {
+  color: var(--text-dim);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .glass-control__trigger {
+  color: var(--text);
+}
+
+:root[data-skin="sangmo"] .glass-control__trigger:focus-visible {
+  outline-color: var(--sangmo-rule);
+}
+
+/* 波形下拉面板与开关 */
+:root[data-skin="sangmo"] .wave-style__panel {
+  border-color: var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+:root[data-skin="sangmo"] .wave-style__head {
+  border-bottom-color: var(--border);
+}
+
+:root[data-skin="sangmo"] .wave-style__option[aria-selected="true"] {
+  color: var(--accent-light);
+  background: var(--accent-soft);
+}
+
+/* --------------------------------------------------------------------------
+   8. 播放列表：标签、搜索、行
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"] .panel__tabs {
+  border-color: var(--border);
+  background: var(--tint-1);
+}
+
+:root[data-skin="sangmo"] .panel__tab[aria-selected="true"] {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    var(--shadow-1);
+}
+
+:root[data-skin="sangmo"] .panel__tab {
+  font-size: 13.5px;
+}
+
+/* 计数就是标签里的普通数字，不带任何「小按钮」外壳（2026-12-03：用户指出
+   选中项那个 accent-soft 底色方块多余）。对齐 Flutter 端 `panel.dart` 的
+   `_TabButton`：10.5px、等宽数字、字色跟标签本体的 ink（选中走强调色 ink、
+   未选中走次要色）再压 0.72 透明度，没有 padding / 圆角 / 底色。
+   基线规则在 app.css 的 `.panel__tab-count`，皮肤层不要再盖颜色。 */
+
+:root[data-skin="sangmo"] .panel__search {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+:root[data-skin="sangmo"] .panel__search:focus-within {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+:root[data-skin="sangmo"] .track {
+  border-color: transparent;
+}
+
+:root[data-skin="sangmo"] .track:hover {
+  background: var(--tint-1);
+}
+
+/* 当前曲目：淡朱砂底 + 左侧一道 2px 朱砂，替掉原来的整行渐变与描边 */
+:root[data-skin="sangmo"] .track.is-active {
+  position: relative;
+  border-color: transparent;
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+:root[data-skin="sangmo"] .track.is-active::before {
+  content: "";
+  position: absolute;
+  top: 11px;
+  bottom: 11px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+:root[data-skin="sangmo"] .track.is-active .track__title {
+  color: var(--text);
+  font-weight: 500;
+}
+
+:root[data-skin="sangmo"] .track.is-active .track__duration {
+  color: var(--accent-light);
+}
+
+:root[data-skin="sangmo"] .track__cover {
+  border-color: var(--border);
+  border-radius: 8px;
+}
+
+:root[data-skin="sangmo"] .track__sub,
+:root[data-skin="sangmo"] .track__duration {
+  color: var(--text-faint);
+}
+
+:root[data-skin="sangmo"] .track__remove {
+  color: var(--text-faint);
+}
+
+/* 最近播放 / 面板空态里的次要文字 */
+:root[data-skin="sangmo"] .panel__count,
+:root[data-skin="sangmo"] .panel__empty-text {
+  color: var(--text-faint);
+}
+
+/* --------------------------------------------------------------------------
+   9. 进度与音量：细线 + 一叶乌篷舟
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"] .progress__time {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+:root[data-skin="sangmo"] .progress__rail,
+:root[data-skin="sangmo"] .progress__buffer,
+:root[data-skin="sangmo"] .progress__fill {
+  height: 2px;
+  border-radius: 2px;
+}
+
+:root[data-skin="sangmo"] .progress__rail {
+  /* 预览值：rgba(28,26,23,.11)；不跟着 --border 走，避免被别的层级带深 */
+  background: rgba(28, 26, 23, 0.11);
+}
+
+:root[data-skin="sangmo"] .progress__buffer {
+  background: rgba(28, 26, 23, 0.06);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .progress__rail {
+  background: rgba(243, 239, 232, 0.11);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .progress__buffer {
+  background: rgba(243, 239, 232, 0.07);
+}
+
+:root[data-skin="sangmo"] .progress__fill {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+/* 船：滑块做成一条乌篷舟 —— 船底正好压在进度线上沿，随光标在线上滑行。
+   船色与进度条填充同为 --accent（浅色 #b0563a / 深色 #d07c58）；
+   SVG data URI 里用不了 var()，改主题色时这四段 URL 要一起改。 */
+:root[data-skin="sangmo"] .progress__input::-webkit-slider-thumb {
+  width: 32px;
+  height: 20px;
+  /* 让 viewBox 里船底(bottom 17.9/22)落在进度线上沿：thumb 顶 = 轨道顶 −14.6 */
+  margin-top: -14.6px;
+  border: 0;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2036%2022'%3E%3Cpath%20d%3D'M2.4%2013C6.8%2016.7%2011.8%2017.9%2018%2017.9s11.2-1.2%2015.6-4.9c-3.9%201.5-9.2%202.2-15.6%202.2S6.3%2014.5%202.4%2013Z'%20fill%3D'%23B0563A'%2F%3E%3Cpath%20d%3D'M18.7%2010.7q3.1-1.2%206.2%200-1.5-2.7-3.1-2.7t-3.1%202.7Z'%20fill%3D'%23B0563A'%2F%3E%3Crect%20x%3D'18.2'%20y%3D'10.6'%20width%3D'7.2'%20height%3D'0.8'%20rx%3D'0.4'%20fill%3D'%23B0563A'%2F%3E%3Cpath%20d%3D'M20.6%2010.8h2.4l.6%204.8h-3.5Z'%20fill%3D'%23B0563A'%2F%3E%3Cpath%20d%3D'M23.6%2012.6%2027.4%2016.4'%20fill%3D'none'%20stroke%3D'%23B0563A'%20stroke-width%3D'1.1'%20stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E") center bottom / contain no-repeat;
+  box-shadow: none;
+  transform-origin: center bottom;
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .progress__input::-webkit-slider-thumb {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2036%2022'%3E%3Cpath%20d%3D'M2.4%2013C6.8%2016.7%2011.8%2017.9%2018%2017.9s11.2-1.2%2015.6-4.9c-3.9%201.5-9.2%202.2-15.6%202.2S6.3%2014.5%202.4%2013Z'%20fill%3D'%23D07C58'%2F%3E%3Cpath%20d%3D'M18.7%2010.7q3.1-1.2%206.2%200-1.5-2.7-3.1-2.7t-3.1%202.7Z'%20fill%3D'%23D07C58'%2F%3E%3Crect%20x%3D'18.2'%20y%3D'10.6'%20width%3D'7.2'%20height%3D'0.8'%20rx%3D'0.4'%20fill%3D'%23D07C58'%2F%3E%3Cpath%20d%3D'M20.6%2010.8h2.4l.6%204.8h-3.5Z'%20fill%3D'%23D07C58'%2F%3E%3Cpath%20d%3D'M23.6%2012.6%2027.4%2016.4'%20fill%3D'none'%20stroke%3D'%23D07C58'%20stroke-width%3D'1.1'%20stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E");
+}
+
+:root[data-skin="sangmo"] .progress__input:active::-webkit-slider-thumb {
+  transform: scale(1.1);
+}
+
+:root[data-skin="sangmo"] .progress__input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+:root[data-skin="sangmo"] .progress__input::-moz-range-thumb {
+  width: 32px;
+  height: 20px;
+  border: 0;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2036%2022'%3E%3Cpath%20d%3D'M2.4%2013C6.8%2016.7%2011.8%2017.9%2018%2017.9s11.2-1.2%2015.6-4.9c-3.9%201.5-9.2%202.2-15.6%202.2S6.3%2014.5%202.4%2013Z'%20fill%3D'%23B0563A'%2F%3E%3Cpath%20d%3D'M18.7%2010.7q3.1-1.2%206.2%200-1.5-2.7-3.1-2.7t-3.1%202.7Z'%20fill%3D'%23B0563A'%2F%3E%3Crect%20x%3D'18.2'%20y%3D'10.6'%20width%3D'7.2'%20height%3D'0.8'%20rx%3D'0.4'%20fill%3D'%23B0563A'%2F%3E%3Cpath%20d%3D'M20.6%2010.8h2.4l.6%204.8h-3.5Z'%20fill%3D'%23B0563A'%2F%3E%3Cpath%20d%3D'M23.6%2012.6%2027.4%2016.4'%20fill%3D'none'%20stroke%3D'%23B0563A'%20stroke-width%3D'1.1'%20stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E") center bottom / contain no-repeat;
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .progress__input::-moz-range-thumb {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2036%2022'%3E%3Cpath%20d%3D'M2.4%2013C6.8%2016.7%2011.8%2017.9%2018%2017.9s11.2-1.2%2015.6-4.9c-3.9%201.5-9.2%202.2-15.6%202.2S6.3%2014.5%202.4%2013Z'%20fill%3D'%23D07C58'%2F%3E%3Cpath%20d%3D'M18.7%2010.7q3.1-1.2%206.2%200-1.5-2.7-3.1-2.7t-3.1%202.7Z'%20fill%3D'%23D07C58'%2F%3E%3Crect%20x%3D'18.2'%20y%3D'10.6'%20width%3D'7.2'%20height%3D'0.8'%20rx%3D'0.4'%20fill%3D'%23D07C58'%2F%3E%3Cpath%20d%3D'M20.6%2010.8h2.4l.6%204.8h-3.5Z'%20fill%3D'%23D07C58'%2F%3E%3Cpath%20d%3D'M23.6%2012.6%2027.4%2016.4'%20fill%3D'none'%20stroke%3D'%23D07C58'%20stroke-width%3D'1.1'%20stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E");
+}
+
+:root[data-skin="sangmo"] .volume__input::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background-image: linear-gradient(
+    90deg,
+    var(--accent) 0 var(--volume-percent),
+    var(--border) var(--volume-percent) 100%
+  );
+}
+
+:root[data-skin="sangmo"] .volume__input::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+:root[data-skin="sangmo"] .volume__input::-moz-range-track {
+  height: 3px;
+  background: var(--border);
+}
+
+:root[data-skin="sangmo"] .volume__input::-moz-range-progress {
+  height: 3px;
+  background: var(--accent);
+}
+
+:root[data-skin="sangmo"] .volume__input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+}
+
+/* --------------------------------------------------------------------------
+   10. 歌词：墨色当前行，其余退到纸灰
+   -------------------------------------------------------------------------- */
+/* 首页三行紧凑预览：字号 / 行高 / 内边距全部沿用经典皮肤，桑墨只换墨色 */
+:root[data-skin="sangmo"] .stage__lyrics .lyrics__line {
+  color: #8e877c;
+}
+
+:root[data-skin="sangmo"] .lyrics__line.is-past {
+  color: var(--text-dim);
+  opacity: 0.55;
+}
+
+:root[data-skin="sangmo"] .lyrics__line.is-active {
+  color: var(--lyric-hl);
+  opacity: 1;
+}
+
+:root[data-skin="sangmo"] .lyrics__line.is-active .lyrics__text {
+  font-weight: 500;
+}
+
+/* 当前行的字号放大跟随经典皮肤（同一句在简约 ⇄ 详情里大小一致） */
+
+:root[data-skin="sangmo"] .lyrics__line:not(.is-active) .lyrics__text:hover {
+  color: var(--text-dim);
+}
+
+:root[data-skin="sangmo"] .lyrics__trans {
+  opacity: 0.78;
+}
+
+:root[data-skin="sangmo"] .stage__lyrics-status,
+:root[data-skin="sangmo"] .lyrics-page__status {
+  color: var(--text-faint);
+}
+
+/* 夜间：覆盖 app.css 的柔白歌词（那边把未高亮行统一成了 #d6e0e9） */
+:root[data-skin="sangmo"][data-mode="dark"] .lyrics__line:not(.is-active) {
+  color: #8a8275;
+  opacity: 1;
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .lyrics__line.is-past:not(.is-active) {
+  color: var(--text-dim);
+  opacity: 0.5;
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .lyrics__line:not(.is-active) .lyrics__text:hover {
+  color: var(--text-dim);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .stage__lyrics-status,
+:root[data-skin="sangmo"][data-mode="dark"] .lyrics-page__status {
+  color: var(--text-faint);
+}
+
+/* 完整歌词页里的当前行：左侧一道短朱砂，与列表当前项同一语汇 */
+:root[data-skin="sangmo"] .lyrics-page .lyrics--full .lyrics__line.is-active {
+  background: transparent;
+}
+
+/* --------------------------------------------------------------------------
+   11. 唱片：纸本水墨里的一轮淡岚
+   --------------------------------------------------------------------------
+   不是贴上去的黑胶，而是一张专门的盘面纹理：与整页同一套纸墨，
+   盘沿是干笔扫出的断续墨边，盘面叠着极淡的远山与雾、几道浅沟槽。
+   纹理本身带 alpha，方画布外面是透明的；日间 multiply 让纸色化进背景，
+   夜间 screen 让淡墨浮起来。没有厚度、投影、瓷釉高光。 */
+:root[data-skin="sangmo"] .stage__vinyl {
+  box-shadow: none;
+}
+
+:root[data-skin="sangmo"] .stage__vinyl-disc {
+  background-image: var(--sangmo-vinyl);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  box-shadow: none;
+  filter: none;
+  /* 日间让纸色直接化进背景：亮处透出后面的山，只留下墨 */
+  mix-blend-mode: multiply;
+  opacity: 0.96;
+}
+
+:root[data-skin="sangmo"] .stage__vinyl::after {
+  /* 黑胶那两道斜向反光在纸上没有意义，收干净 */
+  opacity: 0;
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .stage__vinyl-disc {
+  /* 夜里的底是暗的，multiply 会把整张盘吃掉；screen 只留一层很淡的月色 */
+  mix-blend-mode: screen;
+  opacity: 0.34;
+  filter: brightness(0.78) saturate(0.85);
+}
+
+/* 盘沿的墨色边框：单独一层干笔圆环，把盘面从背景里圈出来 */
+:root[data-skin="sangmo"] .stage__vinyl-disc::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--sangmo-vinyl-rim) center / 100% 100% no-repeat;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .stage__vinyl-disc::after {
+  /* 夜里把墨环翻成极淡的月白，跟着 screen 一起浮出来 */
+  filter: invert(1) brightness(0.82) sepia(0.12);
+  opacity: 0.38;
+}
+
+/* 手机档的盘面 176–212（--disc-size），细墨边要稍微提亮才看得见 */
+@media (max-width: 899px) {
+  :root[data-skin="sangmo"] .stage__vinyl-disc::after {
+    opacity: 0.55;
+  }
+}
+
+:root[data-skin="sangmo"] .stage__cover-wrap {
+  /* 方案 A 的纸色画心比真实封面标签小一圈，外圈留足墨色 */
+  --vinyl-label: 48%;
+}
+
+/* 标签位：桑墨仍显示真实封面，缩到 48%，外面换成纸色细环 */
+:root[data-skin="sangmo"] .stage__cover {
+  opacity: 1;
+  pointer-events: none;
+  border-color: rgba(46, 56, 49, 0.24);
+  box-shadow:
+    0 0 0 3px var(--sangmo-disc-edge),
+    0 0 0 4px rgba(46, 56, 49, 0.18),
+    0 0 18px rgba(46, 56, 49, 0.06);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .stage__cover {
+  border-color: rgba(230, 222, 208, 0.24);
+  box-shadow:
+    0 0 0 3px rgba(230, 222, 208, 0.14),
+    0 0 0 4px rgba(230, 222, 208, 0.2),
+    0 0 18px rgba(0, 0, 0, 0.35);
+}
+
+/* 唱臂：桑墨里换成一条细墨线，飞白收笔；金属臂只在经典皮肤出现 */
+:root[data-skin="sangmo"] .stage__cover-wrap:not(.is-playing) .stage__tonearm {
+  /* 暂停：笔帽保持原位，唱臂抬到 -35°，臂头停在盘沿外侧；
+     摆动幅度向经典皮肤的暂停位看齐，不再甩到盘外 */
+  transform: translate(-2.3%, 0) rotate(-35deg) scale(0.70);
+}
+
+:root[data-skin="sangmo"] .stage__tonearm {
+  filter: none;
+  transform-origin: 99.3% 17%;
+}
+
+:root[data-skin="sangmo"] .stage__tonearm-metal {
+  display: none;
+}
+
+:root[data-skin="sangmo"] .stage__tonearm-ink {
+  display: block;
+  background-image: url('../assets/sangmo/tonearm-ink-day.png');
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .stage__tonearm-ink {
+  /* 夜间唱臂是月白墨：同一张 alpha 贴片换成浅色墨，位置与白天完全一致 */
+  background-image: url('../assets/sangmo/tonearm-ink-night.png');
+}
+
+:root[data-skin="sangmo"] .stage__cover-wrap.is-playing .stage__tonearm {
+  filter: none;
+  /* 播放：笔帽固定在原位，只摆臂；-12.5° 保持臂身指向外圈纹路带，
+     再缩到 0.70，唱臂继续变短但落针方向不变 */
+  transform: translate(-2.3%, 0) rotate(-12.5deg) scale(0.70);
+}
+
+:root[data-skin="sangmo"] .lyrics-page__cover {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-2);
+}
+
+/* 播放光晕：收成一圈极淡的暖墨，不做霓虹呼吸 */
+:root[data-skin="sangmo"] .stage__cover-wrap::before {
+  background: radial-gradient(circle at 50% 52%, rgba(96, 74, 52, 0.16), transparent 68%);
+  filter: blur(18px);
+}
+
+:root[data-skin="sangmo"] .stage__cover-wrap.is-playing::before {
+  opacity: 0.55;
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .stage__cover-wrap::before {
+  background: radial-gradient(circle at 50% 52%, rgba(208, 124, 88, 0.14), transparent 68%);
+}
+
+/* --------------------------------------------------------------------------
+   12. 抽屉、弹层、轻提示
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"] .theme-seg {
+  border-color: var(--border);
+  background: var(--tint-1);
+}
+
+:root[data-skin="sangmo"] .theme-seg__item[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--text);
+  box-shadow: none;
+}
+
+:root[data-skin="sangmo"] .theme-swatch {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+:root[data-skin="sangmo"] .theme-swatch[aria-pressed="true"] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+:root[data-skin="sangmo"] .skin-option {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+:root[data-skin="sangmo"] .skin-option[aria-pressed="true"] {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+:root[data-skin="sangmo"] .toast {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-pop);
+}
+
+/* --------------------------------------------------------------------------
+   13. 小屏：山影收窄，避免压住歌词
+   -------------------------------------------------------------------------- */
+@media (max-width: 899px) {
+  /* 提示条落在 54px 顶栏之下，别把月亮 / 投屏 / 更多那几个键压在纸片底下 */
+  :root[data-skin="sangmo"] .toast-host {
+    top: calc(62px + env(safe-area-inset-top));
+  }
+
+  /* 手机上的船小一档，别压住两端的时码 */
+  :root[data-skin="sangmo"] .progress__input::-webkit-slider-thumb {
+    width: 24px;
+    height: 15px;
+    margin-top: -10.7px;
+  }
+
+  :root[data-skin="sangmo"] .progress__input::-moz-range-thumb {
+    width: 24px;
+    height: 15px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   14. 减少动态效果：纸与墨本来就不该晃
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-skin="sangmo"] body,
+  :root[data-skin="sangmo"] .stage__cover-wrap::before {
+    transition: none;
+    animation: none;
+  }
+}
+/* ==========================================================================
+   15. 皮肤收口（尺寸沿用经典皮肤）
+   --------------------------------------------------------------------------
+   侧栏宽、行高、封面、歌词排印等一律走 app.css 的原始值，本文件只负责
+   纸色 / 朱砂 / 纹理 / 远山；不再按预览稿缩放版式。
+   ========================================================================== */
+/* 封面下那行「歌手 · 专辑」只有桑墨用，经典皮肤不显示 */
+.lyrics-page__caption {
+  display: none;
+}
+
+/* 远山 SVG 只属于桑墨：经典皮肤里直接不生成盒子，避免两大块 default 尺寸的 SVG 把版面顶开 */
+.scene {
+  display: none;
+}
+
+
+/* 顶栏左侧的「歌名 / 艺人」：只有小屏桑墨用，经典皮肤与桌面都不显示 */
+.app__header-txt {
+  display: none;
+}
+
+/* 15. 桌面端只保留皮肤本身（纸色/朱砂/远山）：尺寸与间距一律沿用 app.css 的原始值，
+   不再按预览稿缩放侧栏、行高、封面与歌词排印（2026-12-02 按用户要求撤回）。 */
+
+/* 封面下的小字「歌手 · 专辑」：桑墨新增的一行，字号随封面区的原有排印 */
+:root[data-skin="sangmo"] .lyrics-page__caption {
+  display: block;
+  margin: 10px 0 0;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+
+/* ==========================================================================
+   16. 像素级对齐 · 小屏（≤899）
+   --------------------------------------------------------------------------
+   与预览稿手机两屏（390×780）对齐：54px 标题带 / 黑胶 162 / 题名 22 /
+   歌词 13.5×2.1 / 走带三段（工具行 · 江面 · 四键）。
+   ========================================================================== */
+
+/* 顶栏左侧的「歌名 / 艺人」：只在小屏出现 */
+:root[data-skin="sangmo"] .app__header-txt {
+  display: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  margin-right: 12px;
+  text-align: left;
+}
+
+:root[data-skin="sangmo"] .app__header-txt b {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-skin="sangmo"] .app__header-txt span {
+  overflow: hidden;
+  margin-top: 1px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 899px) {
+  /* 16.1 顶栏：简约模式只留右上角那排图标 —— 歌名在正文里已经写了一遍，
+     这里不再重复，那条分隔用的横线也一起收掉 */
+  :root[data-skin="sangmo"] body:not(.is-lyrics-page) .app__header {
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 54px;
+    padding: 4px 16px 0;
+    justify-content: flex-end;
+    border-bottom: 0;
+  }
+
+  :root[data-skin="sangmo"] body:not(.is-lyrics-page) .app__header-txt {
+    display: none;
+  }
+
+  :root[data-skin="sangmo"] .app .app__actions {
+    gap: 2px;
+  }
+
+  :root[data-skin="sangmo"] .app .app__actions .btn .icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* 16.2 曲目区：黑胶 176–212（读 app.css 的 --disc-size）/ 题名 22 / 五行 17
+     整块不再垂直居中，而是贴着标题带往下落定 —— 唱片离顶部近一些，
+     留白全压在底部的「江面」上（参考经典皮肤的封面页比例） */
+  :root[data-skin="sangmo"] .stage {
+    justify-content: flex-start;
+    /* 底部这一档是照着经典皮肤对出来的：经典这边歌词底边离走带约 16px，
+       桑墨的走带矮 40px，补回去才能让歌词窗的高度与经典一致（495×809 下均 275） */
+    padding: 82px 20px clamp(40px, 7vh, 64px);
+    gap: 0;
+  }
+
+  :root[data-skin="sangmo"] .stage__cover-wrap:not(.landscape-player__art-btn) {
+    --vinyl-label: 48%;
+    margin-top: 0;
+    /* 盘径与经典黑胶同一口径：读 app.css 手机档的 `--disc-size`
+       （clamp(176px, 28vh, 212px)）。原先这里写死 176，比经典的 180 还小 4px */
+    width: min(var(--disc-size), calc(100% - 40px));
+    aspect-ratio: 1 / 1;
+  }
+
+  :root[data-skin="sangmo"] .stage__meta {
+    margin-top: 18px;
+  }
+
+  :root[data-skin="sangmo"] .stage__title-row {
+    margin-bottom: 7px;
+  }
+
+  :root[data-skin="sangmo"] .stage__title {
+    font-size: 22px;
+    line-height: 1.3;
+  }
+
+  :root[data-skin="sangmo"] .stage__artist {
+    margin-top: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  :root[data-skin="sangmo"] .stage__album {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.5;
+    letter-spacing: 0;
+  }
+
+  /* 歌词块的取法与经典皮肤小屏一致：flex 1 1 0 吃掉唱片信息下方剩下的全部高度，
+     一路铺到走带上沿（不给底边留白） */
+  :root[data-skin="sangmo"] .stage__lyrics {
+    flex: 1 1 0;
+    min-height: 0;
+    margin-top: 12px;
+    max-width: none;
+  }
+
+  :root[data-skin="sangmo"] .lyrics--compact {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+    max-height: none;
+    padding: 0;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+
+  /* 与沉浸页同字号（17px）：简约 ⇄ 沉浸切换时同一句歌词不跳字号，
+     行高沿用 Flutter 紧凑档的 1.55，行内边距仍是 6/8 */
+  :root[data-skin="sangmo"] .lyrics__line {
+    font-size: calc(17px * var(--lyric-scale, 1));
+    line-height: 1.55;
+  }
+
+  /* 16.3 走带：工具行 / 江面 / 四键（列表入口仍在最右） */
+  :root[data-skin="sangmo"] .player > .transport,
+  :root[data-skin="sangmo"] .transport {
+    padding: 0 18px calc(16px + env(safe-area-inset-bottom));
+    gap: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  :root[data-skin="sangmo"] .transport__wave {
+    height: 32px;
+    margin: 0 0 3px;
+  }
+
+  :root[data-skin="sangmo"] .transport__wave .btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  :root[data-skin="sangmo"] .progress {
+    gap: 10px;
+  }
+
+  :root[data-skin="sangmo"] .progress__time {
+    width: 28px;
+    min-width: 28px;
+    font-size: 10px;
+    text-align: left;
+  }
+
+  :root[data-skin="sangmo"] .progress__time:last-child {
+    text-align: right;
+  }
+
+  :root[data-skin="sangmo"] .progress__slider {
+    height: 15px;
+  }
+
+  :root[data-skin="sangmo"] .controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0;
+    margin-top: 4px;
+  }
+
+  :root[data-skin="sangmo"] .controls > .btn,
+  :root[data-skin="sangmo"] .volume > .btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  :root[data-skin="sangmo"] .controls > .btn--play {
+    width: 42px;
+    height: 42px;
+  }
+
+  /* 16.4 歌词页：标题带 14 / 10.5，歌词 17 × 2.02 */
+  :root[data-skin="sangmo"] .lyrics-page {
+    padding: 0 16px 4px;
+  }
+
+  :root[data-skin="sangmo"] .lyrics-page__head {
+    height: 54px;
+    padding-top: 4px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  :root[data-skin="sangmo"] .lyrics-page__title {
+    font-family: var(--font);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: 0;
+  }
+
+  :root[data-skin="sangmo"] .lyrics-page__artist {
+    margin-top: 1px;
+    font-size: 10.5px;
+    line-height: 1.4;
+  }
+
+  :root[data-skin="sangmo"] .lyrics-page__body {
+    padding: 0;
+    margin-top: 0;
+    border-top: 0;
+  }
+
+  :root[data-skin="sangmo"] .lyrics-page .lyrics--full .lyrics__line {
+    padding: 0;
+    font-size: calc(17px * var(--lyric-scale, 1));
+    line-height: 2.02;
+    text-align: center;
+  }
+
+  :root[data-skin="sangmo"] .lyrics-page .lyrics--full {
+    padding: 0 10px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 歌词不满一屏时上下留白均分（首末行 auto margin），长歌词照旧从顶上溢出滚动 */
+  :root[data-skin="sangmo"] .lyrics-page .lyrics--full > .lyrics__line:first-child {
+    margin-top: auto;
+  }
+
+  :root[data-skin="sangmo"] .lyrics-page .lyrics--full > .lyrics__line:last-child {
+    margin-bottom: auto;
+  }
+
+  /* 手机歌词页：频谱条同样铺满整行，两端与下方时间标签对齐 */
+  :root[data-skin="sangmo"] body.is-lyrics-page .transport__wave .lyrics-page__wave {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    margin-right: 0;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   17. 山水长卷：整页一张画，侧栏与主区共用同一个底（没有接缝、没有分线）
+   --------------------------------------------------------------------------
+   这一层只留画本身。原来压在画上的那五层「雾」（左侧纸雾 / 中心纸雾 / 顶部雾 /
+   左上暖光 / 透明度纸量）搬到了 <SangmoScene> 的 `.sangmo-veil` 上 —— 因为它必须
+   盖在「树那一层」上面，而伪元素只能贴在 body 最前，压不住后面的图层。
+   三层从下到上：body::before（画）→ .sangmo-trees（树，静止）→ .sangmo-veil（纸雾）
+   → .sangmo-glow（落花）→ 正文。 */
+:root[data-skin="sangmo"] body::before {
+  /* 比视口四周各外扩 48px：磨砂（模糊）时边缘才不会因为采样到透明而露白 */
+  inset: -48px;
+  /* 设置里的「磨砂」：把画糊开并提一点点亮度，像蒙了层雾玻璃；默认 0 时完全不动 */
+  filter:
+    blur(calc(var(--frost-level) * 10px))
+    brightness(calc(1 + var(--frost-level) * 0.06));
+  /* 无树底图：树由 .sangmo-trees 那一层盖回来（见第 20 节） */
+  background-image: var(--sangmo-art-plate);
+  background-size: cover;
+  background-position: 50% 100%;
+  background-repeat: no-repeat;
+}
+
+/* 树图层没加载出来（极少见）：整页退回原画，别在画上留一块补过的空白 */
+body.is-sangmo-art-fallback {
+  --sangmo-art-plate: var(--sangmo-art);
+}
+
+/* 选择器要压过上面那条 `:root[data-skin="sangmo"] .sangmo-trees { display: block }` */
+:root[data-skin="sangmo"] body.is-sangmo-art-fallback .sangmo-trees {
+  display: none;
+}
+
+/* 纸雾：与 body::before 同一块画框、同一套由下往上的叠放次序，
+   所以画被压出来的浓淡和搬走之前逐像素一致（只多了下面那层静止的树） */
+.sangmo-veil {
+  position: fixed;
+  inset: -48px;
+  z-index: -1;
+  pointer-events: none;
+  display: none;
+  background-image:
+    linear-gradient(
+      90deg,
+      var(--sangmo-veil) 0px,
+      var(--sangmo-veil-90) 268px,
+      var(--sangmo-veil-55) 420px,
+      rgba(0, 0, 0, 0) 690px
+    ),
+    radial-gradient(76% 56% at 57% 60%, var(--sangmo-veil) 0%, var(--sangmo-veil-90) 32%, rgba(0, 0, 0, 0) 82%),
+    linear-gradient(to bottom, var(--sangmo-veil) 0%, rgba(0, 0, 0, 0) 20%),
+    radial-gradient(120% 70% at 50% -14%, var(--glow-a), transparent 62%),
+    /* 压画的纸量跟「透明度」走：滑到最透时这层归零，整幅画露出来 */
+    linear-gradient(
+      color-mix(in srgb, var(--sangmo-paper) calc(var(--glass-level) * var(--sangmo-tint-pct)), transparent),
+      color-mix(in srgb, var(--sangmo-paper) calc(var(--glass-level) * var(--sangmo-tint-pct)), transparent)
+    );
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  background-position: 0 0, 0 0, 0 0, 0 0, 0 0;
+  background-repeat: no-repeat;
+}
+
+:root[data-skin="sangmo"] .sangmo-veil {
+  display: block;
+}
+
+/* 侧栏、播放卡、融合卡都退成透明：底下是同一张纸、同一幅画 */
+:root[data-skin="sangmo"] body,
+:root[data-skin="sangmo"] .app,
+:root[data-skin="sangmo"] .app__main,
+:root[data-skin="sangmo"] .panel,
+:root[data-skin="sangmo"] .player {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  /* 融合卡自带 16px 的玻璃模糊，会把这层纸糊成一片；桑墨是纸，关掉 */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* 侧栏与主区之间仍留一根墨线：纸是同一张、画是同一幅，但左右要有界。
+   线不硬切到底，两头淡出，像笔锋收进去 */
+@media (min-width: 900px) {
+  :root[data-skin="sangmo"] .panel:not(.panel--sheet)::after {
+    display: block;
+    top: 3%;
+    bottom: 3%;
+    width: 1px;
+    background-color: transparent;
+    background-image: linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0%,
+      var(--sangmo-rule) 8%,
+      var(--sangmo-rule) 92%,
+      rgba(0, 0, 0, 0) 100%
+    );
+  }
+}
+
+/* 频谱条两端只留一点点虚化：桑墨这条要跟下面的进度线严丝合缝地铺满，
+   10% 的淡出会把两头吃掉近 40px，看着像没铺到边 */
+:root[data-skin="sangmo"] .lyrics-page__wave {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 2.5%, #000 97.5%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 2.5%, #000 97.5%, transparent 100%);
+}
+
+/* 内容压在山水之上 */
+:root[data-skin="sangmo"] .player > .stage,
+:root[data-skin="sangmo"] .player > .transport {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 899px) {
+  /* 手机上画幅只剩中间一段，整屏压一层薄纸雾，留住山影但不抢歌词。
+     画与雾拆开以后，这里的层次也要跟着拆：画留在 body::before，雾挪到 .sangmo-veil */
+  :root[data-skin="sangmo"] body::before {
+    background-image: var(--sangmo-art-plate);
+    background-size: cover;
+    background-position: 50% 100%;
+  }
+
+  .sangmo-veil {
+    background-image:
+      linear-gradient(to bottom, var(--sangmo-veil) 0%, rgba(0, 0, 0, 0) 28%),
+      linear-gradient(var(--sangmo-veil-55), var(--sangmo-veil-55)),
+      linear-gradient(
+        color-mix(in srgb, var(--sangmo-paper) calc(var(--glass-level) * var(--sangmo-tint-pct)), transparent),
+        color-mix(in srgb, var(--sangmo-paper) calc(var(--glass-level) * var(--sangmo-tint-pct)), transparent)
+      );
+    background-size: 100% 100%, 100% 100%, 100% 100%;
+    background-position: 0 0, 0 0, 0 0;
+  }
+}
+
+/* ==========================================================================
+   18. 宽屏控制行（已上移到基础层）
+   --------------------------------------------------------------------------
+   上一首 / 播放 / 下一首 这组「落在播放卡中线上」的排布，原本只给这套皮肤
+   写在 `@media (min-width: 1100px)` 里；2026-12-08 用户要求「大尺寸下所有
+   皮肤的三键都居中」，于是整条搬进 app.css 的 1100 档，三套皮肤共用一条
+   中线，中国风这边不再单独定义 —— 宽屏请直接看 app.css 里
+   「宽屏（≥1100）：控制行改成左右等宽留白 + 中间三键」那一段。
+   ========================================================================== */
+
+/* ==========================================================================
+   19. 小屏顶栏：图标入口不挂「按钮」的底
+   --------------------------------------------------------------------------
+   音乐页 / 电台页 / 休眠页右上角那一排（`.app__actions` / `.radio-head__actions`
+   / `.sleep-head__actions`）在 ≤899 只剩图标，app.css 的小屏媒体块本来已经把
+   胶囊壳（底色 / 描边 / 圆角）去干净了。
+
+   但皮肤层的 `.btn { background: var(--surface) }` 权重 (0,3,0) 高过那几条
+   单类选择器 (0,1,0)，中国风小屏又把每颗图标刷回一块 32×32 的纸色方块
+   （用户截图：三颗图标各坐一个浅色小方块）。这里用同带 `data-skin` 的选择器
+   把它们按回透明 —— 只留图标本身，32×32 的点击区不变。
+   ========================================================================== */
+@media (max-width: 899px) {
+  :root[data-skin="sangmo"] .app__actions .btn,
+  :root[data-skin="sangmo"] .radio-head__actions .btn,
+  :root[data-skin="sangmo"] .sleep-head__actions .btn {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    /* 三颗图标统一退到 text-dim（经典皮肤小屏就是这一档）：
+       皮肤 `.btn` 的正文色会把「更多」那颗 ⋯ 压得比旁边两颗深 */
+    color: var(--text-dim);
+  }
+
+
+  :root[data-skin="sangmo"] .app__actions .btn:hover,
+  :root[data-skin="sangmo"] .radio-head__actions .btn:hover,
+  :root[data-skin="sangmo"] .sleep-head__actions .btn:hover {
+    border-color: transparent;
+    background: none;
+    color: var(--text);
+  }
+}
+
+/* ==========================================================================
+   20. 活的山水：出声时落花在落
+   --------------------------------------------------------------------------
+   画是 `body::before` 上的一张静态山水（见第 17 节）。这一节不换画，只在画与正文
+   之间叠两层（都由 <SangmoScene> 铺出来，顺序不能乱）：
+
+     .sangmo-trees  树     —— 盖在画上、纸雾之下。两张从画里抠出来的图层，**静止**；
+                             底图（--sangmo-art-plate）里树已经补平，这一层不能藏，
+                             藏了那一块就是个空洞。
+     .sangmo-veil   纸雾   —— 第 17 节搬过来的那几层雾，是**静态**底色。
+     .sangmo-glow   落花   —— 十四片花瓣，**唯一的动效**。
+
+   2026-12-07 全部撤掉，只留落花（用户：「还原到只有叶子飘落的动画」）：
+     · 树的摆动 —— sangmo-sway-hill / -grove / -grove-leaf 三条 keyframes；
+     · `.sangmo-air` 整层 —— 三缕游走的雾 + 十二道波光，连纹理遮罩一起删。
+   早先（2026-12-03）已经删过一轮雾/水（用户「还能看到雾的动画」），那版是
+   「整条光带扫过画面」；后来的重做版也没留下 —— 结论是这张画不适合再往上叠
+   任何会自己动的雾与水，一动就抢画，一淡就看不见。
+
+   两条约束：
+   · 只在出声时动（2026-12-07 用户明确要求）：body 挂 `is-sangmo-alive` 时把
+     `--scene-play` 从 paused 切到 running，落花那一层也从透明淡入。暂停是**定格**
+     而不是回卷 —— 音乐停了，花瓣就停在那一格，不跳回起点；
+   · 不抢内容：都是 z-index:-1、pointer-events:none，压在所有面板之下；
+     动画只碰 transform / opacity，跑在合成线程上。
+   ========================================================================== */
+
+.sangmo-glow {
+  /* 动画总闸：paused 时定格在当下这一帧 */
+  --scene-play: paused;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  display: none;
+  /* 出声才显影：静着的时候这一层完全透明，皮肤就是那张原画，不多一颗花瓣 */
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+
+:root[data-skin="sangmo"] .sangmo-glow {
+  display: block;
+}
+
+/* 谁在响，花就落；音乐 / 电台 / 休眠声景都算（见 SangmoScene.tsx） */
+body.is-sangmo-alive .sangmo-glow {
+  --scene-play: running;
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------------------
+   20.1 树用的画框
+   --------------------------------------------------------------------------
+   树按「画稿坐标的百分比」来摆，所以要先有一块与 `body::before` 完全一样的画框：
+   `inset: -48px` 的同一块盒子 + `cover` / `50% 100%` 的同一套取景。 */
+.sangmo-trees {
+  position: fixed;
+  inset: -48px;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  display: none;
+  /* 画框的宽高用容器查询单位算（见下面的 __frame） */
+  container-type: size;
+}
+
+:root[data-skin="sangmo"] .sangmo-trees {
+  display: block;
+}
+
+/* 画框 = `background-size: cover` + `background-position: 50% 100%` 的等价盒子：
+   宽高各取「铺满」与「按 16:9 等比」里较大的那个，水平居中、底边贴齐。 */
+.sangmo-trees__frame {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: max(100cqw, 100cqh * 16 / 9);
+  height: max(100cqh, 100cqw * 9 / 16);
+  transform: translateX(-50%);
+}
+
+/* 没有容器查询单位的浏览器退回视口单位（画框 = 视口四周各外扩 48px） */
+@supports not (width: 1cqw) {
+  .sangmo-trees__frame {
+    width: max(calc(100vw + 96px), calc((100vh + 96px) * 16 / 9));
+    height: max(calc(100vh + 96px), calc((100vw + 96px) * 9 / 16));
+  }
+}
+
+/* --------------------------------------------------------------------------
+   20.2 树：两处，静止
+   --------------------------------------------------------------------------
+   图层与底图都由 `tools/sangmo-scene/build-assets.mjs` 生成，下面这些百分比就是
+   它算出来的（画稿 1920×1080）—— 改了画稿或抠图范围要重新跑那个脚本。
+
+   2026-12-07 起这两处**不再摇**（用户「其他的动画效果都不要了」）：只留定位与图层，
+   `transform-origin` 一并删掉（没有 transform 了，支点没有意义）。
+   **图层本身不能删**：底图（--sangmo-art-plate）里树的位置是补平的，删了这一块
+   就成了空洞 —— 树那一层是「补图」，不是装饰。 */
+.sangmo-trees {
+  /* 树跟画一样吃「磨砂」：模糊与提亮必须一致，否则磨砂一开树就比画清楚 */
+  filter:
+    blur(calc(var(--frost-level) * 10px))
+    brightness(calc(1 + var(--frost-level) * 0.06));
+}
+
+.sangmo-trees__tree {
+  position: absolute;
+  display: block;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+/* 树图由 **CSS** 加载，不走 JS 的 new URL(...)：
+   平台发布时会把 JS 里的资源地址改写成 CDN 绝对地址（不带签名），浏览器直接
+   403 + ORB 拦截，图裂掉 → 退化成原画、露出补过的空白；而 CSS 里的 url() 是相对
+   样式表地址的，走应用域名 → 302 换签名地址，正常加载。 */
+
+/* 山脚那棵树：图层 106×114 画稿像素 */
+.sangmo-trees__tree--hill {
+  left: 36.1458%;
+  top: 58.3333%;
+  width: 5.5208%;
+  height: 10.5556%;
+  background-image: url('../assets/sangmo/tree-hill.webp');
+}
+
+/* 左下角那一丛：图层 364×166，树冠那张图挂在内层（内外两层都留着 ——
+   build-assets.mjs 抠图时按这两层出图，DOM 结构要跟它一致） */
+.sangmo-trees__tree--grove {
+  left: 25.5208%;
+  top: 84.6296%;
+  width: 18.9583%;
+  height: 15.3704%;
+}
+
+.sangmo-trees__tree--grove .sangmo-trees__leaf {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background-image: url('../assets/sangmo/tree-grove.webp');
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+/* --------------------------------------------------------------------------
+   20.3 雾与水：已删除
+   --------------------------------------------------------------------------
+   2026-12-07 用户「其他的动画效果都不要了」：`.sangmo-air` 整层撤掉（三缕游走的
+   雾 + 十二道波光 + 它们的纹理遮罩与 keyframes）。现在只有落花（20.4）。
+   雾与水的静态样子由第 17 节的 `.sangmo-veil` 纸雾和画本身提供 —— 那才是这张
+   山水本来的样子。 */
+
+/* 夜间是另一幅构图（没有那两棵树），树图层整层不画 ——
+   否则白天的树会贴在夜景上 */
+:root[data-skin="sangmo"][data-mode="dark"] .sangmo-trees {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   20.4 落花：风过有痕
+   -------------------------------------------------------------------------- */
+/* 风过有痕：这一层现在是主要的「活气」。十四片花瓣各走各的风向、
+   各自的速度，密度够了才像一阵风从山上扫下来，而不是几粒灰 */
+.sangmo-scene__petal {
+  position: absolute;
+  width: 8.5px;
+  height: 5.2px;
+  border-radius: 62% 38% 55% 45% / 72% 58% 42% 28%;
+  background: rgba(156, 105, 98, 0.72);
+  filter: blur(0.5px);
+  opacity: 0;
+  animation: sangmo-petal 22s linear infinite;
+}
+
+.sangmo-scene__petal:nth-child(1) {
+  left: 10%;
+  top: 3%;
+  width: 8.5px;
+  height: 5.2px;
+  --dx: 12vw;
+  --dy: 28vh;
+  --rot: 240deg;
+  animation-duration: 24s;
+  animation-delay: -2s;
+}
+
+.sangmo-scene__petal:nth-child(2) {
+  left: 18%;
+  top: 14%;
+  width: 7px;
+  height: 4.2px;
+  --dx: 9vw;
+  --dy: 32vh;
+  --rot: -200deg;
+  animation-duration: 19s;
+  animation-delay: -9s;
+}
+
+.sangmo-scene__petal:nth-child(3) {
+  left: 28%;
+  top: 6%;
+  width: 9px;
+  height: 5.4px;
+  --dx: 14vw;
+  --dy: 26vh;
+  --rot: 280deg;
+  animation-duration: 27s;
+  animation-delay: -14s;
+}
+
+.sangmo-scene__petal:nth-child(4) {
+  left: 35%;
+  top: 22%;
+  width: 6.5px;
+  height: 4px;
+  --dx: 8vw;
+  --dy: 34vh;
+  --rot: -240deg;
+  animation-duration: 22s;
+  animation-delay: -5s;
+}
+
+.sangmo-scene__petal:nth-child(5) {
+  left: 43%;
+  top: 11%;
+  width: 10px;
+  height: 6px;
+  --dx: 16vw;
+  --dy: 30vh;
+  --rot: 300deg;
+  animation-duration: 17s;
+  animation-delay: -12s;
+}
+
+.sangmo-scene__petal:nth-child(6) {
+  left: 50%;
+  top: 30%;
+  width: 7.5px;
+  height: 4.6px;
+  --dx: 10vw;
+  --dy: 26vh;
+  --rot: -260deg;
+  animation-duration: 21s;
+  animation-delay: -7s;
+}
+
+.sangmo-scene__petal:nth-child(7) {
+  left: 57%;
+  top: 18%;
+  width: 8px;
+  height: 5px;
+  --dx: 13vw;
+  --dy: 32vh;
+  --rot: 250deg;
+  animation-duration: 25s;
+  animation-delay: -18s;
+}
+
+.sangmo-scene__petal:nth-child(8) {
+  left: 64%;
+  top: 8%;
+  width: 7px;
+  height: 4.4px;
+  --dx: 11vw;
+  --dy: 30vh;
+  --rot: -230deg;
+  animation-duration: 20s;
+  animation-delay: -3s;
+}
+
+.sangmo-scene__petal:nth-child(9) {
+  left: 70%;
+  top: 27%;
+  width: 9.5px;
+  height: 5.8px;
+  --dx: 15vw;
+  --dy: 28vh;
+  --rot: 270deg;
+  animation-duration: 23s;
+  animation-delay: -15s;
+}
+
+.sangmo-scene__petal:nth-child(10) {
+  left: 77%;
+  top: 16%;
+  width: 6.5px;
+  height: 4px;
+  --dx: 9vw;
+  --dy: 34vh;
+  --rot: -250deg;
+  animation-duration: 18s;
+  animation-delay: -11s;
+}
+
+.sangmo-scene__petal:nth-child(11) {
+  left: 83%;
+  top: 34%;
+  width: 8px;
+  height: 5px;
+  --dx: 12vw;
+  --dy: 26vh;
+  --rot: 290deg;
+  animation-duration: 26s;
+  animation-delay: -6s;
+}
+
+.sangmo-scene__petal:nth-child(12) {
+  left: 88%;
+  top: 21%;
+  width: 7px;
+  height: 4.2px;
+  --dx: 10vw;
+  --dy: 30vh;
+  --rot: -270deg;
+  animation-duration: 16s;
+  animation-delay: -19s;
+}
+
+.sangmo-scene__petal:nth-child(13) {
+  left: 60%;
+  top: 38%;
+  width: 6px;
+  height: 3.8px;
+  --dx: 14vw;
+  --dy: 32vh;
+  --rot: 260deg;
+  animation-duration: 28s;
+  animation-delay: -13s;
+}
+
+.sangmo-scene__petal:nth-child(14) {
+  left: 26%;
+  top: 36%;
+  width: 7.5px;
+  height: 4.6px;
+  --dx: 11vw;
+  --dy: 28vh;
+  --rot: -220deg;
+  animation-duration: 22s;
+  animation-delay: -8s;
+}
+
+/* 总闸放在所有 animation 简写之后：简写会把 play-state 重置成 running，
+   放前面会被它盖掉（暂停时山水还在动，就是这一条写错了）。
+   树 / 雾 / 水的总闸在 20.3 末尾；这里只管落花 —— 暂停时花瓣定格在当前一帧，
+   和 Flutter 侧停时钟的做法一致 */
+.sangmo-scene__petal {
+  animation-play-state: var(--scene-play, paused);
+}
+
+@keyframes sangmo-petal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  9% {
+    opacity: 0.9;
+  }
+  58% {
+    opacity: 0.72;
+    transform: translate3d(calc(var(--dx, 12vw) * 0.58), calc(var(--dy, 30vh) * 0.58), 0)
+      rotate(calc(var(--rot, 250deg) * 0.58)) scale(1.03);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dx, 12vw), var(--dy, 30vh), 0) rotate(var(--rot, 250deg))
+      scale(0.96);
+  }
+}
+
+/* 小屏（<900）画幅只剩中间一段、上面又压着纸雾：花瓣只留前七片，
+   密度小一点，也不占合成层内存（水光那层已删，这里不再管它） */
+@media (max-width: 899px) {
+  .sangmo-scene__petal:nth-child(n + 8) {
+    display: none;
+  }
+}
+
+/* 系统开了「减少动态效果」：落花那一层不画（与开屏 / 页面切换的取舍一致）。
+   纸雾 `.sangmo-veil` 不能跟着藏 —— 它是皮肤的底色，藏了整页就透出裸画；
+   树 `.sangmo-trees` 也不能藏 —— 底图里树已经补平了，藏了那一块就成了空白。 */
+@media (prefers-reduced-motion: reduce) {
+  .sangmo-glow {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   20. 矮窗口：封面与留白收一档，别再让标题 / 歌词 / 走带相互压住
+   --------------------------------------------------------------------------
+   窗口被拖到 560px 高以内时，Stage 的固定件（封面 176 + 信息 + 留白）已经
+   超过一屏；锁高后歌词会被挤成 0，再矮一点歌名会压到进度条。
+   手机上这个高度基本只会出现在横屏，横屏有专用 `.app--landscape` 布局，
+   这里只对仍在走 Stage 的窄窗生效：封面按 30vh 缩，去掉专辑行，
+   让出 2–4 行歌词的位置。 */
+@media (max-width: 899px) and (max-height: 560px) {
+  :root[data-skin="sangmo"] .stage {
+    padding: clamp(12px, 3vh, 20px) 20px;
+  }
+
+  :root[data-skin="sangmo"] .stage__cover-wrap:not(.landscape-player__art-btn) {
+    width: clamp(104px, 30vh, 168px);
+    height: clamp(104px, 30vh, 168px);
+  }
+
+  :root[data-skin="sangmo"] .stage__meta {
+    margin-top: 8px;
+  }
+
+  :root[data-skin="sangmo"] .stage__album {
+    display: none;
+  }
+
+  :root[data-skin="sangmo"] .stage__lyrics {
+    margin-top: 8px;
+  }
+
+  :root[data-skin="sangmo"] .transport {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+}
+
+
+/* --------------------------------------------------------------------------
+   全屏时左缘的「播放列表」拉手（2026-12-10）
+   --------------------------------------------------------------------------
+   app.css 里那枚竖排书签的宣纸配色：日间是一枚压在卡左缘的纸签，
+   夜里换成墨签；强调色跟着皮肤的朱砂走。几何 / 动效共用 app.css。
+   -------------------------------------------------------------------------- */
+:root[data-skin="sangmo"][data-mode="light"] .queue-handle {
+  --qh-bg: rgba(251, 248, 243, 0.9);
+  --qh-bg-hover: #fffdf8;
+  --qh-border: rgba(86, 74, 58, 0.16);
+  --qh-text: rgba(61, 55, 46, 0.6);
+  --qh-text-hover: #3d372e;
+  --qh-shadow: 6px 10px 26px -14px rgba(69, 58, 44, 0.35);
+  --qh-shadow-hover: 10px 14px 32px -14px rgba(69, 58, 44, 0.42);
+}
+
+:root[data-skin="sangmo"][data-mode="dark"] .queue-handle {
+  --qh-bg: rgba(24, 22, 20, 0.82);
+  --qh-bg-hover: rgba(34, 31, 28, 0.94);
+  --qh-border: rgba(243, 239, 232, 0.14);
+  --qh-text: rgba(243, 239, 232, 0.6);
+  --qh-text-hover: #f3efe8;
+  --qh-shadow: 6px 10px 26px -12px rgba(0, 0, 0, 0.65);
+  --qh-shadow-hover: 10px 14px 32px -12px rgba(0, 0, 0, 0.72);
+}
+
+
+
+
+
+
+

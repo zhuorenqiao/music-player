@@ -20,6 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_music/app.dart';
 import 'package:light_music/core/app_prefs.dart';
+import 'package:light_music/core/device_profile.dart';
 import 'package:light_music/core/shortcuts.dart';
 import 'package:light_music/core/storage_keys.dart';
 import 'package:light_music/library/library_repository.dart';
@@ -337,11 +338,101 @@ void main() {
       reason: '搜索框里打 n / p 不许发起播放',
     );
     expect(
-      tester.widget<TextField>(find.byKey(const Key('panel-search')).first)
+      tester
+          .widget<TextField>(find.byKey(const Key('panel-search')).first)
           .focusNode!
           .hasFocus,
       isTrue,
       reason: '焦点确实落在输入框上（否则这条用例什么都没验到）',
     );
+  });
+
+  // 电视适配（2026-12-09）：真应用根 + 真电视逻辑尺寸（1080p / density 2 =
+  // 960×540dp，小米电视常见的一档）。这条用例守四件事：
+  //   1. 1.2 倍字号在这两档尺寸下不溢出（Release 包里溢出是被静默裁掉的，
+  //      只有测试能抓到）；
+  //   2. 首帧焦点落在播放键上（电视上没有鼠标，看不到描边就不知道该按谁）；
+  //   3. 方向键不再被快进 / 音量快捷键吃掉，而是走 Focus 遍历；
+  //   4. 遥控器 OK（select）真的等于一次点击 —— 在「下一首」上按 OK 会切歌。
+  testWidgets('电视 1080p：字号不溢出、播放键默认焦点、方向键走焦点、OK 即点击', (tester) async {
+    DeviceProfile.debugSet(isTv: true, hasTouchscreen: false);
+    addTearDown(
+      () => DeviceProfile.debugSet(isTv: false, hasTouchscreen: true),
+    );
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(1920, 1080);
+
+    final driver = FakeAudioDriver();
+    final bootstrap = (await tester.runAsync(
+      () => buildBootstrap(
+        prefs: prefs,
+        dataDirectory: dir.path,
+        driver: driver,
+        bridge: FakeMediaSessionBridge(),
+      ),
+    ))!;
+    addTearDown(bootstrap.player.dispose);
+    addTearDown(bootstrap.library.dispose);
+    addTearDown(bootstrap.recent.dispose);
+    addTearDown(bootstrap.toasts.dispose);
+
+    await tester.pumpWidget(LightMusicApp(bootstrap: bootstrap));
+    await tester.pump();
+
+    // 另一档电视逻辑尺寸：1920×1080dp（density 1.0）—— 桌面双栏 + 400px
+    // 常驻面板 + 1.2 倍字号。这一档也要不溢出。
+    tester.view.devicePixelRatio = 1;
+    await tester.pump();
+    expect(tester.takeException(), isNull, reason: '1920×1080dp 不许溢出');
+    tester.view.devicePixelRatio = 2;
+    await tester.pump();
+
+    // 电视版快捷键表：方向键不在表里（桌面表才有）
+    expect(
+      kLightMusicShortcuts.keys.where(
+        (k) =>
+            k is SingleActivator && k.trigger == LogicalKeyboardKey.arrowLeft,
+      ),
+      isEmpty,
+    );
+
+    String? focusedLabel() => FocusManager.instance.primaryFocus?.debugLabel;
+    expect(focusedLabel(), 'tv-btn-play', reason: '首帧焦点必须落在播放键');
+    expect(tester.takeException(), isNull, reason: '960×540dp 首帧不许溢出');
+
+    final player = bootstrap.player;
+    expect(player.current?.id, 'a');
+    final positionBefore = player.position.value;
+
+    // ← → 现在归焦点遍历：从播放键右移到「下一首」，播放器的进度一秒都不许动
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(focusedLabel(), 'tv-btn-next');
+    expect(player.position.value, positionBefore, reason: '方向键不再快进');
+
+    // OK = 一次点击：下一首真的切歌
+    await press(tester, LogicalKeyboardKey.select);
+    expect(player.current?.id, 'b', reason: '遥控器 OK 等于点击');
+
+    // 再左移回播放键，OK 切播放 / 暂停（不假设上一首切完是播放态还是暂停态，
+    // 只验「按一下确实翻转了」——这条用例要守的是按键接线，不是播放策略）
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(focusedLabel(), 'tv-btn-play');
+    final playingBefore = player.playing;
+    await press(tester, LogicalKeyboardKey.select);
+    expect(player.playing, !playingBefore, reason: '播放键的 OK 必须等于一次点击');
+
+    // 播放列表弹层：电视上第一行必须自己带焦点，否则遥控器没有起点。
+    await press(tester, LogicalKeyboardKey.arrowRight); // 播放 → 下一首
+    await press(tester, LogicalKeyboardKey.arrowRight); // 下一首 → 播放列表
+    expect(focusedLabel(), 'tv-btn-queue');
+    await press(tester, LogicalKeyboardKey.select);
+    await tick(tester, frames: 8);
+    expect(focusedLabel(), 'tv-track-row', reason: '弹层第一行要自动带焦点');
+    await press(tester, LogicalKeyboardKey.select);
+    expect(player.current?.id, 'a', reason: '弹层里 OK 等于点那一行');
+
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.takeException(), isNull);
   });
 }

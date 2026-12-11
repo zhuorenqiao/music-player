@@ -20,7 +20,7 @@ import { useWaveStyle } from '../state/wave-style';
 import { useTheme } from '../state/theme';
 import { ensureAnalyser, isAnalysableSource } from '../lib/spectrum';
 import { createWaveSampler } from '../lib/wave-signal';
-import { wavePalette } from '../lib/wave-styles';
+import { wavePalette, sangmoPalette, clearWaveAccentCache } from '../lib/wave-styles';
 
 /** 画布高度（CSS 像素）。 */
 const HEIGHT = 48;
@@ -35,10 +35,14 @@ const PHASE_SPEED = 3;
 const PEAK_DECAY_PER_SEC = 0.03;
 
 export function WaveStrip() {
-  const { current, playing, player } = usePlayer();
+const { current, playing, player } = usePlayer();
   const { style, colored, lyricColor } = useWaveStyle();
   /** 换肤会换强调色：非彩色波形和渐变都要跟着重画 */
-  const { themeKey } = useTheme();
+  const { themeKey, skin } = useTheme();
+  /**
+   * 「彩色」开关对所有皮肤一致生效；桑墨关掉时走朱砂单色，并跟着歌词高亮色换色相。
+   */
+  const useColored = colored;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** 峰值点阵的「保持态」：缓慢下落，所以点会短暂悬在柱顶上 */
   const peaksRef = useRef<Float32Array>(new Float32Array(0));
@@ -49,7 +53,9 @@ export function WaveStrip() {
 
   const seed = current?.id ?? '';
 
-  useEffect(() => {
+useEffect(() => {
+    // 换肤 / 换明暗时 --accent-light 变了：先把取色缓存打掉，再重建配色
+    clearWaveAccentCache();
     const canvas = canvasRef.current;
     if (!canvas) {
       return;
@@ -81,7 +87,11 @@ export function WaveStrip() {
       if (peaksRef.current.length !== bandCount) {
         peaksRef.current = new Float32Array(bandCount);
       }
-      palette = wavePalette(ctx, style, cssWidth, colored);
+      palette = skin === 'sangmo'
+        ? (useColored
+          ? wavePalette(ctx, style, cssWidth, true)
+          : sangmoPalette(ctx, cssWidth, lyricColor || null))
+        : wavePalette(ctx, style, cssWidth, useColored);
     };
 
     /** 峰值回落用墙钟时间算，rAF 和兜底定时器重复调用也不会多掉 */

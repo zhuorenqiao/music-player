@@ -36,6 +36,9 @@ import 'local_track_cover.dart';
 /// 标签封面占碟面的比例（`--vinyl-label: 62%`，app.css:773）。
 const double _kVinylLabelRatio = 0.62;
 
+/// 桑墨画心占碟面的比例（方案 A 比真实封面标签小一圈，外圈留足墨色）。
+const double _kSangmoLabelRatio = 0.48;
+
 /// 细纹的间距与线宽（`--vinyl-low 0 0.6px / 透明 0.6~1.7px`，app.css:797-801）。
 const double _kFineGroovePitch = 1.7;
 const double _kFineGrooveWidth = 0.6;
@@ -46,6 +49,9 @@ class CoverDisc extends StatefulWidget {
     required this.size,
     required this.spinning,
     this.vinyl = true,
+    this.sangmo = false,
+    this.sangmoDark = false,
+    this.kids = false,
     this.fallbackArtist,
     this.fallbackTitle = '',
     this.spinResetKey,
@@ -63,6 +69,15 @@ class CoverDisc extends StatefulWidget {
 
   /// 是否画黑胶外圈（唱机形态）。歌词页那种「只有封面、没有外圈」的形态传 false。
   final bool vinyl;
+
+  /// 桑墨皮肤：盘面换成纸本水墨圆盘 + 纸色画心，不再画实体黑胶。
+  final bool sangmo;
+
+  /// 桑墨夜间：用夜间盘面纹理，标签/字也换成月白。
+  final bool sangmoDark;
+
+  /// 插画皮肤：盘面换成半透明水彩纸环 + 纸白封面边，不再画黑胶。
+  final bool kids;
 
   /// 生成卡派生字段（M2b T10）：无封面文件时碟面画生成卡。
   ///
@@ -157,47 +172,87 @@ class _CoverDiscState extends State<CoverDisc>
     final tokens = context.tokens;
     final widget = this.widget;
     // 图源走平台层：桌面 = 磁盘文件，Web = 内存图片。
-    final provider = widget.coverPath.isNotEmpty &&
-            platformExistsSync(widget.coverPath)
+    final provider =
+        widget.coverPath.isNotEmpty && platformExistsSync(widget.coverPath)
         ? platformImageProvider(widget.coverPath)
         : null;
     final hasFile = provider != null;
-    final useGenerated =
-        !hasFile && widget.fallbackArtist != null;
-    // 唱机形态：封面是唱片中间的标签位（62%）；非唱机形态：封面铺满整张碟。
-    final labelSize =
-        widget.vinyl ? widget.size * _kVinylLabelRatio : widget.size;
+    final useGenerated = !hasFile && widget.fallbackArtist != null;
+    final isSangmo = widget.sangmo;
+    final isKids = widget.kids;
+    final kidsDark = tokens.brightness == Brightness.dark;
+    // 唱机形态：封面是唱片中间的标签位（62%）；桑墨画心收小到 48%；
+    // 非唱机形态：封面铺满整张碟。
+    final labelSize = widget.vinyl
+        ? widget.size * (isSangmo ? _kSangmoLabelRatio : _kVinylLabelRatio)
+        : widget.size;
 
-    // 标签封面（转的那部分之一）。唱机形态带一圈暗环 + 落影
-    // （app.css:975-978 的 box-shadow：0 0 0 4px #0a0b0d / 0 0 0 5px vinyl-mid
-    // / 0 12px 26px -14px rgba(0,0,0,.95)）。
+    // 标签位（转的那部分之一）：桑墨和经典都显示真实封面。
+    // - 桑墨：封面缩到 48%，外圈换成纸色细环 + 淡落影，不再画纸色字签；
+    // - 插画：62%，一圈纸白 + 一道淡墨边，扁平画法不压内投影；
+    // - 经典：封面 62%，带一圈暗环 + 落影（app.css:1134-1147）。
+    final labelDecoration = isKids
+        ? BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: kidsDark
+                    ? VinylPalette.kidsCoverRimDark
+                    : VinylPalette.kidsCoverRimLight,
+                spreadRadius: 1,
+              ),
+              BoxShadow(
+                color: kidsDark
+                    ? VinylPalette.kidsCoverLineDark
+                    : VinylPalette.kidsCoverLineLight,
+                spreadRadius: 2,
+              ),
+            ],
+          )
+        : isSangmo
+        ? BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: tokens.text.withValues(alpha: 0.24),
+              width: 1,
+            ),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: tokens.bg.withValues(alpha: 0.55),
+                spreadRadius: 3,
+              ),
+              BoxShadow(
+                color: tokens.text.withValues(alpha: 0.12),
+                spreadRadius: 4,
+              ),
+              BoxShadow(
+                color: tokens.text.withValues(alpha: 0.05),
+                blurRadius: 18,
+              ),
+            ],
+          )
+        : widget.vinyl
+        ? BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: tokens.vinylLine, width: 1),
+            boxShadow: <BoxShadow>[
+              BoxShadow(color: VinylPalette.grooveC, spreadRadius: 4),
+              BoxShadow(color: tokens.vinylMid, spreadRadius: 5),
+              BoxShadow(
+                color: VinylPalette.labelShadow,
+                blurRadius: 26,
+                spreadRadius: -14,
+                offset: const Offset(0, 12),
+              ),
+            ],
+          )
+        : const BoxDecoration(shape: BoxShape.circle);
     final label = SizedBox(
       key: const Key('vinyl-label'),
       width: labelSize,
       height: labelSize,
       child: DecoratedBox(
-        decoration: widget.vinyl
-            ? BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: tokens.vinylLine, width: 1),
-                boxShadow: <BoxShadow>[
-                  BoxShadow(
-                    color: VinylPalette.grooveC,
-                    spreadRadius: 4,
-                  ),
-                  BoxShadow(
-                    color: tokens.vinylMid,
-                    spreadRadius: 5,
-                  ),
-                  BoxShadow(
-                    color: VinylPalette.labelShadow,
-                    blurRadius: 26,
-                    spreadRadius: -14,
-                    offset: const Offset(0, 12),
-                  ),
-                ],
-              )
-            : const BoxDecoration(shape: BoxShape.circle),
+        decoration: labelDecoration,
         child: ClipOval(
           child: RepaintBoundary(
             child: SizedBox(
@@ -217,40 +272,50 @@ class _CoverDiscState extends State<CoverDisc>
                           _DiscPlaceholder(size: labelSize),
                     )
                   : useGenerated
-                      ? GeneratedCoverView(
-                          spec: generatedCoverSpec(
-                            widget.fallbackArtist!,
-                            widget.fallbackTitle,
-                          ),
-                          size: labelSize,
-                        )
-                      : _DiscPlaceholder(size: labelSize),
+                  ? GeneratedCoverView(
+                      spec: generatedCoverSpec(
+                        widget.fallbackArtist!,
+                        widget.fallbackTitle,
+                      ),
+                      size: labelSize,
+                    )
+                  : _DiscPlaceholder(size: labelSize),
             ),
           ),
         ),
       ),
     );
 
-    // 盘面（转的那部分之二）：纹路 + 两处柔和高光 + 一道很淡的弧形高光。
+    // 盘面（转的那部分之二）：桑墨是纸本水墨圆盘；经典是纹路 + 高光。
     final disc = widget.vinyl
         ? RepaintBoundary(
-            child: CustomPaint(
-              key: const Key('vinyl-disc-paint'),
-              size: Size.square(widget.size),
-              painter: _VinylDiscPainter(
-                grooveA: VinylPalette.grooveA,
-                grooveB: VinylPalette.grooveB,
-                grooveC: VinylPalette.grooveC,
-                vinylLow: tokens.vinylLow,
-                vinylHi: tokens.vinylHi,
-                arc: VinylPalette.arc,
-              ),
-            ),
+            child: isSangmo
+                ? _SangmoDisc(
+                    size: widget.size,
+                    dark: widget.sangmoDark,
+                    rimColor: tokens.text.withValues(
+                      alpha: widget.sangmoDark ? 0.28 : 0.55,
+                    ),
+                  )
+                : isKids
+                ? _KidsDisc(size: widget.size, dark: kidsDark)
+                : CustomPaint(
+                    key: const Key('vinyl-disc-paint'),
+                    size: Size.square(widget.size),
+                    painter: _VinylDiscPainter(
+                      grooveA: VinylPalette.grooveA,
+                      grooveB: VinylPalette.grooveB,
+                      grooveC: VinylPalette.grooveC,
+                      vinylLow: tokens.vinylLow,
+                      vinylHi: tokens.vinylHi,
+                      arc: VinylPalette.arc,
+                    ),
+                  ),
           )
         : const SizedBox.shrink();
 
-    // 斜向反光（不转）：灯不随唱片转（app.css:815-833）。
-    final reflection = widget.vinyl
+    // 斜向反光（不转）：灯不随唱片转（app.css:815-833）；桑墨 / 插画都没有这层。
+    final reflection = widget.vinyl && !isSangmo && !isKids
         ? Positioned.fill(
             child: IgnorePointer(
               child: CustomPaint(
@@ -270,17 +335,33 @@ class _CoverDiscState extends State<CoverDisc>
       child: Stack(
         alignment: Alignment.center,
         children: [
-          // 播放中的光晕呼吸（::before：accent-rgb 0.42 径向 + blur20，
-          // glow 4.2s opacity 0.4↔0.85，播放时 0.7；reduced 保留 0.5 静态）。
-          if (widget.spinning)
+          // 播放中的光晕呼吸：桑墨 / 插画纸上不点灯。
+          if (widget.spinning && !isSangmo && !isKids)
             Positioned.fill(
-              child: _BreathingGlow(accent: tokens.accent, reduced: _reducedMotion),
+              child: _BreathingGlow(
+                accent: tokens.accent,
+                reduced: _reducedMotion,
+              ),
             ),
-          // 碟体落影（不转）：原版 `.stage__vinyl` 的 0 30px 60px -30px。
+          // 碟体落影（不转）：原版 `.stage__vinyl` 的 0 30px 60px -30px；桑墨去影。
+          // 插画只留一圈很淡的蓝灰托底（日）/ 夜色（夜），不压住画面。
           DecoratedBox(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              boxShadow: tokens.shadowCard,
+              boxShadow: isSangmo
+                  ? const <BoxShadow>[]
+                  : isKids
+                  ? <BoxShadow>[
+                      BoxShadow(
+                        color: kidsDark
+                            ? VinylPalette.kidsDiscShadowDark
+                            : VinylPalette.kidsDiscShadowLight,
+                        offset: Offset(0, kidsDark ? 26 : 24),
+                        blurRadius: kidsDark ? 50 : 42,
+                        spreadRadius: kidsDark ? -30 : -32,
+                      ),
+                    ]
+                  : tokens.shadowCard,
             ),
             child: const SizedBox.expand(),
           ),
@@ -309,6 +390,95 @@ class _CoverDiscState extends State<CoverDisc>
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 桑墨唱片的纸本盘面：日/夜纹理 + 一圈极细的干笔墨沿。
+///
+/// 纹理与 React `skin-sangmo.css` 的 `--sangmo-vinyl` 同一份（1024 WebP），
+/// 只随唱片转，不做经典黑胶的同心纹 / 高光 / 斜向反光。
+class _SangmoDisc extends StatelessWidget {
+  const _SangmoDisc({
+    required this.size,
+    required this.dark,
+    required this.rimColor,
+  });
+
+  final double size;
+  final bool dark;
+  final Color rimColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: ClipOval(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Opacity(
+              opacity: dark ? 0.42 : 1,
+              child: Image.asset(
+                dark
+                    ? 'assets/sangmo/vinyl-ring-night-1024.webp'
+                    : 'assets/sangmo/vinyl-ring-day-1024.webp',
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
+              ),
+            ),
+            if (!dark)
+              Opacity(
+                opacity: 0.6,
+                child: Image.asset(
+                  'assets/sangmo/vinyl-ink-border-thin-768.webp',
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.medium,
+                  gaplessPlayback: true,
+                ),
+              ),
+            if (dark)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: rimColor, width: 0.8),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 插画唱片的半透明水彩纸环：日 / 夜两张 1024 RGBA WebP，alpha 已经烘进素材
+/// （外圈约 56% / 64% 不透明，盘心与环外透明），天空和树影会从纸纹里透出来。
+/// 只随唱片转，不画黑胶纹路 / 塑料高光 / 斜向反光。
+class _KidsDisc extends StatelessWidget {
+  const _KidsDisc({required this.size, required this.dark});
+
+  final double size;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const Key('kids-vinyl-disc'),
+      width: size,
+      height: size,
+      child: ClipOval(
+        child: Image.asset(
+          dark
+              ? 'assets/kids/vinyl-ring-night.webp'
+              : 'assets/kids/vinyl-ring-day.webp',
+          fit: BoxFit.fill,
+          filterQuality: FilterQuality.high,
+          gaplessPlayback: true,
+          excludeFromSemantics: true,
+        ),
       ),
     );
   }
@@ -585,7 +755,10 @@ class _BreathingGlowState extends State<_BreathingGlow>
             shape: BoxShape.circle,
             gradient: RadialGradient(
               center: const Alignment(0, 0.04), // circle at 50% 52%
-              colors: [accent.withValues(alpha: 0.42), accent.withValues(alpha: 0)],
+              colors: [
+                accent.withValues(alpha: 0.42),
+                accent.withValues(alpha: 0),
+              ],
               stops: const [0, 0.68],
             ),
           ),

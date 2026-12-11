@@ -1,6 +1,6 @@
 // lib/ui/header.dart
 //
-// 顶栏：只有右侧那一排入口（模式切换 / 助眠 / 电台 / 更多）。
+// 顶栏：只有右侧那一排入口（全屏 / 助眠 / 电台 / 更多）。
 //
 //   - 宽 ≥900：一排 36px 高的文字胶囊（图标 + 文字），浮在播放卡右上角 ——
 //     `HomeLayout` 把整条顶栏 `Positioned(top: 12, right: 10)` 叠在卡上
@@ -9,12 +9,18 @@
 //     没有一行「品牌栏」了。
 //   - 宽 <900（`!isDesktop`，与 `@media (max-width: 899px)` 同档）：
 //     按钮只留图标、并且**不再有按钮的「地」**（无底色 / 无描边 / 无圆角），
-//     看上去就是一枚浮在卡片右上角的 ⋯；「模式切换」整个不渲染 —— 点封面板 /
-//     曲目区就能进歌词页，歌词页点空白处就能退回来，这颗按钮在小屏是重复的。
-//     顶栏只剩「助眠」/「电台」/「更多」。这一组按钮同样由 [HomeLayout] 浮到
+//     看上去就是一枚浮在卡片右上角的 ⋯；「全屏」整个不渲染。顶栏只剩
+//     「助眠」/「电台」/「更多」。这一组按钮同样由 [HomeLayout] 浮到
 //     播放卡右上角，简约 / 沉浸两种模式同一个位置。
 //
-// 按钮的视觉文案与读屏名都是「更多」（React `LibraryMenu.tsx:65` 的
+// 2026-12-09：原来最左边那颗「模式切换（沉浸模式 / 简约模式）」整颗拿掉 ——
+// 桌面点曲目区就能进歌词页、点正文留白 / Esc 就能退回来，那颗按钮是重复的。
+// 位置换成「全屏 / 退出全屏」：只在大屏（≥1280）出现，点了把左侧播放列表
+// 从右往左整块滑出去（React `body.is-fullscreen` + `App.tsx` 的
+// `app__fullscreen`；动画在 `shell.dart` 的 `HomeLayout` 里）。小横屏只有一个
+// 视图、没有左列可让位，这颗也不渲染。
+//
+// 按钮的视觉文案与读屏名都是「更多」（React `LibraryMenu.tsx` 的
 // `btn__text` 与 `aria-label="更多"` 同名）—— 从前 Flutter 侧写的是「菜单」
 // 而读屏叫「更多」，与原版差一截，一并对齐。语义里只留这一套名字，
 // 否则读屏会念两遍。
@@ -47,8 +53,8 @@ class AppHeader extends StatelessWidget {
     required this.onClearPlaylist,
     this.onOpenRadio,
     this.onOpenSleep,
-    this.onSwitchView,
-    this.immersive = false,
+    this.onToggleFullscreen,
+    this.isFullscreen = false,
     this.showFolderImport = !kIsWeb,
     super.key,
   });
@@ -67,12 +73,13 @@ class AppHeader extends StatelessWidget {
   /// 「休眠」入口：切到休眠页。null 时不渲染（纯展示 / 旧调用点保持原样）。
   final VoidCallback? onOpenSleep;
 
-  /// 顶部「模式切换」按钮（React `App.tsx:220-229` 的 `.app__mode`）：
-  /// 在封面页 / 完整歌词页之间切。null 时不渲染（纯展示 / 旧调用点保持原样）。
-  final VoidCallback? onSwitchView;
+  /// 「全屏 / 退出全屏」入口（React `App.tsx` 的 `.app__fullscreen`）：
+  /// 把左侧播放列表整块滑出去 / 滑回来。null 时不渲染 —— **只有大屏（≥1280）
+  /// 且不是小横屏时才该传**（见下面 `showFullscreen` 的判定）。
+  final VoidCallback? onToggleFullscreen;
 
-  /// 当前是否处于沉浸（歌词页）模式，决定按钮图标与读屏名。
-  final bool immersive;
+  /// 当前是否处于全屏（左侧播放列表已滑出），决定按钮图标与读屏名。
+  final bool isFullscreen;
 
   @override
   Widget build(BuildContext context) {
@@ -87,10 +94,13 @@ class AppHeader extends StatelessWidget {
       size.width,
       size.height,
     );
-    // 模式切换：窄屏整个不渲染（简约模式点曲目区进歌词页、歌词页点空白处退出，
-    // 这颗按钮在小屏是重复的；app.css 的 `@media (max-width: 899px)` 里
-    // `.app__mode { display: none }`）。
-    final showMode = onSwitchView != null && !narrow;
+    // 全屏入口只在大屏（≥1280）出现：900~1279 那档虽然也有左列，但按用户要求
+    // 这颗按钮只留大屏；小横屏只有一个视图、没有左列可让位，整个不渲染。
+    // （React 侧同一条：`showFullscreen = wide && !handsetLandscape`。）
+    final showFullscreen =
+        onToggleFullscreen != null &&
+        isWide(size.width) &&
+        !isHandsetLandscape(size.width, size.height);
     // 电台入口：桌面与「更多」并排；窄屏仍是图标一枚（见 [_RadioChip]）。
     final openRadio = onOpenRadio;
     // 休眠入口：排在电台**左侧**（用户明确的位置），见 [_SleepChip]。
@@ -101,21 +111,21 @@ class AppHeader extends StatelessWidget {
     // 桌面铺满档「11.5」把同一条规则搬到桌面）。这一排无论宽窄都只剩按钮，
     // 而且整条顶栏是 `HomeLayout` 里浮在卡片右上角的那一条。
     final children = <Widget>[];
-    if (showMode) {
-      final switchView = onSwitchView!;
+    if (showFullscreen) {
+      final toggle = onToggleFullscreen!;
       children
         ..add(
           Semantics(
-            key: const Key('view-mode-button'),
+            key: const Key('fullscreen-button'),
             button: true,
-            label: immersive ? '切换到简约模式（封面页）' : '切换到沉浸模式（歌词页）',
+            label: isFullscreen ? '退出全屏（显示播放列表）' : '全屏（隐藏播放列表）',
             excludeSemantics: true,
-            onTap: switchView,
+            onTap: toggle,
             child: InkWell(
-              onTap: switchView,
+              onTap: toggle,
               borderRadius: BorderRadius.circular(999),
               overlayColor: WidgetStatePropertyAll<Color>(tokens.accentSoft),
-              child: _ViewModeChip(iconOnly: narrow, immersive: immersive),
+              child: _FullscreenChip(iconOnly: narrow, fullscreen: isFullscreen),
             ),
           ),
         )
@@ -182,20 +192,24 @@ class AppHeader extends StatelessWidget {
   }
 }
 
-/// 模式切换按钮：桌面与菜单同档（36px 高、12.5px 字、16px 图标、999 圆角）；
-/// 窄屏 `.btn__text` 隐藏、按钮收成 32×32、图标 15px
-/// （app.css 的 `@media (max-width: 899px)`：`.app__actions .btn { width:32px;
-/// min-height:32px }` + `.app__actions .btn .icon { width:15px }`）。
+/// 全屏 / 退出全屏按钮：桌面与菜单同档（36px 高、12.5px 字、16px 图标、
+/// 999 圆角）；窄屏 `.btn__text` 隐藏、按钮收成 32×32、图标 15px
+/// （app.css 的 `@media (max-width: 899px)` 那一套，与其它顶栏按钮共用）。
 ///
-/// 图标是**描边**风格的两颗自定义图标（React `DiscIcon` / `LyricsIcon`），
-/// 不是 Material 的 `Icons.album` / `Icons.queue_music` —— 后者是实心的，
-/// 与原版的 1.7~1.8 描边观感差得很远。
-class _ViewModeChip extends StatelessWidget {
-  const _ViewModeChip({required this.iconOnly, required this.immersive});
+/// 实际只在大屏（≥1280）渲染，所以通常走「图标 + 文字」这一档；`iconOnly`
+/// 仍保留，跟 [AppHeader] 的通用规则一致，将来真下放到窄屏时不用再改壳。
+///
+/// 图标是**描边**风格的自定义图形（React `FullscreenIcon` / `ExitFullscreenIcon`），
+/// 不是 Material 的 `Icons.fullscreen` / `Icons.fullscreen_exit` —— 后者角托
+/// 更粗、贴边更近，与顶栏其它 1.6~1.8 描边的图标不是同一套观感。
+class _FullscreenChip extends StatelessWidget {
+  const _FullscreenChip({required this.iconOnly, required this.fullscreen});
 
   /// 窄屏档：只留图标、32px 方块；桌面档：图标 + 文字胶囊。
   final bool iconOnly;
-  final bool immersive;
+
+  /// 当前已全屏：画「收拢」的四角、写「退出全屏」；否则画「展开」的四角。
+  final bool fullscreen;
 
   @override
   Widget build(BuildContext context) {
@@ -207,7 +221,11 @@ class _ViewModeChip extends StatelessWidget {
     final iconSize = iconOnly ? 15.0 : 16.0;
     return Container(
       height: iconOnly ? 32 : 36,
-      width: iconOnly ? 32 : null,
+      // 「全屏」71 /「退出全屏」98 两态差 25（恰好一个「退出」）：自由宽度会让
+      // 整排按钮在进出全屏时左右跳一下，这里把桌面档钉死成四字宽（100，给文字
+      // 字体度量留 2px 余量；与 React `.app__fullscreen { width: 100px }` 同值），
+      // 两种状态占同一格。
+      width: iconOnly ? 32 : 100,
       padding: iconOnly
           ? EdgeInsets.zero
           : const EdgeInsets.symmetric(horizontal: 12),
@@ -218,14 +236,22 @@ class _ViewModeChip extends StatelessWidget {
       ),
       alignment: Alignment.center,
       child: iconOnly
-          ? _ModeIcon(immersive: immersive, size: iconSize, color: ink)
+          ? _FullscreenIcon(
+              fullscreen: fullscreen,
+              size: iconSize,
+              color: ink,
+            )
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _ModeIcon(immersive: immersive, size: iconSize, color: ink),
+                _FullscreenIcon(
+                  fullscreen: fullscreen,
+                  size: iconSize,
+                  color: ink,
+                ),
                 const SizedBox(width: 6),
                 Text(
-                  immersive ? '简约模式' : '沉浸模式',
+                  fullscreen ? '退出全屏' : '全屏',
                   style: TextStyle(fontSize: 12.5, color: ink),
                 ),
               ],
@@ -234,20 +260,19 @@ class _ViewModeChip extends StatelessWidget {
   }
 }
 
-/// 模式切换图标：沉浸态是歌词行+音符（`LyricsIcon`），简约态是唱片（`DiscIcon`）。
+/// 全屏图标：四只 24×24 网格里的角托，1.8 描边、圆端。
 ///
-/// 两颗都按 React 的 SVG 规格用 CustomPaint 画：
-///   * DiscIcon：circle(12,12,r=8.5) 描边 1.7 + 中心实心点 r=2.4；
-///   * LyricsIcon：三条歌词横线 + 一个双音符（stem + 两个 r=2 的圆），
-///     描边 1.8、圆端。
-class _ModeIcon extends StatelessWidget {
-  const _ModeIcon({
-    required this.immersive,
+/// 与 React 的 `FullscreenIcon` / `ExitFullscreenIcon` 共用同一份几何：
+///   * 展开（未全屏）：角托在 4.5 的外角上，两条臂分别向内伸到 9.5；
+///   * 收拢（已全屏）：角托翻到 9.5 的内角上，两条臂分别向外伸到 4.5。
+class _FullscreenIcon extends StatelessWidget {
+  const _FullscreenIcon({
+    required this.fullscreen,
     required this.size,
     required this.color,
   });
 
-  final bool immersive;
+  final bool fullscreen;
   final double size;
   final Color color;
 
@@ -257,17 +282,20 @@ class _ModeIcon extends StatelessWidget {
       width: size,
       height: size,
       child: CustomPaint(
-        painter: _ModeIconPainter(immersive: immersive, color: color),
+        painter: _FullscreenIconPainter(
+          fullscreen: fullscreen,
+          color: color,
+        ),
         size: Size.square(size),
       ),
     );
   }
 }
 
-class _ModeIconPainter extends CustomPainter {
-  const _ModeIconPainter({required this.immersive, required this.color});
+class _FullscreenIconPainter extends CustomPainter {
+  const _FullscreenIconPainter({required this.fullscreen, required this.color});
 
-  final bool immersive;
+  final bool fullscreen;
   final Color color;
 
   @override
@@ -278,38 +306,46 @@ class _ModeIconPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = (immersive ? 1.8 : 1.7) * s;
-    final fill = Paint()..color = color;
+      ..strokeWidth = 1.8 * s;
 
-    if (!immersive) {
-      // DiscIcon：外圈 r=8.5 + 中心实心点 r=2.4。
-      canvas.drawCircle(Offset(12 * s, 12 * s), 8.5 * s, stroke);
-      canvas.drawCircle(Offset(12 * s, 12 * s), 2.4 * s, fill);
-      return;
+    final path = Path();
+    if (!fullscreen) {
+      // 展开：四只角托都贴外角（4.5），臂向内伸到 9.5。
+      path
+        ..moveTo(4.5 * s, 9.5 * s)
+        ..lineTo(4.5 * s, 4.5 * s)
+        ..lineTo(9.5 * s, 4.5 * s)
+        ..moveTo(14.5 * s, 4.5 * s)
+        ..lineTo(19.5 * s, 4.5 * s)
+        ..lineTo(19.5 * s, 9.5 * s)
+        ..moveTo(19.5 * s, 14.5 * s)
+        ..lineTo(19.5 * s, 19.5 * s)
+        ..lineTo(14.5 * s, 19.5 * s)
+        ..moveTo(9.5 * s, 19.5 * s)
+        ..lineTo(4.5 * s, 19.5 * s)
+        ..lineTo(4.5 * s, 14.5 * s);
+    } else {
+      // 收拢：角托翻到内角（9.5 / 14.5），臂向外伸到 4.5。
+      path
+        ..moveTo(9.5 * s, 4.5 * s)
+        ..lineTo(9.5 * s, 9.5 * s)
+        ..lineTo(4.5 * s, 9.5 * s)
+        ..moveTo(14.5 * s, 4.5 * s)
+        ..lineTo(14.5 * s, 9.5 * s)
+        ..lineTo(19.5 * s, 9.5 * s)
+        ..moveTo(19.5 * s, 14.5 * s)
+        ..lineTo(14.5 * s, 14.5 * s)
+        ..lineTo(14.5 * s, 19.5 * s)
+        ..moveTo(4.5 * s, 14.5 * s)
+        ..lineTo(9.5 * s, 14.5 * s)
+        ..lineTo(9.5 * s, 19.5 * s);
     }
-
-    // LyricsIcon：左侧三条歌词横线。
-    for (final (dy, len) in const [(7.0, 7.0), (11.5, 7.0), (16.0, 4.5)]) {
-      canvas.drawLine(
-        Offset(3.5 * s, dy * s),
-        Offset((3.5 + len) * s, dy * s),
-        stroke,
-      );
-    }
-    // 右侧双音符：两根竖杆 + 两个圆。
-    final path = Path()
-      ..moveTo(15 * s, 16.5 * s)
-      ..lineTo(15 * s, 6.2 * s)
-      ..lineTo(19.5 * s, 5.1 * s)
-      ..lineTo(19.5 * s, 14.7 * s);
     canvas.drawPath(path, stroke);
-    canvas.drawCircle(Offset(13 * s, 16.8 * s), 2 * s, stroke);
-    canvas.drawCircle(Offset(17.5 * s, 15.6 * s), 2 * s, stroke);
   }
 
   @override
-  bool shouldRepaint(_ModeIconPainter oldDelegate) =>
-      oldDelegate.immersive != immersive || oldDelegate.color != color;
+  bool shouldRepaint(_FullscreenIconPainter oldDelegate) =>
+      oldDelegate.fullscreen != fullscreen || oldDelegate.color != color;
 }
 
 /// 「休眠」入口胶囊。
@@ -362,7 +398,7 @@ class _SleepChip extends StatelessWidget {
 
 /// 「电台」入口胶囊。
 ///
-/// 与「模式切换 / 助眠 / 更多」共用同一套素壳（surface 底 + border 描边）：顶栏
+/// 与「全屏 / 助眠 / 更多」共用同一套素壳（surface 底 + border 描边）：顶栏
 /// 是一排并列的入口，身份只靠图标与文案，不靠底色 —— 从前这颗是 accent 描边 +
 /// 淡渐变底，暗色顶栏里亮出一块、看着像被选中，用户反馈「与其它按钮不统一」。
 /// 字与图标在所有尺寸下都不跟随主题色。窄屏（<900）与其它顶栏按钮同一套规则：

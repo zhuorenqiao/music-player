@@ -94,30 +94,11 @@ class _SleepTimerDrawerState extends State<SleepTimerDrawer> {
 
 /// 打开睡眠定时器抽屉。宿主与一级抽屉同一套：右缘滑入 240ms、遮罩可点、Esc 可关。
 void showSleepTimerDrawer(BuildContext context) {
-  final tokens = context.tokens;
-  showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
+  showDrawerRoute<void>(
+    context,
     barrierLabel: '关闭睡眠定时器',
-    barrierColor: scrimColor(tokens),
-    transitionDuration: const Duration(milliseconds: 240),
-    pageBuilder: (context, animation, secondaryAnimation) => const Align(
-      alignment: Alignment.centerRight,
-      child: SleepTimerDrawer(),
-    ),
-    transitionBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      );
-      return SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(1, 0),
-          end: Offset.zero,
-        ).animate(curved),
-        child: child,
-      );
-    },
+    baseWidth: kSleepTimerDrawerWidth,
+    viewportFraction: 0.86,
+    drawer: const SleepTimerDrawer(),
   );
 }
